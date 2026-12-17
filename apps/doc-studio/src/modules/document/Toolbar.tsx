@@ -55,6 +55,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { PageSetup } from "../../lib/tauriApi";
+import { UI_TEXT, useAppLang } from "../../lib/i18n";
 
 type RibbonTab = "home" | "insert" | "layout" | "review";
 
@@ -157,6 +158,8 @@ export function Toolbar({
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
   const [symbolsOpen, setSymbolsOpen] = useState(false);
   const fileMenuRef = useRef<HTMLDivElement | null>(null);
+  const [lang] = useAppLang();
+  const t = UI_TEXT[lang];
 
   useEffect(() => {
     if (!fileMenuOpen) return;
@@ -214,37 +217,37 @@ export function Toolbar({
               type="button"
               className="ribbon-file-btn"
               onClick={() => setFileMenuOpen((v) => !v)}
-              title="Menu Tệp (Mới, Mở, Lưu, Xuất Word, Xuất PDF)"
+              title="Menu Tệp / File Menu"
             >
-              <Menu size={13} /> Tệp
+              <Menu size={13} /> {t.fileBtn}
             </button>
             {fileMenuOpen && (
               <div className="file-menu-popover">
                 <button type="button" className="file-menu-item" onClick={() => runFileAction(onNew)}>
-                  <span className="file-menu-item-left"><FilePlus2 size={14} /> Tài liệu mới</span>
+                  <span className="file-menu-item-left"><FilePlus2 size={14} /> {t.fileNew}</span>
                   <span className="file-menu-shortcut">Ctrl+N</span>
                 </button>
                 <button type="button" className="file-menu-item" onClick={() => runFileAction(onOpenTemplates)}>
-                  <span className="file-menu-item-left"><LayoutTemplate size={14} /> Tạo từ mẫu văn bản VN</span>
+                  <span className="file-menu-item-left"><LayoutTemplate size={14} /> {t.fileTemplates}</span>
                 </button>
                 <button type="button" className="file-menu-item" onClick={() => runFileAction(onOpen)}>
-                  <span className="file-menu-item-left"><FolderOpen size={14} /> Mở tệp...</span>
+                  <span className="file-menu-item-left"><FolderOpen size={14} /> {t.fileOpen}</span>
                   <span className="file-menu-shortcut">Ctrl+O</span>
                 </button>
                 <div className="file-menu-sep" />
                 <button type="button" className="file-menu-item" onClick={() => runFileAction(onSave)}>
-                  <span className="file-menu-item-left"><Save size={14} /> Lưu tài liệu</span>
+                  <span className="file-menu-item-left"><Save size={14} /> {t.fileSave}</span>
                   <span className="file-menu-shortcut">Ctrl+S</span>
                 </button>
                 <button type="button" className="file-menu-item" onClick={() => runFileAction(onSaveAs)}>
-                  <span className="file-menu-item-left"><Save size={14} /> Lưu thành...</span>
+                  <span className="file-menu-item-left"><Save size={14} /> {t.fileSaveAs}</span>
                 </button>
                 <div className="file-menu-sep" />
                 <button type="button" className="file-menu-item" onClick={() => runFileAction(onExportDocx)}>
-                  <span className="file-menu-item-left"><FileDown size={14} /> Xuất Microsoft Word (.docx)</span>
+                  <span className="file-menu-item-left"><FileDown size={14} /> {t.fileExportWord}</span>
                 </button>
                 <button type="button" className="file-menu-item" onClick={() => runFileAction(onExportPdf)}>
-                  <span className="file-menu-item-left"><Printer size={14} /> In / Xuất PDF</span>
+                  <span className="file-menu-item-left"><Printer size={14} /> {t.fileExportPdf}</span>
                   <span className="file-menu-shortcut">Ctrl+P</span>
                 </button>
               </div>
@@ -253,10 +256,10 @@ export function Toolbar({
 
           {(
             [
-              ["home", "Trang chủ"],
-              ["insert", "Chèn"],
-              ["layout", "Bố cục trang"],
-              ["review", "Soát lỗi & Nâng cao"],
+              ["home", t.tabHome],
+              ["insert", t.tabInsert],
+              ["layout", t.tabLayout],
+              ["review", t.tabReview],
             ] as Array<[RibbonTab, string]>
           ).map(([key, label]) => (
             <button
@@ -275,34 +278,34 @@ export function Toolbar({
 
         {/* Quick Access Toolbar on Right */}
         <div className="ribbon-quick-right">
-          <button type="button" className="btn btn-primary ribbon-btn-sm" onClick={onSave} title="Lưu nhanh (Ctrl+S)">
-            <Save size={13} /> Lưu
+          <button type="button" className="btn btn-primary ribbon-btn-sm" onClick={onSave} title="Ctrl+S">
+            <Save size={13} /> {t.quickSave}
           </button>
           <button
             type="button"
             className={`btn ribbon-btn-sm ${voiceListening ? "btn-primary" : ""}`}
             style={voiceListening ? { background: "var(--danger)", borderColor: "var(--danger)" } : undefined}
             onClick={onToggleVoice}
-            title="Nhập liệu giọng nói Tiếng Việt (Ctrl+Shift+S)"
+            title="Ctrl+Shift+S"
           >
             {voiceListening ? <MicOff size={13} /> : <Mic size={13} />}
-            {voiceListening ? "Đang nghe..." : "Giọng nói"}
+            {voiceListening ? t.quickVoiceListening : t.quickVoice}
           </button>
           <button
             type="button"
             className={`btn ribbon-btn-sm ${rightPanel === "ai" ? "btn-primary" : ""}`}
             onClick={() => onToggleRightPanel("ai")}
-            title="Trợ lý AI (Help me write)"
+            title="AI Assistant"
           >
-            <Sparkles size={13} /> AI
+            <Sparkles size={13} /> {t.quickAi}
           </button>
           <button
             type="button"
             className={`btn ribbon-btn-sm ${rightPanel === "script" ? "btn-primary" : ""}`}
             onClick={() => onToggleRightPanel("script")}
-            title="100+ Script / Macro tự động & Tìm Online"
+            title="120+ Macros & Scripts"
           >
-            <Code2 size={13} /> Script
+            <Code2 size={13} /> {t.quickScript}
           </button>
           <button
             type="button"
@@ -357,7 +360,7 @@ export function Toolbar({
                 </button>
               </div>
             </div>
-            <div className="ribbon-group-label">Thao tác</div>
+            <div className="ribbon-group-label">{t.grpActions}</div>
           </div>
 
           {/* Group 2: Phông chữ */}
@@ -452,7 +455,7 @@ export function Toolbar({
                 </select>
               </div>
             </div>
-            <div className="ribbon-group-label">Phông chữ</div>
+            <div className="ribbon-group-label">{t.grpFont}</div>
           </div>
 
           {/* Group 3: Đoạn văn */}
@@ -506,7 +509,7 @@ export function Toolbar({
                 <button type="button" className="btn ribbon-btn-sm" onClick={() => editor.chain().focus().toggleFirstLineIndent().run()} title="Thụt dòng đầu đoạn 1.27cm (chuẩn NĐ30)">⇥ 1.27cm</button>
               </div>
             </div>
-            <div className="ribbon-group-label">Đoạn văn</div>
+            <div className="ribbon-group-label">{t.grpParagraph}</div>
           </div>
 
           {/* Group 4: Kiểu & Phong cách */}
@@ -534,12 +537,12 @@ export function Toolbar({
                 </button>
               </div>
               <div className="ribbon-row">
-                <button type="button" className="btn btn-primary ribbon-btn-sm" style={{ width: "100%" }} onClick={onOpenStylePresets} title="Áp dụng Bộ Phong cách chuẩn 1-Click (NĐ30, Báo cáo, Luận văn...)">
-                  ✨ Bộ Style chuẩn 1-Click
+                <button type="button" className="btn btn-primary ribbon-btn-sm" style={{ width: "100%" }} onClick={onOpenStylePresets}>
+                  {t.stylePresetsBtn}
                 </button>
               </div>
             </div>
-            <div className="ribbon-group-label">Kiểu &amp; Phong cách</div>
+            <div className="ribbon-group-label">{t.grpStyles}</div>
           </div>
         </div>
       )}
@@ -562,7 +565,7 @@ export function Toolbar({
                 </button>
               </div>
             </div>
-            <div className="ribbon-group-label">Bảng &amp; Ảnh</div>
+            <div className="ribbon-group-label">{t.grpTablesMedia}</div>
           </div>
 
           <div className="ribbon-group">
@@ -594,7 +597,7 @@ export function Toolbar({
                 </button>
               </div>
             </div>
-            <div className="ribbon-group-label">Chuyên sâu</div>
+            <div className="ribbon-group-label">{t.grpAdvanced}</div>
           </div>
 
           <div className="ribbon-group">
@@ -616,7 +619,7 @@ export function Toolbar({
                 </button>
               </div>
             </div>
-            <div className="ribbon-group-label">Tham chiếu &amp; Trang</div>
+            <div className="ribbon-group-label">{t.grpRefPage}</div>
           </div>
 
           <div className="ribbon-group">
@@ -668,7 +671,7 @@ export function Toolbar({
                 )}
               </div>
             </div>
-            <div className="ribbon-group-label">Ký tự &amp; Trích dẫn</div>
+            <div className="ribbon-group-label">{t.grpSymbols}</div>
           </div>
         </div>
       )}
@@ -720,7 +723,7 @@ export function Toolbar({
                 </button>
               </div>
             </div>
-            <div className="ribbon-group-label">Thiết lập trang</div>
+            <div className="ribbon-group-label">{t.grpPageSetup}</div>
           </div>
 
           <div className="ribbon-group">
@@ -752,7 +755,7 @@ export function Toolbar({
                 />
               </div>
             </div>
-            <div className="ribbon-group-label">Đầu &amp; Chân trang</div>
+            <div className="ribbon-group-label">{t.grpHeaderFooter}</div>
           </div>
 
           <div className="ribbon-group">
@@ -804,7 +807,7 @@ export function Toolbar({
                 />
               </div>
             </div>
-            <div className="ribbon-group-label">Cột &amp; Trang trí</div>
+            <div className="ribbon-group-label">{t.grpColumnsDecor}</div>
           </div>
 
           <div className="ribbon-group">
@@ -816,7 +819,7 @@ export function Toolbar({
                 <LayoutTemplate size={13} /> Mẫu văn bản VN
               </button>
             </div>
-            <div className="ribbon-group-label">Phong cách</div>
+            <div className="ribbon-group-label">{t.grpPresets}</div>
           </div>
         </div>
       )}
@@ -852,7 +855,7 @@ export function Toolbar({
                 </button>
               </div>
             </div>
-            <div className="ribbon-group-label">Theo dõi thay đổi</div>
+            <div className="ribbon-group-label">{t.grpTrackChanges}</div>
           </div>
 
           <div className="ribbon-group">
@@ -864,7 +867,7 @@ export function Toolbar({
                 <Lock size={13} /> {hasPassword ? "Đã khóa mật khẩu AES-256" : "Khóa mật khẩu (.rodoc)"}
               </button>
             </div>
-            <div className="ribbon-group-label">Trộn thư &amp; Bảo mật</div>
+            <div className="ribbon-group-label">{t.grpMailSecurity}</div>
           </div>
 
           <div className="ribbon-group">
@@ -877,7 +880,7 @@ export function Toolbar({
                 <Maximize size={13} /> Chế độ Tập trung (F11)
               </button>
             </div>
-            <div className="ribbon-group-label">Đọc &amp; Tập trung</div>
+            <div className="ribbon-group-label">{t.grpReadFocus}</div>
           </div>
         </div>
       )}

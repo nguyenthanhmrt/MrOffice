@@ -1,6 +1,7 @@
-import { FileText, FileType2, History, Home, Image as ImageIcon, Moon, Sun } from "lucide-react";
+import { FileText, FileType2, Globe, History, Home, Image as ImageIcon, Palette } from "lucide-react";
 import { AppMode } from "../lib/tauriApi";
-import { ThemeMode } from "../lib/storage";
+import { THEME_OPTIONS, ThemeMode } from "../lib/storage";
+import { UI_TEXT, useAppLang } from "../lib/i18n";
 
 interface TopBarProps {
   mode: AppMode;
@@ -10,7 +11,7 @@ interface TopBarProps {
   dirtyDoc: boolean;
   dirtyImage: boolean;
   theme: ThemeMode;
-  onToggleTheme: () => void;
+  onChangeTheme: (next: ThemeMode) => void;
   onOpenRecent: () => void;
 }
 
@@ -22,9 +23,12 @@ export function TopBar({
   dirtyDoc,
   dirtyImage,
   theme,
-  onToggleTheme,
+  onChangeTheme,
   onOpenRecent,
 }: TopBarProps) {
+  const [lang, setLang] = useAppLang();
+  const t = UI_TEXT[lang];
+
   return (
     <header className="topbar no-print">
       <div className="topbar-brand">
@@ -32,7 +36,7 @@ export function TopBar({
           type="button"
           className={`btn btn-icon ${showStartScreen ? "active" : ""}`}
           onClick={onToggleStartScreen}
-          title="Màn hình Khởi động (Trang chủ / Tạo mới / Tệp gần đây / Cài đặt)"
+          title={t.homeTooltip}
         >
           <Home size={15} />
         </button>
@@ -40,15 +44,15 @@ export function TopBar({
         <span>Doc Studio</span>
       </div>
 
-      <nav className="mode-switcher" aria-label="Chuyển phân hệ">
+      <nav className="mode-switcher" aria-label="Module switcher">
         <button
           type="button"
           className={`mode-btn ${mode === "document" ? "active" : ""}`}
           onClick={() => onModeChange("document")}
         >
           <FileText size={15} />
-          <span>Văn bản</span>
-          {dirtyDoc && <span className="dirty-dot" title="Có thay đổi chưa lưu" />}
+          <span>{t.docTab}</span>
+          {dirtyDoc && <span className="dirty-dot" title="Unsaved changes" />}
         </button>
 
         <button
@@ -57,7 +61,7 @@ export function TopBar({
           onClick={() => onModeChange("pdf")}
         >
           <FileType2 size={15} />
-          <span>PDF</span>
+          <span>{t.pdfTab}</span>
         </button>
 
         <button
@@ -66,23 +70,43 @@ export function TopBar({
           onClick={() => onModeChange("image")}
         >
           <ImageIcon size={15} />
-          <span>Hình ảnh</span>
-          {dirtyImage && <span className="dirty-dot" title="Có thay đổi chưa lưu" />}
+          <span>{t.imageTab}</span>
+          {dirtyImage && <span className="dirty-dot" title="Unsaved changes" />}
         </button>
       </nav>
 
       <div className="topbar-actions">
-        <button type="button" className="btn" onClick={onOpenRecent} title="File mở gần đây">
+        <button type="button" className="btn" onClick={onOpenRecent} title={t.recent}>
           <History size={15} />
-          <span>Gần đây</span>
+          <span>{t.recent}</span>
         </button>
+
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+          <Palette size={14} color="var(--text-muted)" />
+          <select
+            className="input-field"
+            style={{ padding: "4px 6px", fontSize: 12, height: 32 }}
+            value={theme}
+            onChange={(e) => onChangeTheme(e.target.value as ThemeMode)}
+            title={t.themeLabel}
+          >
+            {THEME_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {lang === "vi" ? opt.labelVi : opt.labelEn}
+              </option>
+            ))}
+          </select>
+        </div>
+
         <button
           type="button"
-          className="btn btn-icon"
-          onClick={onToggleTheme}
-          title={theme === "light" ? "Chuyển chế độ tối" : "Chuyển chế độ sáng"}
+          className="btn"
+          style={{ padding: "4px 9px", fontSize: 12, fontWeight: 700 }}
+          onClick={() => setLang(lang === "vi" ? "en" : "vi")}
+          title={t.langSwitchTooltip}
         >
-          {theme === "light" ? <Moon size={16} /> : <Sun size={16} />}
+          <Globe size={13} />
+          {lang === "vi" ? "VN" : "EN"}
         </button>
       </div>
     </header>

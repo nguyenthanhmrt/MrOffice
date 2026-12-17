@@ -1,6 +1,15 @@
 import { AppMode } from "./tauriApi";
 
-export type ThemeMode = "light" | "dark";
+export type ThemeMode = "light" | "dark" | "sepia" | "ocean" | "forest" | "midnight";
+
+export const THEME_OPTIONS: { id: ThemeMode; labelVi: string; labelEn: string; swatch: string }[] = [
+  { id: "light", labelVi: "Sáng Office", labelEn: "Office Light", swatch: "#2563eb" },
+  { id: "dark", labelVi: "Tối Slate", labelEn: "Dark Slate", swatch: "#1e293b" },
+  { id: "sepia", labelVi: "Giấy Kem", labelEn: "Warm Sepia", swatch: "#d97706" },
+  { id: "ocean", labelVi: "Xanh Đại dương", labelEn: "Ocean Blue", swatch: "#0284c7" },
+  { id: "forest", labelVi: "Rừng Xanh", labelEn: "Forest Dark", swatch: "#10b981" },
+  { id: "midnight", labelVi: "Tím Đêm", labelEn: "Midnight Purple", swatch: "#8b5cf6" },
+];
 
 export interface RecentFile {
   path: string;
@@ -16,7 +25,16 @@ const MAX_RECENT = 15;
 export function loadTheme(): ThemeMode {
   try {
     const val = localStorage.getItem(THEME_KEY);
-    if (val === "dark" || val === "light") return val;
+    if (
+      val === "light" ||
+      val === "dark" ||
+      val === "sepia" ||
+      val === "ocean" ||
+      val === "forest" ||
+      val === "midnight"
+    ) {
+      return val;
+    }
   } catch {
     // ignore storage errors
   }

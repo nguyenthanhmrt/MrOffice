@@ -131,7 +131,7 @@ export default function App() {
         dirtyDoc={dirtyDoc}
         dirtyImage={dirtyImage}
         theme={theme}
-        onToggleTheme={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
+        onChangeTheme={setTheme}
         onOpenRecent={() => setRecentOpen(true)}
       />
 
