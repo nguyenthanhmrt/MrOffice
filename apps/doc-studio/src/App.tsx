@@ -14,6 +14,7 @@ import {
 } from "./lib/storage";
 import { TopBar } from "./components/TopBar";
 import { RecentFilesModal } from "./components/RecentFilesModal";
+import { DocumentModule } from "./modules/document/DocumentModule";
 
 export default function App() {
   const [mode, setMode] = useState<AppMode>("document");
@@ -24,6 +25,19 @@ export default function App() {
   const [dirtyDoc, setDirtyDoc] = useState(false);
   const [dirtyImage, setDirtyImage] = useState(false);
   const dirtyRef = useRef({ doc: false, image: false });
+
+  const [pendingDocPath, setPendingDocPath] = useState<string | null>(null);
+  const [pendingPdfPath, setPendingPdfPath] = useState<string | null>(null);
+  const [pendingImagePath, setPendingImagePath] = useState<string | null>(null);
+  const [pendingInsertImage, setPendingInsertImage] = useState<string | null>(null);
+
+  const openPathInModule = useCallback((filePath: string) => {
+    const detected = detectModeFromPath(filePath);
+    setMode(detected);
+    if (detected === "document") setPendingDocPath(filePath);
+    else if (detected === "pdf") setPendingPdfPath(filePath);
+    else setPendingImagePath(filePath);
+  }, []);
 
   useEffect(() => {
     dirtyRef.current = { doc: dirtyDoc, image: dirtyImage };
@@ -44,15 +58,13 @@ export default function App() {
       .getInitialFile()
       .then((filePath) => {
         if (filePath) {
-          const detected = detectModeFromPath(filePath);
-          setMode(detected);
-          handleRecordRecent(filePath, detected);
+          openPathInModule(filePath);
         }
       })
       .catch(() => {
         // Running outside Tauri (e.g. Vite browser preview)
       });
-  }, [handleRecordRecent]);
+  }, [openPathInModule]);
 
   // Warn before closing window if unsaved document or image changes exist
   useEffect(() => {
@@ -98,20 +110,26 @@ export default function App() {
 
       <main className="workspace-area">
         <section className={`module-pane ${mode === "document" ? "" : "hidden"}`}>
-          <div style={{ padding: 24, color: "var(--text-muted)" }}>
-            Phân hệ Văn bản (đang gắn kết...)
-          </div>
+          <DocumentModule
+            active={mode === "document"}
+            externalFilePath={pendingDocPath}
+            onExternalFileConsumed={() => setPendingDocPath(null)}
+            pendingInsertImage={pendingInsertImage}
+            onPendingImageConsumed={() => setPendingInsertImage(null)}
+            onDirtyChange={setDirtyDoc}
+            onRecordRecent={(p) => handleRecordRecent(p, "document")}
+          />
         </section>
 
         <section className={`module-pane ${mode === "pdf" ? "" : "hidden"}`}>
           <div style={{ padding: 24, color: "var(--text-muted)" }}>
-            Phân hệ PDF (đang gắn kết...)
+            Phân hệ PDF (đang gắn kết... {pendingPdfPath ?? ""})
           </div>
         </section>
 
         <section className={`module-pane ${mode === "image" ? "" : "hidden"}`}>
           <div style={{ padding: 24, color: "var(--text-muted)" }}>
-            Phân hệ Hình ảnh (đang gắn kết...)
+            Phân hệ Hình ảnh (đang gắn kết... {pendingImagePath ?? ""})
           </div>
         </section>
       </main>
@@ -121,9 +139,9 @@ export default function App() {
         files={recentFiles}
         onClose={() => setRecentOpen(false)}
         onSelect={(file) => {
-          setMode(file.mode);
-          setDirtyDoc(false);
-          setDirtyImage(false);
+          openPathInModule(file.path);
+          void setDirtyImage;
+          void setPendingInsertImage;
         }}
         onClear={() => setRecentFiles(clearRecentFiles())}
       />
