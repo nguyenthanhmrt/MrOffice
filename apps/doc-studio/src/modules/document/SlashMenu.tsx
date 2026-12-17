@@ -11,6 +11,7 @@ import {
   Table,
   X,
 } from "lucide-react";
+import { useT } from "../../lib/i18n";
 
 interface SlashMenuProps {
   open: boolean;
@@ -20,6 +21,7 @@ interface SlashMenuProps {
 }
 
 export function SlashMenu({ open, editor, onClose, onOpenAi }: SlashMenuProps) {
+  const t = useT();
   if (!open || !editor) return null;
 
   const removeTriggerSlash = () => {
@@ -40,33 +42,33 @@ export function SlashMenu({ open, editor, onClose, onOpenAi }: SlashMenuProps) {
 
   const items = [
     {
-      label: "Tiêu đề 1",
+      label: t("Tiêu đề 1", "Heading 1"),
       icon: <Heading1 size={15} />,
       action: () => editor.chain().focus().toggleHeading({ level: 1 }).run(),
     },
     {
-      label: "Tiêu đề 2",
+      label: t("Tiêu đề 2", "Heading 2"),
       icon: <Heading2 size={15} />,
       action: () => editor.chain().focus().toggleHeading({ level: 2 }).run(),
     },
     {
-      label: "Tiêu đề 3",
+      label: t("Tiêu đề 3", "Heading 3"),
       icon: <Heading3 size={15} />,
       action: () => editor.chain().focus().toggleHeading({ level: 3 }).run(),
     },
     {
-      label: "Bảng 3×3",
+      label: t("Bảng 3×3", "Table 3×3"),
       icon: <Table size={15} />,
       action: () =>
         editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
     },
     {
-      label: "Checklist việc cần làm",
+      label: t("Checklist việc cần làm", "Task Checklist"),
       icon: <CheckSquare size={15} />,
       action: () => editor.chain().focus().toggleTaskList().run(),
     },
     {
-      label: "Chèn ngày hôm nay",
+      label: t("Chèn ngày hôm nay", "Insert Today's Date"),
       icon: <Calendar size={15} />,
       action: () =>
         editor
@@ -76,7 +78,7 @@ export function SlashMenu({ open, editor, onClose, onOpenAi }: SlashMenuProps) {
           .run(),
     },
     {
-      label: "Trích dẫn",
+      label: t("Trích dẫn", "Blockquote"),
       icon: <Quote size={15} />,
       action: () => editor.chain().focus().toggleBlockquote().run(),
     },

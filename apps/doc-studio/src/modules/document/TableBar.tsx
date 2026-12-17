@@ -10,6 +10,7 @@ import {
   Split,
   Trash2,
 } from "lucide-react";
+import { useT } from "../../lib/i18n";
 
 const CELL_COLORS: Array<{ label: string; value: string | null; swatch: string }> = [
   { label: "Không màu", value: null, swatch: "transparent" },
@@ -25,41 +26,42 @@ interface TableBarProps {
 }
 
 export function TableBar({ editor }: TableBarProps) {
+  const t = useT();
   if (!editor || !editor.isActive("table")) return null;
 
   return (
     <div className="find-bar no-print" style={{ background: "var(--bg-active)" }}>
       <span style={{ fontWeight: 700, fontSize: 12.5, color: "var(--accent)", marginRight: 4 }}>
-        Công cụ Bảng:
+        {t("Công cụ Bảng:", "Table Tools:")}
       </span>
       <button type="button" className="btn" onClick={() => editor.chain().focus().addRowBefore().run()}>
-        <ArrowUpToLine size={13} /> +Hàng trên
+        <ArrowUpToLine size={13} /> {t("+Hàng trên", "+Row Above")}
       </button>
       <button type="button" className="btn" onClick={() => editor.chain().focus().addRowAfter().run()}>
-        <ArrowDownToLine size={13} /> +Hàng dưới
+        <ArrowDownToLine size={13} /> {t("+Hàng dưới", "+Row Below")}
       </button>
       <button type="button" className="btn" onClick={() => editor.chain().focus().deleteRow().run()}>
-        <Rows size={13} /> Xóa hàng
+        <Rows size={13} /> {t("Xóa hàng", "Del Row")}
       </button>
       <span className="toolbar-sep" />
       <button type="button" className="btn" onClick={() => editor.chain().focus().addColumnBefore().run()}>
-        <ArrowLeftToLine size={13} /> +Cột trái
+        <ArrowLeftToLine size={13} /> {t("+Cột trái", "+Col Left")}
       </button>
       <button type="button" className="btn" onClick={() => editor.chain().focus().addColumnAfter().run()}>
-        <ArrowRightToLine size={13} /> +Cột phải
+        <ArrowRightToLine size={13} /> {t("+Cột phải", "+Col Right")}
       </button>
       <button type="button" className="btn" onClick={() => editor.chain().focus().deleteColumn().run()}>
-        <Columns size={13} /> Xóa cột
+        <Columns size={13} /> {t("Xóa cột", "Del Col")}
       </button>
       <span className="toolbar-sep" />
       <button type="button" className="btn" onClick={() => editor.chain().focus().mergeCells().run()}>
-        <Merge size={13} /> Gộp ô
+        <Merge size={13} /> {t("Gộp ô", "Merge")}
       </button>
       <button type="button" className="btn" onClick={() => editor.chain().focus().splitCell().run()}>
-        <Split size={13} /> Tách ô
+        <Split size={13} /> {t("Tách ô", "Split")}
       </button>
       <span className="toolbar-sep" />
-      <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>Nền ô:</span>
+      <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>{t("Nền ô:", "Shading:")}</span>
       <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
         {CELL_COLORS.map((c) => (
           <button
@@ -90,7 +92,7 @@ export function TableBar({ editor }: TableBarProps) {
         style={{ color: "var(--danger)" }}
         onClick={() => editor.chain().focus().deleteTable().run()}
       >
-        <Trash2 size={13} /> Xóa bảng
+        <Trash2 size={13} /> {t("Xóa bảng", "Delete Table")}
       </button>
     </div>
   );

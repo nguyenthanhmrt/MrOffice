@@ -10,6 +10,7 @@ import {
   Strikethrough,
   Underline,
 } from "lucide-react";
+import { useT } from "../../lib/i18n";
 
 interface TextBubbleMenuProps {
   editor: Editor | null;
@@ -17,6 +18,7 @@ interface TextBubbleMenuProps {
 }
 
 export function TextBubbleMenu({ editor, onOpenAi }: TextBubbleMenuProps) {
+  const t = useT();
   if (!editor) return null;
 
   return (
@@ -147,7 +149,7 @@ export function TextBubbleMenu({ editor, onOpenAi }: TextBubbleMenuProps) {
           onClick={onOpenAi}
           title="Mở Trợ lý AI sửa/viết lại đoạn đang chọn"
         >
-          <Sparkles size={11} /> AI sửa
+          <Sparkles size={11} /> {t("AI sửa", "AI Edit")}
         </button>
       </div>
     </BubbleMenu>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CropRect } from "../../lib/tauriApi";
+import { useT } from "../../lib/i18n";
 
 export type ImageTool = "view" | "crop" | "pen" | "rect" | "arrow" | "text";
 
@@ -26,6 +27,7 @@ export function ImageCanvas({
   onCropChange,
   onCommitAnnotatedDataUrl,
 }: ImageCanvasProps) {
+  const t = useT();
   const baseCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
@@ -210,9 +212,12 @@ export function ImageCanvas({
           gap: 8,
         }}
       >
-        <p style={{ fontSize: 15, fontWeight: 600, margin: 0 }}>Chưa mở hình ảnh nào</p>
+        <p style={{ fontSize: 15, fontWeight: 600, margin: 0 }}>{t("Chưa mở hình ảnh nào", "No image opened")}</p>
         <p style={{ fontSize: 13, margin: 0 }}>
-          Nhấn <strong>Mở ảnh</strong> để xem, cắt, xoay, đổi kích thước, vẽ chú thích và chèn thẳng vào văn bản.
+          {t(
+            "Nhấn Mở ảnh để xem, cắt, xoay, đổi kích thước, vẽ chú thích và chèn thẳng vào văn bản.",
+            "Click Open Image to view, crop, rotate, resize, annotate, and insert directly into your document."
+          )}
         </p>
       </div>
     );

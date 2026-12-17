@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Activity, Check, Eye, EyeOff, Loader2, Save, Sparkles } from "lucide-react";
 import { AiStatusInfo, tauriApi } from "../lib/tauriApi";
+import { useT } from "../lib/i18n";
 import {
   AI_PROVIDERS,
   AiProviderId,
@@ -16,6 +17,7 @@ interface AiSettingsEditorProps {
 }
 
 export function AiSettingsEditor({ compact = false, onSaved }: AiSettingsEditorProps) {
+  const t = useT();
   const [draft, setDraft] = useState<UnifiedAiConfig>(() => loadAiConfig());
   const [showKey, setShowKey] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -92,7 +94,7 @@ export function AiSettingsEditor({ compact = false, onSaved }: AiSettingsEditorP
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
         <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 700, fontSize: compact ? 13 : 15 }}>
           <Sparkles size={16} color="var(--accent)" />
-          Cài đặt API AI &amp; Model miễn phí
+          {t("Cài đặt API AI & Model miễn phí", "AI API Settings & Free Models")}
         </span>
         {preset.hasFreeTier && (
           <span
@@ -105,14 +107,14 @@ export function AiSettingsEditor({ compact = false, onSaved }: AiSettingsEditorP
               color: "#166534",
             }}
           >
-            Có gói Miễn phí
+            {t("Có gói Miễn phí", "Free Tier")}
           </span>
         )}
       </div>
 
       {/* Quick free provider chips */}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 5, alignItems: "center" }}>
-        <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Chọn nhanh miễn phí:</span>
+        <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{t("Chọn nhanh miễn phí:", "Quick free picks:")}</span>
         {(["gemini", "groq", "openrouter", "ollama"] as AiProviderId[]).map((pid) => (
           <button
             key={pid}
@@ -137,7 +139,7 @@ export function AiSettingsEditor({ compact = false, onSaved }: AiSettingsEditorP
       </div>
 
       <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5 }}>
-        <strong>Nhà cung cấp AI:</strong>
+        <strong>{t("Nhà cung cấp AI:", "AI Provider:")}</strong>
         <select
           className="input-field"
           value={draft.provider}
@@ -252,12 +254,12 @@ export function AiSettingsEditor({ compact = false, onSaved }: AiSettingsEditorP
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         <button type="button" className="btn btn-primary" onClick={handleSave}>
           {savedNotice ? <Check size={14} /> : <Save size={14} />}
-          {savedNotice ? "Đã lưu API Key!" : "Lưu API Key"}
+          {savedNotice ? t("Đã lưu API Key!", "API Key Saved!") : t("Lưu API Key", "Save API Key")}
         </button>
 
         <button type="button" className="btn" disabled={checking} onClick={handleCheckQuota}>
           {checking ? <Loader2 size={14} /> : <Activity size={14} />}
-          {checking ? "Đang tải..." : "Kiểm tra hạn mức & Tải Model mới nhất"}
+          {checking ? t("Đang tải...", "Checking...") : t("Kiểm tra hạn mức & Tải Model mới nhất", "Check Quota & Fetch Latest Models")}
         </button>
       </div>
 

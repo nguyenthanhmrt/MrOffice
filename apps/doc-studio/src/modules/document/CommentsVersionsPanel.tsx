@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Editor } from "@tiptap/react";
 import { Check, GitCompare, History, MessageSquarePlus, RotateCcw, Trash2, X } from "lucide-react";
 import { DocComment, DocVersion } from "../../lib/tauriApi";
+import { useT } from "../../lib/i18n";
 
 function htmlToWords(html: string): string[] {
   const plain = html
@@ -73,6 +74,7 @@ export function CommentsVersionsPanel({
   onRestoreVersion,
   onClose,
 }: CommentsVersionsPanelProps) {
+  const t = useT();
   const [subTab, setSubTab] = useState<"comments" | "versions">("comments");
   const [commentText, setCommentText] = useState("");
   const [versionLabel, setVersionLabel] = useState("");
@@ -129,7 +131,7 @@ export function CommentsVersionsPanel({
             onClick={() => setSubTab("comments")}
             style={{ fontSize: 12, padding: "4px 8px" }}
           >
-            <MessageSquarePlus size={13} /> Bình luận ({comments.filter((c) => !c.resolved).length})
+            <MessageSquarePlus size={13} /> {t("Bình luận", "Comments")} ({comments.filter((c) => !c.resolved).length})
           </button>
           <button
             type="button"
@@ -137,7 +139,7 @@ export function CommentsVersionsPanel({
             onClick={() => setSubTab("versions")}
             style={{ fontSize: 12, padding: "4px 8px" }}
           >
-            <History size={13} /> Phiên bản ({versions.length})
+            <History size={13} /> {t("Phiên bản", "Versions")} ({versions.length})
           </button>
         </div>
         <button type="button" className="btn btn-icon" onClick={onClose} style={{ width: 24, height: 24, minWidth: 24 }}>
@@ -148,22 +150,22 @@ export function CommentsVersionsPanel({
       {subTab === "comments" ? (
         <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-            Bôi đen đoạn văn bản rồi nhập ghi chú bên dưới (lưu kèm trong file <code>.rodoc</code>).
+            {t("Bôi đen đoạn văn bản rồi nhập ghi chú bên dưới (lưu kèm trong file .rodoc).", "Select text and add a comment below (saved inside .rodoc files).")}
           </div>
           <textarea
             className="input-field"
             rows={2}
-            placeholder="Nhập bình luận / nhắc việc..."
+            placeholder={t("Nhập bình luận / nhắc việc...", "Write a comment or note...")}
             value={commentText}
             onChange={(e) => setCommentText(e.target.value)}
           />
           <button type="button" className="btn btn-primary" onClick={handleAddComment}>
-            Thêm bình luận
+            {t("Thêm bình luận", "Add Comment")}
           </button>
 
           {comments.length === 0 ? (
             <div style={{ fontSize: 12.5, color: "var(--text-muted)", textAlign: "center", padding: 16 }}>
-              Chưa có bình luận nào.
+              {t("Chưa có bình luận nào.", "No comments yet.")}
             </div>
           ) : (
             comments.map((c) => (

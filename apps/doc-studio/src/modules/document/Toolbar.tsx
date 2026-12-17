@@ -377,7 +377,7 @@ export function Toolbar({
                   }}
                   title="Phông chữ"
                 >
-                  <option value="">Mặc định</option>
+                  <option value="">{lang === "en" ? "Default Font" : "Mặc định"}</option>
                   {FONTS.map((f) => (
                     <option key={f} value={f}>{f}</option>
                   ))}
@@ -418,10 +418,10 @@ export function Toolbar({
                   title="Chuyển đổi HOA / thường"
                 >
                   <option value="">Aa</option>
-                  <option value="upper">IN HOA</option>
-                  <option value="lower">chữ thường</option>
-                  <option value="title">Viết Hoa Từ</option>
-                  <option value="sentence">Đầu câu</option>
+                  <option value="upper">{lang === "en" ? "UPPERCASE" : "IN HOA"}</option>
+                  <option value="lower">{lang === "en" ? "lowercase" : "chữ thường"}</option>
+                  <option value="title">{lang === "en" ? "Title Case" : "Viết Hoa Từ"}</option>
+                  <option value="sentence">{lang === "en" ? "Sentence case" : "Đầu câu"}</option>
                 </select>
               </div>
               <div className="ribbon-row">
@@ -447,11 +447,11 @@ export function Toolbar({
                   }}
                   title="Giãn chữ (Letter Spacing)"
                 >
-                  <option value="">Giãn chữ</option>
-                  <option value="normal">Mặc định</option>
-                  <option value="0.5px">Rộng nhẹ</option>
-                  <option value="1.5px">Rộng</option>
-                  <option value="3px">Tiêu đề</option>
+                  <option value="">{lang === "en" ? "Spacing" : "Giãn chữ"}</option>
+                  <option value="normal">{lang === "en" ? "Normal" : "Mặc định"}</option>
+                  <option value="0.5px">{lang === "en" ? "Loose" : "Rộng nhẹ"}</option>
+                  <option value="1.5px">{lang === "en" ? "Wide" : "Rộng"}</option>
+                  <option value="3px">{lang === "en" ? "Title" : "Tiêu đề"}</option>
                 </select>
               </div>
             </div>
@@ -478,11 +478,11 @@ export function Toolbar({
                   onChange={(e) => editor.chain().focus().setLineHeight(e.target.value).run()}
                   title="Giãn dòng"
                 >
-                  <option value="1.0">Dòng 1.0</option>
-                  <option value="1.15">Dòng 1.15</option>
-                  <option value="1.5">Dòng 1.5</option>
-                  <option value="1.68">Chuẩn</option>
-                  <option value="2.0">Dòng 2.0</option>
+                  <option value="1.0">{lang === "en" ? "Line 1.0" : "Dòng 1.0"}</option>
+                  <option value="1.15">{lang === "en" ? "Line 1.15" : "Dòng 1.15"}</option>
+                  <option value="1.5">{lang === "en" ? "Line 1.5" : "Dòng 1.5"}</option>
+                  <option value="1.68">{lang === "en" ? "Default" : "Chuẩn"}</option>
+                  <option value="2.0">{lang === "en" ? "Line 2.0" : "Dòng 2.0"}</option>
                 </select>
                 <select
                   className="input-field"
@@ -498,11 +498,11 @@ export function Toolbar({
                   }}
                   title="Giãn khoảng cách đoạn"
                 >
-                  <option value="">Giãn đoạn</option>
-                  <option value="0">Khít (0pt)</option>
-                  <option value="6">Chuẩn (6pt)</option>
-                  <option value="12">Thoáng (12pt)</option>
-                  <option value="18">Rộng (18pt)</option>
+                  <option value="">{lang === "en" ? "Para gap" : "Giãn đoạn"}</option>
+                  <option value="0">{lang === "en" ? "Tight (0pt)" : "Khít (0pt)"}</option>
+                  <option value="6">{lang === "en" ? "Normal (6pt)" : "Chuẩn (6pt)"}</option>
+                  <option value="12">{lang === "en" ? "Relaxed (12pt)" : "Thoáng (12pt)"}</option>
+                  <option value="18">{lang === "en" ? "Wide (18pt)" : "Rộng (18pt)"}</option>
                 </select>
                 <button type="button" className="btn btn-icon ribbon-icon-sm" onClick={() => editor.chain().focus().outdent().run()} title="Giảm thụt lề"><IndentDecrease size={14} /></button>
                 <button type="button" className="btn btn-icon ribbon-icon-sm" onClick={() => editor.chain().focus().indent().run()} title="Tăng thụt lề"><IndentIncrease size={14} /></button>
@@ -527,10 +527,10 @@ export function Toolbar({
                   }}
                   title="Kiểu đoạn / Tiêu đề"
                 >
-                  <option value="0">Đoạn thường</option>
-                  <option value="1">Tiêu đề 1</option>
-                  <option value="2">Tiêu đề 2</option>
-                  <option value="3">Tiêu đề 3</option>
+                  <option value="0">{lang === "en" ? "Normal text" : "Đoạn thường"}</option>
+                  <option value="1">{lang === "en" ? "Heading 1" : "Tiêu đề 1"}</option>
+                  <option value="2">{lang === "en" ? "Heading 2" : "Tiêu đề 2"}</option>
+                  <option value="3">{lang === "en" ? "Heading 3" : "Tiêu đề 3"}</option>
                 </select>
                 <button type="button" className="btn ribbon-btn-sm" onClick={() => editor.chain().focus().toggleDropCap().run()} title="Chữ cái lớn đầu đoạn (Drop Cap)">
                   DropCap
@@ -688,8 +688,8 @@ export function Toolbar({
                   onChange={(e) => onPageSetupChange({ ...pageSetup, paper_size: e.target.value as PageSetup["paper_size"] })}
                   title="Khổ giấy"
                 >
-                  <option value="A4">Khổ A4</option>
-                  <option value="A5">Khổ A5</option>
+                  <option value="A4">{lang === "en" ? "A4 Paper" : "Khổ A4"}</option>
+                  <option value="A5">{lang === "en" ? "A5 Paper" : "Khổ A5"}</option>
                   <option value="Letter">Letter</option>
                 </select>
                 <select
@@ -697,10 +697,10 @@ export function Toolbar({
                   style={{ padding: "2px 6px", height: 27, fontSize: 12 }}
                   value={pageSetup.orientation}
                   onChange={(e) => onPageSetupChange({ ...pageSetup, orientation: e.target.value as PageSetup["orientation"] })}
-                  title="Hướng giấy"
+                  title="Orientation"
                 >
-                  <option value="portrait">Giấy Dọc</option>
-                  <option value="landscape">Giấy Ngang</option>
+                  <option value="portrait">{lang === "en" ? "Portrait" : "Giấy Dọc"}</option>
+                  <option value="landscape">{lang === "en" ? "Landscape" : "Giấy Ngang"}</option>
                 </select>
               </div>
               <div className="ribbon-row">
@@ -712,11 +712,11 @@ export function Toolbar({
                     const mm = Number(e.target.value);
                     onPageSetupChange({ ...pageSetup, margin_top_mm: mm, margin_right_mm: mm, margin_bottom_mm: mm, margin_left_mm: mm });
                   }}
-                  title="Lề trang"
+                  title="Margins"
                 >
-                  <option value={12}>Lề hẹp (12mm)</option>
-                  <option value={20}>Lề chuẩn (20mm)</option>
-                  <option value={30}>Lề rộng (30mm)</option>
+                  <option value={12}>{lang === "en" ? "Narrow (12mm)" : "Lề hẹp (12mm)"}</option>
+                  <option value={20}>{lang === "en" ? "Normal (20mm)" : "Lề chuẩn (20mm)"}</option>
+                  <option value={30}>{lang === "en" ? "Wide (30mm)" : "Lề rộng (30mm)"}</option>
                 </select>
                 <button type="button" className={`btn ribbon-btn-sm ${showRuler ? "active" : ""}`} onClick={onToggleRuler}>
                   <RulerIcon size={13} /> {t.ruler}
@@ -768,33 +768,33 @@ export function Toolbar({
                   onChange={(e) => onPageSetupChange({ ...pageSetup, columns: Number(e.target.value) as 1 | 2 | 3 })}
                   title="Chia cột báo chí"
                 >
-                  <option value={1}>1 cột</option>
-                  <option value={2}>2 cột</option>
-                  <option value={3}>3 cột</option>
+                  <option value={1}>{lang === "en" ? "1 Column" : "1 cột"}</option>
+                  <option value={2}>{lang === "en" ? "2 Columns" : "2 cột"}</option>
+                  <option value={3}>{lang === "en" ? "3 Columns" : "3 cột"}</option>
                 </select>
                 <select
                   className="input-field"
                   style={{ padding: "2px 6px", height: 27, fontSize: 12 }}
                   value={pageSetup.page_border ?? "none"}
                   onChange={(e) => onPageSetupChange({ ...pageSetup, page_border: e.target.value as PageSetup["page_border"] })}
-                  title="Viền trang"
+                  title="Page Border"
                 >
-                  <option value="none">Không viền</option>
-                  <option value="single">Viền đơn</option>
-                  <option value="double">Viền đôi</option>
-                  <option value="dashed">Viền chấm</option>
+                  <option value="none">{lang === "en" ? "No Border" : "Không viền"}</option>
+                  <option value="single">{lang === "en" ? "Single" : "Viền đơn"}</option>
+                  <option value="double">{lang === "en" ? "Double" : "Viền đôi"}</option>
+                  <option value="dashed">{lang === "en" ? "Dashed" : "Viền chấm"}</option>
                 </select>
                 <select
                   className="input-field"
                   style={{ padding: "2px 6px", height: 27, fontSize: 12 }}
                   value={pageSetup.page_bg ?? ""}
                   onChange={(e) => onPageSetupChange({ ...pageSetup, page_bg: e.target.value })}
-                  title="Màu nền trang giấy"
+                  title="Paper Color"
                 >
-                  <option value="">Giấy trắng</option>
-                  <option value="#fdfbf7">Giấy kem</option>
-                  <option value="#f8fafc">Xám nhẹ</option>
-                  <option value="#f0f9ff">Xanh dịu</option>
+                  <option value="">{lang === "en" ? "White Paper" : "Giấy trắng"}</option>
+                  <option value="#fdfbf7">{lang === "en" ? "Warm Cream" : "Giấy kem"}</option>
+                  <option value="#f8fafc">{lang === "en" ? "Soft Gray" : "Xám nhẹ"}</option>
+                  <option value="#f0f9ff">{lang === "en" ? "Light Blue" : "Xanh dịu"}</option>
                 </select>
               </div>
               <div className="ribbon-row">

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import katex from "katex";
+import { useT } from "../../lib/i18n";
 import "katex/dist/katex.min.css";
 import { GitBranch, Sigma, X } from "lucide-react";
 
@@ -61,6 +62,7 @@ export function MathDiagramModal({
   onInsertHtml,
   onInsertImage,
 }: MathDiagramModalProps) {
+  const t = useT();
   const [tab, setTab] = useState<"math" | "diagram">("math");
   const [latex, setLatex] = useState(String.raw`x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}`);
   const [flowText, setFlowText] = useState("Tiếp nhận yêu cầu -> Phân tích -> Thực hiện -> Kiểm thử -> Bàn giao");
@@ -88,14 +90,14 @@ export function MathDiagramModal({
               className={`btn ${tab === "math" ? "btn-primary" : ""}`}
               onClick={() => setTab("math")}
             >
-              <Sigma size={14} /> Công thức Toán (LaTeX)
+              <Sigma size={14} /> {t("Công thức Toán (LaTeX)", "Math Formula (LaTeX)")}
             </button>
             <button
               type="button"
               className={`btn ${tab === "diagram" ? "btn-primary" : ""}`}
               onClick={() => setTab("diagram")}
             >
-              <GitBranch size={14} /> Sơ đồ quy trình
+              <GitBranch size={14} /> {t("Sơ đồ quy trình", "Flowchart Diagram")}
             </button>
           </div>
           <button type="button" className="btn btn-icon" onClick={onClose}>

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Editor } from "@tiptap/react";
 import { Replace, Search, X } from "lucide-react";
+import { useT } from "../../lib/i18n";
 
 interface FindReplaceBarProps {
   editor: Editor | null;
@@ -9,6 +10,7 @@ interface FindReplaceBarProps {
 }
 
 export function FindReplaceBar({ editor, open, onClose }: FindReplaceBarProps) {
+  const t = useT();
   const [query, setQuery] = useState("");
   const [replacement, setReplacement] = useState("");
   const [status, setStatus] = useState("");
@@ -22,7 +24,7 @@ export function FindReplaceBar({ editor, open, onClose }: FindReplaceBarProps) {
     }
     const text = editor.getText();
     const matches = text.split(query).length - 1;
-    setStatus(matches > 0 ? `Tìm thấy ${matches} kết quả` : "Không tìm thấy");
+    setStatus(matches > 0 ? t(`Tìm thấy ${matches} kết quả`, `Found ${matches} matches`) : t("Không tìm thấy", "No matches"));
   };
 
   const decodeHtml = (s: string) =>
@@ -60,9 +62,9 @@ export function FindReplaceBar({ editor, open, onClose }: FindReplaceBarProps) {
       .join("");
     if (count > 0) {
       editor.commands.setContent(updated, true);
-      setStatus(`Đã thay thế ${count} vị trí`);
+      setStatus(t(`Đã thay thế ${count} vị trí`, `Replaced ${count} occurrences`));
     } else {
-      setStatus("Không tìm thấy để thay thế");
+      setStatus(t("Không tìm thấy để thay thế", "Nothing to replace"));
     }
   };
 
@@ -71,22 +73,22 @@ export function FindReplaceBar({ editor, open, onClose }: FindReplaceBarProps) {
       <Search size={15} />
       <input
         className="input-field"
-        placeholder="Tìm kiếm..."
+        placeholder={t("Tìm kiếm...", "Find...")}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && handleFindCount()}
       />
       <button type="button" className="btn" onClick={handleFindCount}>
-        Tìm
+        {t("Tìm", "Find")}
       </button>
       <input
         className="input-field"
-        placeholder="Thay bằng..."
+        placeholder={t("Thay bằng...", "Replace with...")}
         value={replacement}
         onChange={(e) => setReplacement(e.target.value)}
       />
       <button type="button" className="btn" onClick={handleReplaceAll}>
-        <Replace size={14} /> Thay tất cả
+        <Replace size={14} /> {t("Thay tất cả", "Replace All")}
       </button>
       {status && <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>{status}</span>}
       <button type="button" className="btn btn-icon" onClick={onClose} style={{ marginLeft: "auto" }}>

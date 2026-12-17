@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as pdfjsLib from "pdfjs-dist";
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { useT } from "../../lib/i18n";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 
@@ -25,6 +26,7 @@ export function PdfViewer({
   onPageChange,
   onSearchMatches,
 }: PdfViewerProps) {
+  const t = useT();
   const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState(0);
   const [pageText, setPageText] = useState("");
@@ -160,9 +162,9 @@ export function PdfViewer({
           gap: 8,
         }}
       >
-        <p style={{ fontSize: 15, fontWeight: 600, margin: 0 }}>Chưa mở file PDF nào</p>
+        <p style={{ fontSize: 15, fontWeight: 600, margin: 0 }}>{t("Chưa mở file PDF nào", "No PDF file opened")}</p>
         <p style={{ fontSize: 13, margin: 0 }}>
-          Nhấn <strong>Mở PDF</strong> ở thanh công cụ hoặc dùng <strong>Công cụ PDF</strong> bên phải để tạo/ghép/tách PDF.
+          {t("Nhấn Mở PDF ở thanh công cụ hoặc dùng Công cụ PDF bên phải để tạo/ghép/tách PDF.", "Click Open PDF in the toolbar or use PDF Pro Tools on the right to create, merge, or split PDFs.")}
         </p>
       </div>
     );
@@ -197,7 +199,7 @@ export function PdfViewer({
                 color: n === pageNum ? "var(--accent)" : "var(--text-primary)",
               }}
             >
-              Trang {n}
+              {t("Trang", "Page")} {n}
             </button>
           ))}
         </aside>

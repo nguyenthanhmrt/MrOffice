@@ -1,5 +1,6 @@
 import { Editor } from "@tiptap/react";
 import { ListTree, X } from "lucide-react";
+import { useT } from "../../lib/i18n";
 
 export interface HeadingItem {
   level: number;
@@ -15,6 +16,7 @@ interface OutlineSidebarProps {
 }
 
 export function OutlineSidebar({ open, headings, editor, onClose }: OutlineSidebarProps) {
+  const t = useT();
   if (!open) return null;
 
   const jumpToHeading = (pos: number) => {
@@ -51,7 +53,7 @@ export function OutlineSidebar({ open, headings, editor, onClose }: OutlineSideb
         }}
       >
         <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-          <ListTree size={15} /> Mục lục (Outline)
+          <ListTree size={15} /> {t("Mục lục (Outline)", "Document Outline")}
         </span>
         <button type="button" className="btn btn-icon" onClick={onClose} style={{ minWidth: 24, height: 24, padding: 2 }}>
           <X size={14} />
@@ -60,7 +62,7 @@ export function OutlineSidebar({ open, headings, editor, onClose }: OutlineSideb
       <div style={{ flex: 1, overflowY: "auto", padding: 8, display: "flex", flexDirection: "column", gap: 3 }}>
         {headings.length === 0 ? (
           <div style={{ fontSize: 12, color: "var(--text-muted)", padding: 8 }}>
-            Dùng Tiêu đề 1–3 để tự động tạo mục lục điều hướng nhanh.
+            {t("Dùng Tiêu đề 1–3 để tự động tạo mục lục điều hướng nhanh.", "Use Heading 1–3 styles to automatically build quick navigation.")}
           </div>
         ) : (
           headings.map((h, i) => (

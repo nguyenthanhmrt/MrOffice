@@ -5,6 +5,7 @@ import TableHeader from "@tiptap/extension-table-header";
 import { NodeViewWrapper, ReactNodeViewRenderer, NodeViewProps } from "@tiptap/react";
 import React, { useRef, useState } from "react";
 import { ImageStudioModal, removeWhiteBackground } from "../../../components/ImageStudioModal";
+import { useT } from "../../../lib/i18n";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -178,6 +179,7 @@ function ResizableImageView({
   selected,
   deleteNode,
 }: NodeViewProps) {
+  const t = useT();
   const imgRef = useRef<HTMLImageElement | null>(null);
   const [studioOpen, setStudioOpen] = useState(false);
   const [editingCaption, setEditingCaption] = useState(false);
@@ -352,36 +354,36 @@ function ResizableImageView({
                   onClick={() => setStudioOpen(true)}
                   title="Mở trình cắt tỷ lệ, tách nền trắng, làm mờ Mosaic và đánh số"
                 >
-                  ✂ Cắt & Sửa
+                  ✂ {t("Cắt & Sửa", "Crop & Edit")}
                 </button>
-                <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: 11 }} onClick={quickRotate90} title="Xoay 90°">
+                <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: 11 }} onClick={quickRotate90} title="Rotate 90°">
                   ↻ 90°
                 </button>
-                <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: 11 }} onClick={quickRemoveWhite} title="Tách nền trắng thành PNG trong suốt">
-                  ✨ Tách nền
+                <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: 11 }} onClick={quickRemoveWhite} title={t("Tách nền trắng thành PNG trong suốt", "Remove white background")}>
+                  ✨ {t("Tách nền", "Remove BG")}
                 </button>
                 <button type="button" className="btn" style={{ padding: "2px 5px", fontSize: 11 }} onClick={() => updateAttributes({ width: "25%" })}>25%</button>
                 <button type="button" className="btn" style={{ padding: "2px 5px", fontSize: 11 }} onClick={() => updateAttributes({ width: "50%" })}>50%</button>
                 <button type="button" className="btn" style={{ padding: "2px 5px", fontSize: 11 }} onClick={() => updateAttributes({ width: "75%" })}>75%</button>
                 <button type="button" className="btn" style={{ padding: "2px 5px", fontSize: 11 }} onClick={() => updateAttributes({ width: null })}>100%</button>
                 <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: 11, color: "var(--danger)" }} onClick={deleteNode}>
-                  Xóa
+                  {t("Xóa", "Delete")}
                 </button>
               </div>
               {/* Row 2: Align / Wrap Text + Effects + Caption */}
               <div style={{ display: "flex", gap: 3, alignItems: "center" }}>
-                <button type="button" className={`btn ${align === "left" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "left" })}>Trái</button>
-                <button type="button" className={`btn ${align === "center" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "center" })}>Giữa</button>
-                <button type="button" className={`btn ${align === "right" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "right" })}>Phải</button>
-                <button type="button" className={`btn ${align === "float-left" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "float-left" })} title="Chữ chảy bên phải ảnh">Cuộn trái</button>
-                <button type="button" className={`btn ${align === "float-right" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "float-right" })} title="Chữ chảy bên trái ảnh">Cuộn phải</button>
-                <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: 11 }} onClick={cycleRadius}>Bo góc</button>
-                <button type="button" className={`btn ${bordered ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ bordered: !bordered })}>Viền</button>
-                <button type="button" className={`btn ${shadow ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ shadow: !shadow })}>Bóng</button>
+                <button type="button" className={`btn ${align === "left" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "left" })}>{t("Trái", "Left")}</button>
+                <button type="button" className={`btn ${align === "center" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "center" })}>{t("Giữa", "Center")}</button>
+                <button type="button" className={`btn ${align === "right" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "right" })}>{t("Phải", "Right")}</button>
+                <button type="button" className={`btn ${align === "float-left" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "float-left" })}>{t("Cuộn trái", "Wrap Left")}</button>
+                <button type="button" className={`btn ${align === "float-right" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "float-right" })}>{t("Cuộn phải", "Wrap Right")}</button>
+                <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: 11 }} onClick={cycleRadius}>{t("Bo góc", "Radius")}</button>
+                <button type="button" className={`btn ${bordered ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ bordered: !bordered })}>{t("Viền", "Border")}</button>
+                <button type="button" className={`btn ${shadow ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ shadow: !shadow })}>{t("Bóng", "Shadow")}</button>
                 <button type="button" className={`btn ${filter !== "none" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={cycleFilter}>
-                  {filter === "none" ? "Lọc" : filter === "grayscale" ? "Đen-Trắng" : "Scan"}
+                  {filter === "none" ? t("Lọc", "Filter") : filter === "grayscale" ? t("Đen-Trắng", "B&W") : "Scan"}
                 </button>
-                <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => setEditingCaption(true)}>Chú thích</button>
+                <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => setEditingCaption(true)}>{t("Chú thích", "Caption")}</button>
               </div>
             </div>
             <div
