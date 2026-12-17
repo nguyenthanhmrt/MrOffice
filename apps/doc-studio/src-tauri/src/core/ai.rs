@@ -424,7 +424,7 @@ pub fn check_ai_status(req: &AiStatusRequest) -> Result<AiStatusInfo, String> {
                                         ms.iter().any(|x| x.as_str() == Some("generateContent"))
                                     })
                                     .unwrap_or(true);
-                                if can_gen && name.contains("gemini-") {
+                                if can_gen && (name.contains("gemini") || name.contains("neon")) {
                                     Some(name.trim_start_matches("models/").to_string())
                                 } else {
                                     None

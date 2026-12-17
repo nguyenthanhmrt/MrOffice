@@ -39,10 +39,11 @@ export const AI_PROVIDERS: Record<AiProviderId, ProviderPreset> = {
     hasFreeTier: true,
     freeNote: "Miễn phí trên Google AI Studio (aistudio.google.com) — hỗ trợ cả Giọng nói Tiếng Việt!",
     suggestedModels: [
-      { id: "gemini-2.5-flash", label: "gemini-2.5-flash (Mới • Miễn phí • Khuyên dùng)", free: true },
-      { id: "gemini-2.5-flash-lite", label: "gemini-2.5-flash-lite (Mới • Siêu nhẹ, hạn mức cao)", free: true },
-      { id: "gemini-2.5-pro", label: "gemini-2.5-pro (Mới • Mạnh nhất cho văn bản dài)", free: true },
-      { id: "gemini-2.0-flash", label: "gemini-2.0-flash (Miễn phí • Ổn định)", free: true },
+      { id: "gemini-4-neon", label: "gemini-4-neon (Gemini 4 Neon • Mới nhất)", free: true },
+      { id: "gemini-3-flash-preview", label: "gemini-3-flash-preview (Gemini 3 Flash • Mới)", free: true },
+      { id: "gemini-2.5-flash", label: "gemini-2.5-flash (Miễn phí • Ổn định, hỗ trợ Giọng nói)", free: true },
+      { id: "gemini-2.5-flash-lite", label: "gemini-2.5-flash-lite (Siêu nhẹ, hạn mức cao)", free: true },
+      { id: "gemini-2.5-pro", label: "gemini-2.5-pro (Mạnh cho văn bản dài)", free: true },
     ],
   },
   groq: {
