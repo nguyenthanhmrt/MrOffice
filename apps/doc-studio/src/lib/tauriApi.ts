@@ -59,6 +59,19 @@ export interface AudioTranscribeRequest {
   mime_type: string;
 }
 
+export interface AiStatusRequest {
+  provider: string;
+  base_url: string;
+  api_key: string;
+}
+
+export interface AiStatusInfo {
+  ok: boolean;
+  summary: string;
+  quota_info: string;
+  models: string[];
+}
+
 export interface DocumentPayload {
   path: string;
   title: string;
@@ -110,6 +123,8 @@ export const tauriApi = {
   aiChat: (request: AiRequest) => invoke<string>("ai_chat", { request }),
   aiTranscribeAudio: (request: AudioTranscribeRequest) =>
     invoke<string>("ai_transcribe_audio", { request }),
+  aiCheckStatus: (request: AiStatusRequest) =>
+    invoke<AiStatusInfo>("ai_check_status", { request }),
 
   docOpen: (path: string, password?: string) =>
     invoke<DocumentPayload>("doc_open", { path, password }),

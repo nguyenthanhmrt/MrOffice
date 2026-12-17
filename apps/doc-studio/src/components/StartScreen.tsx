@@ -9,24 +9,14 @@ import {
   Home,
   Image as ImageIcon,
   LayoutTemplate,
-  Loader2,
   Moon,
   Search,
   Settings,
-  Sparkles,
   Sun,
   Trash2,
 } from "lucide-react";
 import { RecentFile, ThemeMode } from "../lib/storage";
-import { tauriApi } from "../lib/tauriApi";
-import {
-  AI_PROVIDERS,
-  AiProviderId,
-  getActiveAiCredentials,
-  loadAiConfig,
-  saveAiConfig,
-  UnifiedAiConfig,
-} from "../lib/aiConfig";
+import { AiSettingsEditor } from "./AiSettingsEditor";
 import { VIETNAMESE_TEMPLATES, DocTemplate } from "../modules/document/templates";
 
 export interface AppSettings {
@@ -89,35 +79,6 @@ export function StartScreen({
 }: StartScreenProps) {
   const [nav, setNav] = useState<"home" | "new" | "settings">("home");
   const [query, setQuery] = useState("");
-  const [aiCfg, setAiCfg] = useState<UnifiedAiConfig>(() => loadAiConfig());
-  const [aiTestMsg, setAiTestMsg] = useState("");
-  const [aiTesting, setAiTesting] = useState(false);
-
-  const updateAiCfg = (next: UnifiedAiConfig) => {
-    setAiCfg(next);
-    saveAiConfig(next);
-  };
-
-  const handleTestAi = async () => {
-    setAiTesting(true);
-    setAiTestMsg("");
-    const creds = getActiveAiCredentials(aiCfg);
-    try {
-      const reply = await tauriApi.aiChat({
-        provider: creds.provider,
-        base_url: creds.baseUrl,
-        api_key: creds.apiKey,
-        model: creds.model,
-        system_prompt: "Trả lời ngắn gọn 1 câu bằng tiếng Việt.",
-        user_prompt: "Xin chào, hãy xác nhận kết nối thành công.",
-      });
-      setAiTestMsg(`✅ Kết nối thành công (${AI_PROVIDERS[creds.provider].label}): ${reply.slice(0, 120)}`);
-    } catch (err) {
-      setAiTestMsg(`❌ ${String(err)}`);
-    } finally {
-      setAiTesting(false);
-    }
-  };
 
   const handleBrowseOpen = async () => {
     const selected = await open({
@@ -531,121 +492,8 @@ export function StartScreen({
               </label>
             </div>
 
-            {/* Dedicated AI API Keys Card (Gemini, Claude, OpenAI, Groq, Kira, Ollama) */}
-            <div
-              style={{
-                background: "var(--bg-surface)",
-                border: "1px solid var(--accent)",
-                borderRadius: 10,
-                padding: 18,
-                display: "flex",
-                flexDirection: "column",
-                gap: 12,
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700, fontSize: 15 }}>
-                <Sparkles size={17} color="var(--accent)" />
-                <span>Cấu hình API AI &amp; Giọng nói (Gemini, Claude, OpenAI, Groq, Ollama)</span>
-              </div>
-              <div style={{ fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
-                Nhập API Key cho các hãng bạn dùng (lưu an toàn cục bộ trên máy). Nhập <strong>Gemini</strong>, <strong>OpenAI</strong> hoặc <strong>Groq</strong> để dùng cả Trợ lý viết AI lẫn <strong>Nhập giọng nói Tiếng Việt</strong>.
-              </div>
-
-              <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
-                <span style={{ fontWeight: 600, fontSize: 13 }}>Nhà cung cấp AI đang dùng:</span>
-                <select
-                  className="input-field"
-                  style={{ width: 260 }}
-                  value={aiCfg.provider}
-                  onChange={(e) => updateAiCfg({ ...aiCfg, provider: e.target.value as AiProviderId })}
-                >
-                  {Object.values(AI_PROVIDERS).map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5 }}>
-                <strong>Google Gemini API Key</strong> (hỗ trợ cả AI viết bài &amp; Giọng nói Tiếng Việt):
-                <input
-                  type="password"
-                  className="input-field"
-                  value={aiCfg.keys.gemini || ""}
-                  onChange={(e) =>
-                    updateAiCfg({ ...aiCfg, keys: { ...aiCfg.keys, gemini: e.target.value } })
-                  }
-                  placeholder="AIzaSy..."
-                />
-              </label>
-
-              <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5 }}>
-                <strong>Anthropic Claude API Key:</strong>
-                <input
-                  type="password"
-                  className="input-field"
-                  value={aiCfg.keys.claude || ""}
-                  onChange={(e) =>
-                    updateAiCfg({ ...aiCfg, keys: { ...aiCfg.keys, claude: e.target.value } })
-                  }
-                  placeholder="sk-ant-api03-..."
-                />
-              </label>
-
-              <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5 }}>
-                <strong>OpenAI (ChatGPT / Whisper) API Key:</strong>
-                <input
-                  type="password"
-                  className="input-field"
-                  value={aiCfg.keys.openai || ""}
-                  onChange={(e) =>
-                    updateAiCfg({ ...aiCfg, keys: { ...aiCfg.keys, openai: e.target.value } })
-                  }
-                  placeholder="sk-proj-..."
-                />
-              </label>
-
-              <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5 }}>
-                <strong>Groq API Key</strong> (siêu nhanh + Whisper giọng nói):
-                <input
-                  type="password"
-                  className="input-field"
-                  value={aiCfg.keys.groq || ""}
-                  onChange={(e) =>
-                    updateAiCfg({ ...aiCfg, keys: { ...aiCfg.keys, groq: e.target.value } })
-                  }
-                  placeholder="gsk_..."
-                />
-              </label>
-
-              <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5 }}>
-                <strong>Model cho {AI_PROVIDERS[aiCfg.provider].label}:</strong>
-                <input
-                  className="input-field"
-                  value={aiCfg.models[aiCfg.provider] ?? AI_PROVIDERS[aiCfg.provider].defaultModel}
-                  onChange={(e) =>
-                    updateAiCfg({
-                      ...aiCfg,
-                      models: { ...aiCfg.models, [aiCfg.provider]: e.target.value },
-                    })
-                  }
-                  placeholder={AI_PROVIDERS[aiCfg.provider].defaultModel}
-                />
-              </label>
-
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <button type="button" className="btn btn-primary" disabled={aiTesting} onClick={handleTestAi}>
-                  {aiTesting ? <Loader2 size={14} /> : <Sparkles size={14} />}
-                  {aiTesting ? "Đang kiểm tra..." : "Kiểm tra kết nối AI"}
-                </button>
-              </div>
-              {aiTestMsg && (
-                <div style={{ fontSize: 12.5, padding: 8, borderRadius: 6, background: "var(--bg-surface-2)", border: "1px solid var(--border)" }}>
-                  {aiTestMsg}
-                </div>
-              )}
-            </div>
+            {/* Dedicated AI API Keys, Quota Check & Free Models Card */}
+            <AiSettingsEditor />
           </div>
         )}
       </main>

@@ -4,12 +4,11 @@ import { Check, Copy, Loader2, Settings2, Sparkles, X } from "lucide-react";
 import { tauriApi } from "../../lib/tauriApi";
 import {
   AI_PROVIDERS,
-  AiProviderId,
   getActiveAiCredentials,
   loadAiConfig,
-  saveAiConfig,
   UnifiedAiConfig,
 } from "../../lib/aiConfig";
+import { AiSettingsEditor } from "../../components/AiSettingsEditor";
 
 interface AiPanelProps {
   open: boolean;
@@ -35,11 +34,6 @@ export function AiPanel({ open, editor, onClose }: AiPanelProps) {
   }, []);
 
   if (!open) return null;
-
-  const updateConfig = (next: UnifiedAiConfig) => {
-    setConfig(next);
-    saveAiConfig(next);
-  };
 
   const getSelectedOrAllText = () => {
     if (!editor) return "";
@@ -151,81 +145,13 @@ export function AiPanel({ open, editor, onClose }: AiPanelProps) {
 
       <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
         {(showSettings || needsKeyNow) && (
-          <div
-            style={{
-              padding: 10,
-              borderRadius: 8,
-              border: "1px solid var(--accent)",
-              background: "var(--bg-surface-2)",
-              display: "flex",
-              flexDirection: "column",
-              gap: 8,
+          <AiSettingsEditor
+            compact
+            onSaved={() => {
+              setConfig(loadAiConfig());
+              setShowSettings(false);
             }}
-          >
-            <label style={{ fontSize: 12, fontWeight: 600 }}>
-              Chọn AI (Gemini, Claude, OpenAI, Groq, Ollama):
-              <select
-                className="input-field"
-                style={{ width: "100%", marginTop: 4 }}
-                value={config.provider}
-                onChange={(e) =>
-                  updateConfig({ ...config, provider: e.target.value as AiProviderId })
-                }
-              >
-                {Object.values(AI_PROVIDERS).map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            {config.provider === "custom" && (
-              <label style={{ fontSize: 12, fontWeight: 600 }}>
-                Base URL:
-                <input
-                  className="input-field"
-                  style={{ width: "100%", marginTop: 4 }}
-                  value={config.customBaseUrl}
-                  onChange={(e) => updateConfig({ ...config, customBaseUrl: e.target.value })}
-                  placeholder="https://.../v1"
-                />
-              </label>
-            )}
-
-            <label style={{ fontSize: 12, fontWeight: 600 }}>
-              API Key ({preset.label}):
-              <input
-                type="password"
-                className="input-field"
-                style={{ width: "100%", marginTop: 4 }}
-                value={config.keys[config.provider] || ""}
-                onChange={(e) =>
-                  updateConfig({
-                    ...config,
-                    keys: { ...config.keys, [config.provider]: e.target.value },
-                  })
-                }
-                placeholder={preset.keyPlaceholder}
-              />
-            </label>
-
-            <label style={{ fontSize: 12, fontWeight: 600 }}>
-              Model:
-              <input
-                className="input-field"
-                style={{ width: "100%", marginTop: 4 }}
-                value={config.models[config.provider] ?? preset.defaultModel}
-                onChange={(e) =>
-                  updateConfig({
-                    ...config,
-                    models: { ...config.models, [config.provider]: e.target.value },
-                  })
-                }
-                placeholder={preset.defaultModel}
-              />
-            </label>
-          </div>
+          />
         )}
 
         <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
