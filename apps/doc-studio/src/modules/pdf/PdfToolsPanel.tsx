@@ -1,7 +1,18 @@
 import { useState } from "react";
 import { message, open, save } from "@tauri-apps/plugin-dialog";
-import { Combine, Images, Scissors } from "lucide-react";
+import {
+  ArrowUpDown,
+  Combine,
+  FileArchive,
+  Hash,
+  Images,
+  RotateCw,
+  Scissors,
+  Stamp,
+  Trash2,
+} from "lucide-react";
 import { tauriApi } from "../../lib/tauriApi";
+import { formatBytes } from "../../lib/storage";
 
 interface PdfToolsPanelProps {
   currentPdfPath: string | null;
@@ -15,7 +26,21 @@ export function PdfToolsPanel({
   onPdfCreated,
 }: PdfToolsPanelProps) {
   const [splitRange, setSplitRange] = useState("1");
+  const [rotateRange, setRotateRange] = useState("all");
+  const [rotateAngle, setRotateAngle] = useState(90);
+  const [deleteRange, setDeleteRange] = useState("1");
+  const [reorderSpec, setReorderSpec] = useState("reverse");
+  const [watermarkText, setWatermarkText] = useState("BAN NHAP");
   const [busy, setBusy] = useState(false);
+
+  const pickSourcePdf = async (): Promise<string | null> => {
+    if (currentPdfPath) return currentPdfPath;
+    const picked = await open({
+      multiple: false,
+      filters: [{ name: "File PDF", extensions: ["pdf"] }],
+    });
+    return typeof picked === "string" ? picked : null;
+  };
 
   const handleImagesToPdf = async () => {
     const imgs = await open({
@@ -82,16 +107,8 @@ export function PdfToolsPanel({
   };
 
   const handleSplitPdf = async () => {
-    let source = currentPdfPath;
-    if (!source) {
-      const picked = await open({
-        multiple: false,
-        filters: [{ name: "File PDF", extensions: ["pdf"] }],
-      });
-      if (typeof picked !== "string") return;
-      source = picked;
-    }
-
+    const source = await pickSourcePdf();
+    if (!source) return;
     const out = await save({
       defaultPath: "tach-pdf.pdf",
       filters: [{ name: "PDF", extensions: ["pdf"] }],
@@ -112,85 +129,276 @@ export function PdfToolsPanel({
     }
   };
 
+  const handleRotatePdf = async () => {
+    const source = await pickSourcePdf();
+    if (!source) return;
+    const out = await save({
+      defaultPath: "xoay-pdf.pdf",
+      filters: [{ name: "PDF", extensions: ["pdf"] }],
+    });
+    if (!out) return;
+
+    setBusy(true);
+    try {
+      const info = await tauriApi.pdfRotate(source, rotateRange, rotateAngle, out);
+      await message(`Đã xoay PDF (${rotateAngle}°) và lưu tại:\n${info.path}`, {
+        title: "Xoay trang PDF thành công",
+      });
+      onPdfCreated(info.path);
+    } catch (err) {
+      await message(String(err), { title: "Lỗi xoay trang PDF", kind: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeletePages = async () => {
+    const source = await pickSourcePdf();
+    if (!source) return;
+    const out = await save({
+      defaultPath: "xoa-trang-pdf.pdf",
+      filters: [{ name: "PDF", extensions: ["pdf"] }],
+    });
+    if (!out) return;
+
+    setBusy(true);
+    try {
+      const info = await tauriApi.pdfDeletePages(source, deleteRange, out);
+      await message(`Đã xóa trang [${deleteRange}]. File mới còn ${info.page_count} trang:\n${info.path}`, {
+        title: "Xóa trang PDF thành công",
+      });
+      onPdfCreated(info.path);
+    } catch (err) {
+      await message(String(err), { title: "Lỗi xóa trang PDF", kind: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReorderPages = async (specOverride?: string) => {
+    const source = await pickSourcePdf();
+    if (!source) return;
+    const out = await save({
+      defaultPath: "sap-xep-pdf.pdf",
+      filters: [{ name: "PDF", extensions: ["pdf"] }],
+    });
+    if (!out) return;
+
+    setBusy(true);
+    try {
+      const info = await tauriApi.pdfReorder(source, specOverride ?? reorderSpec, out);
+      await message(`Đã sắp xếp lại ${info.page_count} trang:\n${info.path}`, {
+        title: "Sắp xếp trang PDF thành công",
+      });
+      onPdfCreated(info.path);
+    } catch (err) {
+      await message(String(err), { title: "Lỗi sắp xếp trang PDF", kind: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleWatermark = async () => {
+    const source = await pickSourcePdf();
+    if (!source) return;
+    const out = await save({
+      defaultPath: "watermark-pdf.pdf",
+      filters: [{ name: "PDF", extensions: ["pdf"] }],
+    });
+    if (!out) return;
+
+    setBusy(true);
+    try {
+      const info = await tauriApi.pdfAddWatermark(source, watermarkText, out);
+      await message(`Đã đóng dấu Watermark "${watermarkText}" lên ${info.page_count} trang:\n${info.path}`, {
+        title: "Đóng dấu Watermark thành công",
+      });
+      onPdfCreated(info.path);
+    } catch (err) {
+      await message(String(err), { title: "Lỗi đóng dấu Watermark", kind: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAddPageNumbers = async () => {
+    const source = await pickSourcePdf();
+    if (!source) return;
+    const out = await save({
+      defaultPath: "danh-so-trang.pdf",
+      filters: [{ name: "PDF", extensions: ["pdf"] }],
+    });
+    if (!out) return;
+
+    setBusy(true);
+    try {
+      const info = await tauriApi.pdfAddPageNumbers(source, out);
+      await message(`Đã đánh số trang (1 / ${info.page_count}) tại:\n${info.path}`, {
+        title: "Đánh số trang PDF thành công",
+      });
+      onPdfCreated(info.path);
+    } catch (err) {
+      await message(String(err), { title: "Lỗi đánh số trang PDF", kind: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCompressPdf = async () => {
+    const source = await pickSourcePdf();
+    if (!source) return;
+    const out = await save({
+      defaultPath: "nen-pdf.pdf",
+      filters: [{ name: "PDF", extensions: ["pdf"] }],
+    });
+    if (!out) return;
+
+    setBusy(true);
+    try {
+      const res = await tauriApi.pdfCompress(source, out);
+      const savedPct =
+        res.original_bytes > 0
+          ? Math.max(0, Math.round(((res.original_bytes - res.compressed_bytes) / res.original_bytes) * 100))
+          : 0;
+      await message(
+        `Đã tối ưu nén PDF (${res.page_count} trang):\nGốc: ${formatBytes(res.original_bytes)} → Mới: ${formatBytes(res.compressed_bytes)} (giảm ${savedPct}%)\n${res.path}`,
+        { title: "Nén PDF thành công" }
+      );
+      onPdfCreated(res.path);
+    } catch (err) {
+      await message(String(err), { title: "Lỗi nén PDF", kind: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cardStyle: React.CSSProperties = {
+    border: "1px solid var(--border)",
+    borderRadius: 8,
+    padding: 10,
+    background: "var(--bg-surface-2)",
+    display: "flex",
+    flexDirection: "column",
+    gap: 6,
+  };
+
   return (
     <aside
       style={{
-        width: 270,
+        width: 290,
         borderLeft: "1px solid var(--border)",
         background: "var(--bg-surface)",
-        padding: 14,
+        padding: 12,
         display: "flex",
         flexDirection: "column",
-        gap: 14,
+        gap: 10,
         overflowY: "auto",
-        flexShrink: 0,
       }}
     >
-      <div style={{ fontWeight: 700, fontSize: 14 }}>Công cụ PDF (Rust)</div>
+      <div style={{ fontWeight: 700, fontSize: 13.5 }}>Công cụ PDF Pro (Rust Offline)</div>
 
-      <div
-        style={{
-          padding: 12,
-          borderRadius: 8,
-          border: "1px solid var(--border)",
-          background: "var(--bg-surface-2)",
-          display: "flex",
-          flexDirection: "column",
-          gap: 8,
-        }}
-      >
-        <div style={{ fontWeight: 600, fontSize: 13 }}>Ảnh → PDF</div>
-        <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-          Chọn 1 hoặc nhiều ảnh (PNG/JPG/WEBP) để gom thành file PDF khổ A4.
-        </div>
+      {/* 1. Tạo & Ghép */}
+      <div style={cardStyle}>
+        <div style={{ fontSize: 12, fontWeight: 600 }}>Tạo &amp; Ghép PDF</div>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={handleImagesToPdf}>
-          <Images size={14} /> Chọn ảnh & Tạo PDF
+          <Images size={13} /> Ảnh → PDF (nhiều ảnh)
         </button>
-      </div>
-
-      <div
-        style={{
-          padding: 12,
-          borderRadius: 8,
-          border: "1px solid var(--border)",
-          background: "var(--bg-surface-2)",
-          display: "flex",
-          flexDirection: "column",
-          gap: 8,
-        }}
-      >
-        <div style={{ fontWeight: 600, fontSize: 13 }}>Ghép nhiều PDF</div>
-        <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-          Gộp 2 hay nhiều file PDF thành 1 tài liệu duy nhất.
-        </div>
         <button type="button" className="btn" disabled={busy} onClick={handleMergePdfs}>
-          <Combine size={14} /> Chọn các file PDF
+          <Combine size={13} /> Ghép nhiều file PDF
         </button>
       </div>
 
-      <div
-        style={{
-          padding: 12,
-          borderRadius: 8,
-          border: "1px solid var(--border)",
-          background: "var(--bg-surface-2)",
-          display: "flex",
-          flexDirection: "column",
-          gap: 8,
-        }}
-      >
-        <div style={{ fontWeight: 600, fontSize: 13 }}>Tách / Trích trang PDF</div>
-        <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-          Nhập phạm vi trang {pageCount > 0 ? `(1..${pageCount})` : ""}, ví dụ: <code>1-3, 5</code>
-        </div>
+      {/* 2. Tách trang */}
+      <div style={cardStyle}>
+        <div style={{ fontSize: 12, fontWeight: 600 }}>Tách khoảng trang</div>
         <input
           className="input-field"
+          style={{ fontSize: 12 }}
           value={splitRange}
           onChange={(e) => setSplitRange(e.target.value)}
-          placeholder="1-3, 5"
+          placeholder={pageCount > 0 ? `VD: 1-2, ${pageCount}` : "VD: 1-3, 5"}
         />
         <button type="button" className="btn" disabled={busy} onClick={handleSplitPdf}>
-          <Scissors size={14} /> Tách thành PDF mới
+          <Scissors size={13} /> Tách thành PDF mới
+        </button>
+      </div>
+
+      {/* 3. Xoay trang */}
+      <div style={cardStyle}>
+        <div style={{ fontSize: 12, fontWeight: 600 }}>Xoay trang PDF</div>
+        <div style={{ display: "flex", gap: 6 }}>
+          <input
+            className="input-field"
+            style={{ flex: 1, fontSize: 12 }}
+            value={rotateRange}
+            onChange={(e) => setRotateRange(e.target.value)}
+            placeholder="all hoặc 1,3-5"
+          />
+          <select
+            className="input-field"
+            style={{ width: 76, fontSize: 12 }}
+            value={rotateAngle}
+            onChange={(e) => setRotateAngle(Number(e.target.value))}
+          >
+            <option value={90}>90°</option>
+            <option value={180}>180°</option>
+            <option value={270}>270°</option>
+          </select>
+        </div>
+        <button type="button" className="btn" disabled={busy} onClick={handleRotatePdf}>
+          <RotateCw size={13} /> Xoay &amp; Lưu PDF
+        </button>
+      </div>
+
+      {/* 4. Xóa trang & Sắp xếp */}
+      <div style={cardStyle}>
+        <div style={{ fontSize: 12, fontWeight: 600 }}>Xóa &amp; Sắp xếp trang</div>
+        <div style={{ display: "flex", gap: 6 }}>
+          <input
+            className="input-field"
+            style={{ flex: 1, fontSize: 12 }}
+            value={deleteRange}
+            onChange={(e) => setDeleteRange(e.target.value)}
+            placeholder="Trang xóa: 2, 4-5"
+          />
+          <button type="button" className="btn" disabled={busy} onClick={handleDeletePages} title="Xóa các trang đã nhập">
+            <Trash2 size={13} /> Xóa
+          </button>
+        </div>
+        <div style={{ display: "flex", gap: 6 }}>
+          <input
+            className="input-field"
+            style={{ flex: 1, fontSize: 12 }}
+            value={reorderSpec}
+            onChange={(e) => setReorderSpec(e.target.value)}
+            placeholder="reverse hoặc 3,1,2"
+          />
+          <button type="button" className="btn" disabled={busy} onClick={() => handleReorderPages()}>
+            <ArrowUpDown size={13} /> Đổi
+          </button>
+        </div>
+      </div>
+
+      {/* 5. Watermark & Số trang & Nén */}
+      <div style={cardStyle}>
+        <div style={{ fontSize: 12, fontWeight: 600 }}>Đóng dấu, Số trang &amp; Nén PDF</div>
+        <div style={{ display: "flex", gap: 6 }}>
+          <input
+            className="input-field"
+            style={{ flex: 1, fontSize: 12 }}
+            value={watermarkText}
+            onChange={(e) => setWatermarkText(e.target.value)}
+            placeholder="Chữ Watermark..."
+          />
+          <button type="button" className="btn" disabled={busy} onClick={handleWatermark}>
+            <Stamp size={13} /> Đóng dấu
+          </button>
+        </div>
+        <button type="button" className="btn" disabled={busy} onClick={handleAddPageNumbers}>
+          <Hash size={13} /> Đánh số trang (1 / N)
+        </button>
+        <button type="button" className="btn" disabled={busy} onClick={handleCompressPdf}>
+          <FileArchive size={13} /> Nén &amp; Tối ưu dung lượng PDF
         </button>
       </div>
     </aside>

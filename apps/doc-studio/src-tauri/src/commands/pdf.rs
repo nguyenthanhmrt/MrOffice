@@ -1,4 +1,4 @@
-use crate::core::pdf::{self, PdfInfo};
+use crate::core::pdf::{self, PdfCompressResult, PdfInfo};
 
 #[tauri::command]
 pub fn pdf_info(path: String) -> Result<PdfInfo, String> {
@@ -27,4 +27,51 @@ pub fn pdf_split(
     output_path: String,
 ) -> Result<PdfInfo, String> {
     pdf::pdf_split(&input_path, &page_ranges, &output_path)
+}
+
+#[tauri::command]
+pub fn pdf_rotate(
+    input_path: String,
+    page_ranges: String,
+    angle: i64,
+    output_path: String,
+) -> Result<PdfInfo, String> {
+    pdf::pdf_rotate(&input_path, &page_ranges, angle, &output_path)
+}
+
+#[tauri::command]
+pub fn pdf_delete_pages(
+    input_path: String,
+    page_ranges: String,
+    output_path: String,
+) -> Result<PdfInfo, String> {
+    pdf::pdf_delete_pages(&input_path, &page_ranges, &output_path)
+}
+
+#[tauri::command]
+pub fn pdf_reorder(
+    input_path: String,
+    order_spec: String,
+    output_path: String,
+) -> Result<PdfInfo, String> {
+    pdf::pdf_reorder(&input_path, &order_spec, &output_path)
+}
+
+#[tauri::command]
+pub fn pdf_add_watermark(
+    input_path: String,
+    watermark_text: String,
+    output_path: String,
+) -> Result<PdfInfo, String> {
+    pdf::pdf_add_watermark(&input_path, &watermark_text, &output_path)
+}
+
+#[tauri::command]
+pub fn pdf_add_page_numbers(input_path: String, output_path: String) -> Result<PdfInfo, String> {
+    pdf::pdf_add_page_numbers(&input_path, &output_path)
+}
+
+#[tauri::command]
+pub fn pdf_compress(input_path: String, output_path: String) -> Result<PdfCompressResult, String> {
+    pdf::pdf_compress(&input_path, &output_path)
 }

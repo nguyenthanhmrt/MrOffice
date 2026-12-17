@@ -322,6 +322,336 @@ pub fn pdf_split(
     pdf_info(output_path)
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PdfCompressResult {
+    pub path: String,
+    pub page_count: u32,
+    pub original_bytes: u64,
+    pub compressed_bytes: u64,
+}
+
+fn load_unencrypted_pdf(path: &str) -> Result<Document, String> {
+    let doc = Document::load(path).map_err(|e| format!("Không thể mở file PDF: {}", e))?;
+    if doc.is_encrypted() {
+        return Err("File PDF có mật khẩu bảo vệ, chưa hỗ trợ xử lý trực tiếp.".to_string());
+    }
+    Ok(doc)
+}
+
+fn to_pdf_ascii(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        let mapped = match ch {
+            'à' | 'á' | 'ạ' | 'ả' | 'ã' | 'â' | 'ầ' | 'ấ' | 'ậ' | 'ẩ' | 'ẫ' | 'ă' | 'ằ' | 'ắ' | 'ặ' | 'ẳ' | 'ẵ' => 'a',
+            'À' | 'Á' | 'Ạ' | 'Ả' | 'Ã' | 'Â' | 'Ầ' | 'Ấ' | 'Ậ' | 'Ẩ' | 'Ẫ' | 'Ă' | 'Ằ' | 'Ắ' | 'Ặ' | 'Ẳ' | 'Ẵ' => 'A',
+            'è' | 'é' | 'ẹ' | 'ẻ' | 'ẽ' | 'ê' | 'ề' | 'ế' | 'ệ' | 'ể' | 'ễ' => 'e',
+            'È' | 'É' | 'Ẹ' | 'Ẻ' | 'Ẽ' | 'Ê' | 'Ề' | 'Ế' | 'Ệ' | 'Ể' | 'Ễ' => 'E',
+            'ì' | 'í' | 'ị' | 'ỉ' | 'ĩ' => 'i',
+            'Ì' | 'Í' | 'Ị' | 'Ỉ' | 'Ĩ' => 'I',
+            'ò' | 'ó' | 'ọ' | 'ỏ' | 'õ' | 'ô' | 'ồ' | 'ố' | 'ộ' | 'ổ' | 'ỗ' | 'ơ' | 'ờ' | 'ớ' | 'ợ' | 'ở' | 'ỡ' => 'o',
+            'Ò' | 'Ó' | 'Ọ' | 'Ỏ' | 'Õ' | 'Ô' | 'Ồ' | 'Ố' | 'Ộ' | 'Ổ' | 'Ỗ' | 'Ơ' | 'Ờ' | 'Ớ' | 'Ợ' | 'Ở' | 'Ỡ' => 'O',
+            'ù' | 'ú' | 'ụ' | 'ủ' | 'ũ' | 'ư' | 'ừ' | 'ứ' | 'ự' | 'ử' | 'ữ' => 'u',
+            'Ù' | 'Ú' | 'Ụ' | 'Ủ' | 'Ũ' | 'Ư' | 'Ừ' | 'Ứ' | 'Ự' | 'Ử' | 'Ữ' => 'U',
+            'ỳ' | 'ý' | 'ỵ' | 'ỷ' | 'ỹ' => 'y',
+            'Ỳ' | 'Ý' | 'Ỵ' | 'Ỷ' | 'Ỹ' => 'Y',
+            'đ' => 'd',
+            'Đ' => 'D',
+            c if c.is_ascii() => c,
+            _ => ' ',
+        };
+        out.push(mapped);
+    }
+    out
+}
+
+fn ensure_helvetica_font(doc: &mut Document, page_id: ObjectId, font_name: &[u8]) {
+    let font_id = doc.add_object(dictionary! {
+        "Type" => "Font",
+        "Subtype" => "Type1",
+        "BaseFont" => "Helvetica-Bold",
+    });
+
+    let resources_obj = doc
+        .get_object(page_id)
+        .ok()
+        .and_then(|o| o.as_dict().ok())
+        .and_then(|d| d.get(b"Resources").ok())
+        .cloned();
+
+    match resources_obj {
+        Some(Object::Reference(res_id)) => {
+            if let Ok(Object::Dictionary(res_dict)) = doc.get_object_mut(res_id) {
+                if let Ok(Object::Dictionary(font_dict)) = res_dict.get_mut(b"Font") {
+                    font_dict.set(font_name, Object::Reference(font_id));
+                } else {
+                    res_dict.set("Font", dictionary! { font_name => Object::Reference(font_id) });
+                }
+            }
+        }
+        Some(Object::Dictionary(mut res_dict)) => {
+            if let Ok(Object::Dictionary(font_dict)) = res_dict.get_mut(b"Font") {
+                font_dict.set(font_name, Object::Reference(font_id));
+            } else {
+                res_dict.set("Font", dictionary! { font_name => Object::Reference(font_id) });
+            }
+            if let Ok(Object::Dictionary(page_dict)) = doc.get_object_mut(page_id) {
+                page_dict.set("Resources", Object::Dictionary(res_dict));
+            }
+        }
+        _ => {
+            let res = dictionary! {
+                "Font" => dictionary! { font_name => Object::Reference(font_id) }
+            };
+            if let Ok(Object::Dictionary(page_dict)) = doc.get_object_mut(page_id) {
+                page_dict.set("Resources", Object::Dictionary(res));
+            }
+        }
+    }
+}
+
+fn append_page_overlay_stream(doc: &mut Document, page_id: ObjectId, overlay_bytes: Vec<u8>) {
+    let overlay_id = doc.add_object(Stream::new(dictionary! {}, overlay_bytes));
+    let existing = doc
+        .get_object(page_id)
+        .ok()
+        .and_then(|o| o.as_dict().ok())
+        .and_then(|d| d.get(b"Contents").ok())
+        .cloned();
+
+    let next_contents = match existing {
+        Some(Object::Reference(id)) => {
+            Object::Array(vec![Object::Reference(id), Object::Reference(overlay_id)])
+        }
+        Some(Object::Array(mut arr)) => {
+            arr.push(Object::Reference(overlay_id));
+            Object::Array(arr)
+        }
+        _ => Object::Reference(overlay_id),
+    };
+
+    if let Ok(Object::Dictionary(page_dict)) = doc.get_object_mut(page_id) {
+        page_dict.set("Contents", next_contents);
+    }
+}
+
+pub fn pdf_rotate(
+    input_path: &str,
+    page_ranges: &str,
+    angle: i64,
+    output_path: &str,
+) -> Result<PdfInfo, String> {
+    let norm = ((angle % 360) + 360) % 360;
+    if ![90, 180, 270].contains(&norm) {
+        return Err("Góc xoay PDF chỉ hỗ trợ 90, 180 hoặc 270 độ.".to_string());
+    }
+    let mut doc = load_unencrypted_pdf(input_path)?;
+    let pages = doc.get_pages();
+    let total = pages.len() as u32;
+    let target: HashSet<u32> = if page_ranges.trim().is_empty()
+        || page_ranges.trim().eq_ignore_ascii_case("all")
+    {
+        (1..=total).collect()
+    } else {
+        parse_page_ranges(page_ranges, total)?
+    };
+
+    for (page_num, page_id) in pages {
+        if !target.contains(&page_num) {
+            continue;
+        }
+        if let Ok(Object::Dictionary(dict)) = doc.get_object_mut(page_id) {
+            let cur = dict
+                .get(b"Rotate")
+                .ok()
+                .and_then(|o| o.as_i64().ok())
+                .unwrap_or(0);
+            dict.set("Rotate", Object::Integer((cur + norm) % 360));
+        }
+    }
+
+    doc.compress();
+    doc.save(output_path)
+        .map_err(|e| format!("Không thể lưu file PDF đã xoay: {}", e))?;
+    pdf_info(output_path)
+}
+
+pub fn pdf_delete_pages(
+    input_path: &str,
+    page_ranges: &str,
+    output_path: &str,
+) -> Result<PdfInfo, String> {
+    let mut doc = load_unencrypted_pdf(input_path)?;
+    let total = doc.get_pages().len() as u32;
+    let del_set = parse_page_ranges(page_ranges, total)?;
+    if del_set.len() as u32 >= total {
+        return Err("Không thể xóa toàn bộ trang của file PDF.".to_string());
+    }
+    let mut to_delete: Vec<u32> = del_set.into_iter().collect();
+    to_delete.sort_unstable();
+    doc.delete_pages(&to_delete);
+    doc.prune_objects();
+    doc.compress();
+    doc.save(output_path)
+        .map_err(|e| format!("Không thể lưu file PDF sau khi xóa trang: {}", e))?;
+    pdf_info(output_path)
+}
+
+pub fn pdf_reorder(
+    input_path: &str,
+    order_spec: &str,
+    output_path: &str,
+) -> Result<PdfInfo, String> {
+    let mut doc = load_unencrypted_pdf(input_path)?;
+    let pages = doc.get_pages();
+    let total = pages.len() as u32;
+    if total == 0 {
+        return Err("File PDF không có trang nào.".to_string());
+    }
+
+    let order: Vec<u32> = if order_spec.trim().eq_ignore_ascii_case("reverse") {
+        (1..=total).rev().collect()
+    } else {
+        let mut parsed = Vec::new();
+        for part in order_spec.split(',') {
+            let p: u32 = part
+                .trim()
+                .parse()
+                .map_err(|_| format!("Thứ tự trang không hợp lệ: '{}'", part.trim()))?;
+            if p == 0 || p > total {
+                return Err(format!("Trang {} nằm ngoài phạm vi 1..{}.", p, total));
+            }
+            parsed.push(p);
+        }
+        if parsed.is_empty() {
+            return Err("Vui lòng nhập thứ tự trang (vd: 3, 1, 2) hoặc 'reverse'.".to_string());
+        }
+        parsed
+    };
+
+    let ordered_kids: Vec<Object> = order
+        .iter()
+        .filter_map(|p| pages.get(p).map(|id| Object::Reference(*id)))
+        .collect();
+
+    let pages_root_id = doc
+        .catalog()
+        .map_err(|e| format!("Lỗi đọc cấu trúc PDF: {}", e))?
+        .get(b"Pages")
+        .and_then(Object::as_reference)
+        .map_err(|e| format!("Lỗi đọc danh sách trang PDF: {}", e))?;
+
+    if let Ok(Object::Dictionary(pages_dict)) = doc.get_object_mut(pages_root_id) {
+        pages_dict.set("Count", Object::Integer(ordered_kids.len() as i64));
+        pages_dict.set("Kids", Object::Array(ordered_kids));
+    }
+
+    doc.prune_objects();
+    doc.compress();
+    doc.save(output_path)
+        .map_err(|e| format!("Không thể lưu file PDF sau khi sắp xếp lại trang: {}", e))?;
+    pdf_info(output_path)
+}
+
+pub fn pdf_add_watermark(
+    input_path: &str,
+    watermark_text: &str,
+    output_path: &str,
+) -> Result<PdfInfo, String> {
+    let clean = to_pdf_ascii(watermark_text).trim().to_uppercase();
+    if clean.is_empty() {
+        return Err("Vui lòng nhập chữ Watermark.".to_string());
+    }
+    let mut doc = load_unencrypted_pdf(input_path)?;
+    let pages: Vec<(u32, ObjectId)> = doc.get_pages().into_iter().collect();
+
+    for (_, page_id) in pages {
+        ensure_helvetica_font(&mut doc, page_id, b"FWM");
+        let content = Content {
+            operations: vec![
+                Operation::new("q", vec![]),
+                Operation::new("rg", vec![Object::Real(0.78), Object::Real(0.78), Object::Real(0.82)]),
+                Operation::new("BT", vec![]),
+                Operation::new("Tf", vec![Object::Name(b"FWM".to_vec()), Object::Real(48.0)]),
+                // Diagonal rotation ~35 deg near center of A4
+                Operation::new(
+                    "Tm",
+                    vec![
+                        Object::Real(0.82),
+                        Object::Real(0.57),
+                        Object::Real(-0.57),
+                        Object::Real(0.82),
+                        Object::Real(140.0),
+                        Object::Real(320.0),
+                    ],
+                ),
+                Operation::new("Tj", vec![Object::string_literal(clean.clone())]),
+                Operation::new("ET", vec![]),
+                Operation::new("Q", vec![]),
+            ],
+        };
+        let bytes = content
+            .encode()
+            .map_err(|e| format!("Lỗi mã hóa watermark: {}", e))?;
+        append_page_overlay_stream(&mut doc, page_id, bytes);
+    }
+
+    doc.compress();
+    doc.save(output_path)
+        .map_err(|e| format!("Không thể lưu file PDF có Watermark: {}", e))?;
+    pdf_info(output_path)
+}
+
+pub fn pdf_add_page_numbers(input_path: &str, output_path: &str) -> Result<PdfInfo, String> {
+    let mut doc = load_unencrypted_pdf(input_path)?;
+    let pages: Vec<(u32, ObjectId)> = doc.get_pages().into_iter().collect();
+    let total = pages.len();
+
+    for (page_num, page_id) in pages {
+        ensure_helvetica_font(&mut doc, page_id, b"FPN");
+        let label = format!("{} / {}", page_num, total);
+        let content = Content {
+            operations: vec![
+                Operation::new("q", vec![]),
+                Operation::new("rg", vec![Object::Real(0.35), Object::Real(0.35), Object::Real(0.4)]),
+                Operation::new("BT", vec![]),
+                Operation::new("Tf", vec![Object::Name(b"FPN".to_vec()), Object::Real(10.0)]),
+                Operation::new("Td", vec![Object::Real(280.0), Object::Real(22.0)]),
+                Operation::new("Tj", vec![Object::string_literal(label)]),
+                Operation::new("ET", vec![]),
+                Operation::new("Q", vec![]),
+            ],
+        };
+        let bytes = content
+            .encode()
+            .map_err(|e| format!("Lỗi tạo số trang PDF: {}", e))?;
+        append_page_overlay_stream(&mut doc, page_id, bytes);
+    }
+
+    doc.compress();
+    doc.save(output_path)
+        .map_err(|e| format!("Không thể lưu file PDF đã đánh số trang: {}", e))?;
+    pdf_info(output_path)
+}
+
+pub fn pdf_compress(input_path: &str, output_path: &str) -> Result<PdfCompressResult, String> {
+    let original_bytes = fs::metadata(input_path)
+        .map_err(|e| format!("Không thể đọc dung lượng file PDF gốc: {}", e))?
+        .len();
+    let mut doc = load_unencrypted_pdf(input_path)?;
+    doc.prune_objects();
+    doc.renumber_objects();
+    doc.compress();
+    doc.save(output_path)
+        .map_err(|e| format!("Không thể lưu file PDF nén: {}", e))?;
+    let info = pdf_info(output_path)?;
+    Ok(PdfCompressResult {
+        path: info.path,
+        page_count: info.page_count,
+        original_bytes,
+        compressed_bytes: info.file_size_bytes,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -399,5 +729,40 @@ mod tests {
         let bad = dir.path().join("bad.pdf");
         std::fs::write(&bad, b"not a pdf").unwrap();
         assert!(pdf_info(&bad.to_string_lossy()).is_err());
+    }
+
+    #[test]
+    fn test_pdf_pro_rotate_delete_reorder_watermark_numbers_compress() {
+        let dir = tempfile::tempdir().unwrap();
+        let img1 = make_temp_png(dir.path(), "1.png", [255, 0, 0]);
+        let img2 = make_temp_png(dir.path(), "2.png", [0, 255, 0]);
+        let img3 = make_temp_png(dir.path(), "3.png", [0, 0, 255]);
+        let src = dir.path().join("src.pdf").to_string_lossy().to_string();
+        images_to_pdf(&[img1, img2, img3], &src).unwrap();
+
+        let rot_out = dir.path().join("rot.pdf").to_string_lossy().to_string();
+        let rot_info = pdf_rotate(&src, "all", 90, &rot_out).unwrap();
+        assert_eq!(rot_info.page_count, 3);
+
+        let del_out = dir.path().join("del.pdf").to_string_lossy().to_string();
+        let del_info = pdf_delete_pages(&src, "2", &del_out).unwrap();
+        assert_eq!(del_info.page_count, 2);
+
+        let rev_out = dir.path().join("rev.pdf").to_string_lossy().to_string();
+        let rev_info = pdf_reorder(&src, "reverse", &rev_out).unwrap();
+        assert_eq!(rev_info.page_count, 3);
+
+        let wm_out = dir.path().join("wm.pdf").to_string_lossy().to_string();
+        let wm_info = pdf_add_watermark(&src, "BẢN NHÁP", &wm_out).unwrap();
+        assert_eq!(wm_info.page_count, 3);
+
+        let pn_out = dir.path().join("pn.pdf").to_string_lossy().to_string();
+        let pn_info = pdf_add_page_numbers(&src, &pn_out).unwrap();
+        assert_eq!(pn_info.page_count, 3);
+
+        let cmp_out = dir.path().join("cmp.pdf").to_string_lossy().to_string();
+        let cmp = pdf_compress(&src, &cmp_out).unwrap();
+        assert_eq!(cmp.page_count, 3);
+        assert!(cmp.compressed_bytes > 0);
     }
 }

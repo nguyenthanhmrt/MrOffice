@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { message, open } from "@tauri-apps/plugin-dialog";
+import { message, open, save } from "@tauri-apps/plugin-dialog";
+import * as pdfjsLib from "pdfjs-dist";
 import {
+  Camera,
   ChevronLeft,
   ChevronRight,
+  FileText,
   FolderOpen,
   PanelLeft,
   PanelRight,
@@ -68,6 +71,71 @@ export function PdfModule({
     });
     if (typeof selected === "string") {
       await loadPdfFromPath(selected);
+    }
+  };
+
+  const handleExportCurrentPagePng = async () => {
+    if (!pdfBytes) return;
+    const out = await save({
+      defaultPath: `pdf-trang-${pageNum}.png`,
+      filters: [{ name: "Ảnh PNG", extensions: ["png"] }],
+    });
+    if (!out) return;
+    try {
+      const loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice() });
+      const pdf = await loadingTask.promise;
+      const page = await pdf.getPage(pageNum);
+      const vp = page.getViewport({ scale: 2.0 });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(vp.width);
+      canvas.height = Math.round(vp.height);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      const dataUrl = canvas.toDataURL("image/png");
+      await tauriApi.imageSave(dataUrl, out, "png");
+      await message(`Đã xuất trang ${pageNum} thành ảnh PNG sắc nét tại:\n${out}`, {
+        title: "Xuất ảnh PNG thành công",
+      });
+    } catch (err) {
+      await message(String(err), { title: "Lỗi xuất ảnh PNG", kind: "error" });
+    }
+  };
+
+  const handleExportPdfToDocx = async () => {
+    if (!pdfBytes) return;
+    const out = await save({
+      defaultPath: "pdf-chuyen-sang-word.docx",
+      filters: [{ name: "Word Document (.docx)", extensions: ["docx"] }],
+    });
+    if (!out) return;
+    try {
+      const loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice() });
+      const pdf = await loadingTask.promise;
+      const chunks: string[] = [];
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i);
+        const content = await page.getTextContent();
+        const text = content.items
+          .map((item) => ("str" in item ? item.str : ""))
+          .join(" ")
+          .replace(/\s{2,}/g, " ")
+          .trim();
+        if (text) {
+          const escaped = text
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;");
+          chunks.push(`<p>${escaped}</p>`);
+        }
+      }
+      const html = chunks.length > 0 ? chunks.join("") : "<p>(File PDF này là ảnh scan chưa có lớp chữ)</p>";
+      await tauriApi.docSave(out, "PDF sang Word", html, "docx");
+      await message(`Đã chuyển ${pdf.numPages} trang PDF sang file Word:\n${out}`, {
+        title: "PDF → Word thành công",
+      });
+    } catch (err) {
+      await message(String(err), { title: "Lỗi chuyển PDF sang Word", kind: "error" });
     }
   };
 
@@ -158,6 +226,27 @@ export function PdfModule({
             </button>
           )}
         </div>
+
+        <span className="toolbar-sep" />
+
+        <button
+          type="button"
+          className="btn"
+          disabled={!pdfBytes}
+          onClick={handleExportCurrentPagePng}
+          title="Xuất trang PDF hiện tại thành ảnh PNG độ nét cao 2x"
+        >
+          <Camera size={13} /> Xuất PNG
+        </button>
+        <button
+          type="button"
+          className="btn"
+          disabled={!pdfBytes}
+          onClick={handleExportPdfToDocx}
+          title="Chuyển toàn bộ văn bản trong PDF sang file Word (.docx) để chỉnh sửa"
+        >
+          <FileText size={13} /> PDF → Word
+        </button>
 
         <button
           type="button"

@@ -97,6 +97,13 @@ export interface PdfInfo {
   file_size_bytes: number;
 }
 
+export interface PdfCompressResult {
+  path: string;
+  page_count: number;
+  original_bytes: number;
+  compressed_bytes: number;
+}
+
 export interface ImageInfo {
   path: string | null;
   width: number;
@@ -194,6 +201,18 @@ export const tauriApi = {
     invoke<PdfInfo>("pdf_merge", { inputPaths, outputPath }),
   pdfSplit: (inputPath: string, pageRanges: string, outputPath: string) =>
     invoke<PdfInfo>("pdf_split", { inputPath, pageRanges, outputPath }),
+  pdfRotate: (inputPath: string, pageRanges: string, angle: number, outputPath: string) =>
+    invoke<PdfInfo>("pdf_rotate", { inputPath, pageRanges, angle, outputPath }),
+  pdfDeletePages: (inputPath: string, pageRanges: string, outputPath: string) =>
+    invoke<PdfInfo>("pdf_delete_pages", { inputPath, pageRanges, outputPath }),
+  pdfReorder: (inputPath: string, orderSpec: string, outputPath: string) =>
+    invoke<PdfInfo>("pdf_reorder", { inputPath, orderSpec, outputPath }),
+  pdfAddWatermark: (inputPath: string, watermarkText: string, outputPath: string) =>
+    invoke<PdfInfo>("pdf_add_watermark", { inputPath, watermarkText, outputPath }),
+  pdfAddPageNumbers: (inputPath: string, outputPath: string) =>
+    invoke<PdfInfo>("pdf_add_page_numbers", { inputPath, outputPath }),
+  pdfCompress: (inputPath: string, outputPath: string) =>
+    invoke<PdfCompressResult>("pdf_compress", { inputPath, outputPath }),
 
   imageInspect: (path: string) => invoke<ImageInfo>("image_inspect", { path }),
   imageTransform: (dataUrl: string, ops: ImageTransformOps) =>
