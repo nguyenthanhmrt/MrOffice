@@ -1,0 +1,81 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type AppMode = "document" | "pdf" | "image";
+
+export interface DocumentPayload {
+  path: string;
+  title: string;
+  format: string;
+  html: string;
+  is_imported_docx: boolean;
+}
+
+export interface PdfInfo {
+  path: string;
+  page_count: number;
+  file_size_bytes: number;
+}
+
+export interface ImageInfo {
+  path: string | null;
+  width: number;
+  height: number;
+  format: string;
+  file_size_bytes: number;
+  data_url: string;
+}
+
+export interface CropRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ImageTransformOps {
+  crop?: CropRect | null;
+  rotate_deg?: number | null;
+  flip_h: boolean;
+  flip_v: boolean;
+  resize_width?: number | null;
+  resize_height?: number | null;
+  brightness?: number | null;
+  contrast?: number | null;
+  grayscale: boolean;
+}
+
+export const tauriApi = {
+  getInitialFile: () => invoke<string | null>("get_initial_file"),
+
+  docOpen: (path: string) => invoke<DocumentPayload>("doc_open", { path }),
+  docSave: (path: string, title: string, html: string, format: string) =>
+    invoke<string>("doc_save", { path, title, html, format }),
+
+  pdfInfo: (path: string) => invoke<PdfInfo>("pdf_info", { path }),
+  pdfReadBytes: (path: string) => invoke<number[]>("pdf_read_bytes", { path }),
+  imagesToPdf: (imagePaths: string[], outputPath: string) =>
+    invoke<PdfInfo>("images_to_pdf", { imagePaths, outputPath }),
+  pdfMerge: (inputPaths: string[], outputPath: string) =>
+    invoke<PdfInfo>("pdf_merge", { inputPaths, outputPath }),
+  pdfSplit: (inputPath: string, pageRanges: string, outputPath: string) =>
+    invoke<PdfInfo>("pdf_split", { inputPath, pageRanges, outputPath }),
+
+  imageInspect: (path: string) => invoke<ImageInfo>("image_inspect", { path }),
+  imageTransform: (dataUrl: string, ops: ImageTransformOps) =>
+    invoke<ImageInfo>("image_transform", { dataUrl, ops }),
+  imageSave: (
+    dataUrl: string,
+    outputPath: string,
+    format: string,
+    quality?: number
+  ) => invoke<ImageInfo>("image_save", { dataUrl, outputPath, format, quality }),
+  imageDataUrlToPdf: (dataUrl: string, outputPath: string) =>
+    invoke<PdfInfo>("image_data_url_to_pdf", { dataUrl, outputPath }),
+};
+
+export function detectModeFromPath(path: string): AppMode {
+  const ext = path.split(".").pop()?.toLowerCase() ?? "";
+  if (ext === "pdf") return "pdf";
+  if (["png", "jpg", "jpeg", "webp", "bmp", "gif"].includes(ext)) return "image";
+  return "document";
+}
