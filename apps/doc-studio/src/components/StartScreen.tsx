@@ -14,6 +14,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { RecentFile, THEME_OPTIONS, ThemeMode } from "../lib/storage";
+import { tauriApi, UpdateInfo } from "../lib/tauriApi";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useAppLang, useT } from "../lib/i18n";
 import { AiSettingsEditor } from "./AiSettingsEditor";
 import { VIETNAMESE_TEMPLATES, DocTemplate } from "../modules/document/templates";
@@ -78,8 +80,53 @@ export function StartScreen({
 }: StartScreenProps) {
   const [nav, setNav] = useState<"home" | "new" | "settings">("home");
   const [query, setQuery] = useState("");
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [updateMsg, setUpdateMsg] = useState("");
+  const [applyingUpdate, setApplyingUpdate] = useState(false);
   const [lang, setLang] = useAppLang();
   const t = useT();
+
+  const handleCheckUpdateNow = async () => {
+    setCheckingUpdate(true);
+    setUpdateMsg("");
+    try {
+      const info = await tauriApi.appCheckUpdate();
+      setUpdateInfo(info);
+      if (info.has_update) {
+        setUpdateMsg(
+          t(
+            `Có bản mới v${info.latest_version} (hiện tại v${info.current_version}). Bấm "Tải & Cập nhật" để nâng cấp tự động!`,
+            `New version v${info.latest_version} available (current v${info.current_version}). Click "Download & Update"!`
+          )
+        );
+      } else {
+        setUpdateMsg(
+          t(
+            `MrOffice đang ở phiên bản mới nhất (v${info.current_version}).`,
+            `MrOffice is up to date (v${info.current_version}).`
+          )
+        );
+      }
+    } catch (err) {
+      setUpdateMsg(String(err));
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleApplyUpdateNow = async () => {
+    if (!updateInfo?.download_url) return;
+    setApplyingUpdate(true);
+    try {
+      const msg = await tauriApi.appApplyUpdate(updateInfo.download_url);
+      setUpdateMsg(msg);
+      await getCurrentWindow().destroy();
+    } catch (err) {
+      setUpdateMsg(String(err));
+      setApplyingUpdate(false);
+    }
+  };
 
   const handleBrowseOpen = async () => {
     const selected = await open({
@@ -522,6 +569,45 @@ export function StartScreen({
 
             {/* Dedicated AI API Keys, Quota Check & Free Models Card */}
             <AiSettingsEditor />
+
+            {/* Auto-Update via GitHub Releases */}
+            <div
+              style={{
+                background: "var(--bg-surface)",
+                border: "1px solid var(--border)",
+                borderRadius: 10,
+                padding: 16,
+                display: "flex",
+                flexDirection: "column",
+                gap: 8,
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 13.5 }}>
+                    {t("Cập nhật tự động qua GitHub Releases", "Auto-Update via GitHub Releases")}
+                  </div>
+                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                    {t("Phiên bản hiện tại: v1.0.0 • Kho: nguyenthanhmrt/MrOffice", "Current version: v1.0.0 • Repo: nguyenthanhmrt/MrOffice")}
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button type="button" className="btn" disabled={checkingUpdate} onClick={handleCheckUpdateNow}>
+                    {checkingUpdate ? t("Đang kiểm tra...", "Checking...") : t("Kiểm tra bản mới", "Check for Updates")}
+                  </button>
+                  {updateInfo?.has_update && updateInfo.download_url && (
+                    <button type="button" className="btn btn-primary" disabled={applyingUpdate} onClick={handleApplyUpdateNow}>
+                      {applyingUpdate ? t("Đang tải...", "Updating...") : t("Tải & Cập nhật", "Download & Update")}
+                    </button>
+                  )}
+                </div>
+              </div>
+              {updateMsg && (
+                <div style={{ fontSize: 12, color: "var(--accent)", paddingTop: 2 }}>
+                  {updateMsg}
+                </div>
+              )}
+            </div>
 
             <div style={{ textAlign: "center", fontSize: 12, color: "var(--text-muted)", paddingTop: 6 }}>
               <strong>MrOffice</strong> — {t("Phát triển bởi Nguyễn Thanh", "Developed by Nguyễn Thanh")}

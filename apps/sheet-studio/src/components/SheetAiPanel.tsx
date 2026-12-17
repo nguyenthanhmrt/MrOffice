@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Loader2, Settings2, Sparkles, X } from "lucide-react";
 import { cellKey, SheetData, sheetApi } from "../lib/sheetApi";
+import { useAppLang, useT } from "../lib/i18n";
 
 interface AiConfig {
   provider: string;
@@ -41,6 +42,8 @@ export function SheetAiPanel({
   onInsertFormula,
   onClose,
 }: SheetAiPanelProps) {
+  const [lang] = useAppLang();
+  const t = useT();
   const [cfg, setCfg] = useState<AiConfig>(() => loadCfg());
   const [showCfg, setShowCfg] = useState(false);
   const [prompt, setPrompt] = useState("");
@@ -80,11 +83,19 @@ export function SheetAiPanel({
     const preview = buildSheetPreview();
     const sys =
       mode === "formula"
-        ? "Bạn là chuyên gia Excel. Chỉ trả về đúng 1 công thức Excel bắt đầu bằng dấu = (hỗ trợ SUM, AVERAGE, COUNT, MIN, MAX, IF, SUMIF, COUNTIF, VLOOKUP, ROUND, CONCAT), không giải thích dài."
+        ? lang === "en"
+          ? "You are an Excel expert. Return ONLY one Excel formula starting with = (supporting SUM, AVERAGE, COUNT, MIN, MAX, IF, SUMIF, COUNTIF, VLOOKUP, ROUND, CONCAT), with no extra explanation."
+          : "Bạn là chuyên gia Excel. Chỉ trả về đúng 1 công thức Excel bắt đầu bằng dấu = (hỗ trợ SUM, AVERAGE, COUNT, MIN, MAX, IF, SUMIF, COUNTIF, VLOOKUP, ROUND, CONCAT), không giải thích dài."
+        : lang === "en"
+        ? "You are a spreadsheet data analyst. Briefly summarize key insights and anomalies from the following data in English."
         : "Bạn là chuyên gia phân tích dữ liệu bảng tính tiếng Việt. Tóm tắt ngắn gọn các điểm nổi bật và bất thường từ dữ liệu sau.";
     const user =
       mode === "formula"
-        ? `Ô đang chọn: ${activeCellKey}\nDữ liệu bảng:\n${preview}\n\nYêu cầu công thức: ${prompt}`
+        ? lang === "en"
+          ? `Active cell: ${activeCellKey}\nSheet data:\n${preview}\n\nFormula request: ${prompt}`
+          : `Ô đang chọn: ${activeCellKey}\nDữ liệu bảng:\n${preview}\n\nYêu cầu công thức: ${prompt}`
+        : lang === "en"
+        ? `Analyze sheet '${sheet.name}':\n${preview}`
         : `Phân tích bảng tính '${sheet.name}':\n${preview}`;
 
     try {
@@ -126,7 +137,7 @@ export function SheetAiPanel({
         }}
       >
         <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-          <Sparkles size={15} color="var(--accent)" /> Trợ lý AI Bảng tính
+          <Sparkles size={15} color="var(--accent)" /> {t("Trợ lý AI Bảng tính", "Spreadsheet AI Assistant")}
         </span>
         <div style={{ display: "flex", gap: 4 }}>
           <button type="button" className="btn btn-icon" onClick={() => setShowCfg((v) => !v)}>
@@ -155,23 +166,23 @@ export function SheetAiPanel({
             </select>
             <input className="input-field" value={cfg.baseUrl} onChange={(e) => saveCfg({ ...cfg, baseUrl: e.target.value })} placeholder="Base URL" />
             <input className="input-field" value={cfg.model} onChange={(e) => saveCfg({ ...cfg, model: e.target.value })} placeholder="Model" />
-            <input type="password" className="input-field" value={cfg.apiKey} onChange={(e) => saveCfg({ ...cfg, apiKey: e.target.value })} placeholder="API Key (trống nếu Ollama)" />
+            <input type="password" className="input-field" value={cfg.apiKey} onChange={(e) => saveCfg({ ...cfg, apiKey: e.target.value })} placeholder={t("API Key (trống nếu Ollama)", "API Key (empty for Ollama)")} />
           </div>
         )}
 
         <textarea
           className="input-field"
           rows={3}
-          placeholder="Mô tả công thức bạn cần (vd: Tính tổng cột C nếu cột B là Sinh hoạt)..."
+          placeholder={t("Mô tả công thức bạn cần (vd: Tính tổng cột C nếu cột B là Sinh hoạt)...", "Describe the formula you need (e.g. Sum column C where column B is Living)...")}
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
         />
         <div style={{ display: "flex", gap: 6 }}>
           <button type="button" className="btn btn-primary" style={{ flex: 1 }} disabled={busy || !prompt.trim()} onClick={() => askAi("formula")}>
-            {busy ? <Loader2 size={13} /> : <Sparkles size={13} />} Tạo công thức
+            {busy ? <Loader2 size={13} /> : <Sparkles size={13} />} {t("Tạo công thức", "Generate Formula")}
           </button>
           <button type="button" className="btn" disabled={busy} onClick={() => askAi("analyze")}>
-            Phân tích bảng
+            {t("Phân tích bảng", "Analyze Sheet")}
           </button>
         </div>
 
@@ -183,7 +194,7 @@ export function SheetAiPanel({
             </div>
             {reply.trim().startsWith("=") && (
               <button type="button" className="btn btn-primary" onClick={() => onInsertFormula(reply.trim())}>
-                Điền vào ô {activeCellKey}
+                {t(`Điền vào ô ${activeCellKey}`, `Insert into ${activeCellKey}`)}
               </button>
             )}
           </div>

@@ -152,6 +152,15 @@ export interface OnlineScriptResult {
   raw_url: string;
 }
 
+export interface UpdateInfo {
+  current_version: string;
+  latest_version: string;
+  has_update: boolean;
+  release_notes: string;
+  download_url: string;
+  html_url: string;
+}
+
 export const tauriApi = {
   getInitialFile: () => invoke<string | null>("get_initial_file"),
 
@@ -165,6 +174,10 @@ export const tauriApi = {
     invoke<OnlineScriptResult[]>("scripts_search_online", { query }),
   scriptsFetchUrl: (url: string) =>
     invoke<string>("scripts_fetch_url", { url }),
+  appCheckUpdate: (repo?: string) =>
+    invoke<UpdateInfo>("app_check_update", { repo }),
+  appApplyUpdate: (downloadUrl: string) =>
+    invoke<string>("app_apply_update", { downloadUrl }),
 
   docOpen: (path: string, password?: string) =>
     invoke<DocumentPayload>("doc_open", { path, password }),

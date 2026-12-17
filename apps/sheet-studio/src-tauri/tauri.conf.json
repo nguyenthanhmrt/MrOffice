@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Sheet Studio",
-  "version": "0.1.0",
-  "identifier": "com.rustoffice.sheetstudio",
+  "productName": "MrOffice Sheet",
+  "version": "1.0.0",
+  "identifier": "com.mroffice.sheet",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1422",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Sheet Studio — Rust Office",
+        "title": "MrOffice Sheet — Bảng tính",
         "width": 1320,
         "height": 840,
         "minWidth": 900,

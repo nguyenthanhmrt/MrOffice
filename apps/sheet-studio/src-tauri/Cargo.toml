@@ -1,8 +1,8 @@
 [package]
 name = "sheet-studio"
-version = "0.1.0"
-description = "Rust Office — Sheet Studio (Bảng tính cá nhân chuẩn Excel)"
-authors = ["Personal"]
+version = "1.0.0"
+description = "MrOffice Sheet — Bảng tính cá nhân chuẩn Excel (Phát triển bởi Nguyễn Thanh)"
+authors = ["Nguyễn Thanh"]
 edition = "2021"
 
 [lib]

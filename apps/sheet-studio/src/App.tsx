@@ -13,18 +13,26 @@ import {
   FilePlus2,
   Filter,
   FolderOpen,
+  Globe,
   Home,
   Italic,
-  Moon,
+  Palette,
   Pin,
   Plus,
   Printer,
   Save,
   Sparkles,
-  Sun,
   Trash2,
 } from "lucide-react";
 import "./styles/sheet.css";
+import {
+  AppTheme,
+  loadSheetTheme,
+  saveSheetTheme,
+  SHEET_THEMES,
+  useAppLang,
+  useT,
+} from "./lib/i18n";
 import {
   CellData,
   CellStyle,
@@ -83,6 +91,9 @@ function createTasksWorkbook(freeze: boolean): WorkbookData {
 }
 
 export default function App() {
+  const [lang, setLang] = useAppLang();
+  const t = useT();
+  const locale = lang === "en" ? "en-US" : "vi-VN";
   const [settings, setSettings] = useState<SheetSettings>(() => loadSheetSettings());
   const [showStartScreen, setShowStartScreen] = useState<boolean>(() => loadSheetSettings().showStartScreen);
   const [hasEntered, setHasEntered] = useState(false);
@@ -96,13 +107,14 @@ export default function App() {
     dirtyRef.current = dirty;
   }, [dirty]);
 
-  const [theme, setTheme] = useState<"light" | "dark">(() =>
-    localStorage.getItem("sheet_studio_theme") === "dark" ? "dark" : "light"
-  );
+  const [theme, setTheme] = useState<AppTheme>(() => loadSheetTheme());
   useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
-    localStorage.setItem("sheet_studio_theme", theme);
+    saveSheetTheme(theme);
   }, [theme]);
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.title = lang === "en" ? "MrOffice Sheet — Spreadsheet" : "MrOffice Sheet — Bảng tính";
+  }, [lang]);
 
   const [activePos, setActivePos] = useState<{ r: number; c: number }>({ r: 0, c: 0 });
   const [selEnd, setSelEnd] = useState<{ r: number; c: number }>({ r: 0, c: 0 });
@@ -113,7 +125,9 @@ export default function App() {
   const [showFilter, setShowFilter] = useState(false);
   const [chartOpen, setChartOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
-  const [statusMsg, setStatusMsg] = useState("Sẵn sàng (Engine công thức Rust)");
+  const [statusMsg, setStatusMsg] = useState(() =>
+    lang === "en" ? "Ready (Rust Formula Engine)" : "Sẵn sàng (Engine công thức Rust)"
+  );
 
   const sheet: SheetData = wb.sheets[sheetIdx] ?? wb.sheets[0];
   const activeKey = cellKey(activePos.r, activePos.c);
@@ -128,11 +142,11 @@ export default function App() {
       setShowStartScreen(false);
       setHasEntered(true);
       setRecentFiles(recordSheetRecent(filePath));
-      setStatusMsg(`Đã mở: ${loaded.title}`);
+      setStatusMsg(t(`Đã mở: ${loaded.title}`, `Opened: ${loaded.title}`));
     } catch (err) {
-      await message(String(err), { title: "Lỗi mở bảng tính", kind: "error" });
+      await message(String(err), { title: t("Lỗi mở bảng tính", "Failed to Open Spreadsheet"), kind: "error" });
     }
-  }, []);
+  }, [lang]);
 
   // Recalculate initial sample workbook via Rust on startup & handle CLI file arg
   useEffect(() => {
@@ -156,8 +170,10 @@ export default function App() {
           if (dirtyRef.current) {
             ev.preventDefault();
             const ok = await ask(
-              "Bảng tính hiện tại có thay đổi chưa lưu. Bạn có chắc muốn đóng Sheet Studio?",
-              { title: "Xác nhận đóng", kind: "warning" }
+              lang === "en"
+                ? "The current spreadsheet has unsaved changes. Are you sure you want to close MrOffice Sheet?"
+                : "Bảng tính hiện tại có thay đổi chưa lưu. Bạn có chắc muốn đóng MrOffice Sheet?",
+              { title: lang === "en" ? "Confirm Close" : "Xác nhận đóng", kind: "warning" }
             );
             if (ok) await win.destroy();
           }
@@ -273,33 +289,39 @@ export default function App() {
       }
       return s;
     });
-    setStatusMsg(`Đã sắp xếp cột ${colToLetter(col)} (${asc ? "A → Z" : "Z → A"})`);
+    setStatusMsg(t(`Đã sắp xếp cột ${colToLetter(col)} (${asc ? "A → Z" : "Z → A"})`, `Sorted column ${colToLetter(col)} (${asc ? "A → Z" : "Z → A"})`));
   };
 
   const handleNew = async () => {
     if (dirty) {
-      const ok = await ask("Bảng tính hiện tại chưa lưu. Tạo bảng mới?", { title: "Xác nhận", kind: "warning" });
+      const ok = await ask(
+        t("Bảng tính hiện tại chưa lưu. Tạo bảng mới?", "Current spreadsheet has unsaved changes. Create a new one?"),
+        { title: t("Xác nhận", "Confirm"), kind: "warning" }
+      );
       if (!ok) return;
     }
     setWb({
       path: null,
-      title: "Bảng tính mới",
+      title: t("Bảng tính mới", "Untitled Spreadsheet"),
       format: "rosheet",
       sheets: [{ name: "Sheet1", rows: 50, cols: 20, cells: {}, col_widths: {}, freeze_header: true }],
     });
     setSheetIdx(0);
     setDirty(false);
-    setStatusMsg("Đã tạo bảng tính mới");
+    setStatusMsg(t("Đã tạo bảng tính mới", "Created new spreadsheet"));
   };
 
   const handleOpen = async () => {
     if (dirty) {
-      const ok = await ask("Bảng tính hiện tại chưa lưu. Mở file khác?", { title: "Xác nhận", kind: "warning" });
+      const ok = await ask(
+        t("Bảng tính hiện tại chưa lưu. Mở file khác?", "Current spreadsheet has unsaved changes. Open another file?"),
+        { title: t("Xác nhận", "Confirm"), kind: "warning" }
+      );
       if (!ok) return;
     }
     const selected = await open({
       multiple: false,
-      filters: [{ name: "Bảng tính", extensions: ["xlsx", "xls", "ods", "csv", "rosheet"] }],
+      filters: [{ name: t("Bảng tính", "Spreadsheets"), extensions: ["xlsx", "xls", "ods", "csv", "rosheet"] }],
     });
     if (typeof selected === "string") {
       await openWorkbookFromPath(selected);
@@ -312,7 +334,7 @@ export default function App() {
       defaultPath: `${wb.title}.${extDef}`,
       filters: [
         { name: "Excel (.xlsx)", extensions: ["xlsx"] },
-        { name: "Sheet Studio (.rosheet)", extensions: ["rosheet"] },
+        { name: "MrOffice Sheet (.rosheet)", extensions: ["rosheet"] },
         { name: "CSV (.csv)", extensions: ["csv"] },
       ],
     });
@@ -324,9 +346,9 @@ export default function App() {
       setWb((prev) => ({ ...prev, path: target, title: newTitle, format: ext }));
       setRecentFiles(recordSheetRecent(target));
       setDirty(false);
-      setStatusMsg(`Đã lưu: ${target}`);
+      setStatusMsg(t(`Đã lưu: ${target}`, `Saved: ${target}`));
     } catch (err) {
-      await message(String(err), { title: "Lỗi lưu bảng tính", kind: "error" });
+      await message(String(err), { title: t("Lỗi lưu bảng tính", "Failed to Save Spreadsheet"), kind: "error" });
     }
   };
 
@@ -338,11 +360,16 @@ export default function App() {
     try {
       await sheetApi.save(wb.path, wb, wb.format);
       setDirty(false);
-      setStatusMsg(`Đã lưu lúc ${new Date().toLocaleTimeString("vi-VN")}`);
+      setStatusMsg(
+        t(
+          `Đã lưu lúc ${new Date().toLocaleTimeString("vi-VN")}`,
+          `Saved at ${new Date().toLocaleTimeString("en-US")}`
+        )
+      );
     } catch (err) {
-      await message(String(err), { title: "Lỗi lưu bảng tính", kind: "error" });
+      await message(String(err), { title: t("Lỗi lưu bảng tính", "Failed to Save Spreadsheet"), kind: "error" });
     }
-  }, [wb]);
+  }, [wb, lang]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -446,36 +473,47 @@ export default function App() {
             type="button"
             className={`btn btn-icon ${showStartScreen ? "active" : ""}`}
             onClick={() => setShowStartScreen((v) => !v)}
-            title="Màn hình Khởi động (Trang chủ / Tạo mới / Tệp gần đây / Cài đặt)"
+            title={t("Màn hình Khởi động (Trang chủ / Tạo mới / Tệp gần đây / Cài đặt)", "Start Screen (Home / New / Recent / Settings)")}
           >
             <Home size={15} />
           </button>
-          <span className="brand-badge">S</span>
-          <span>Sheet Studio</span>
+          <span className="brand-badge">M</span>
+          <span>MrOffice Sheet</span>
           {!showStartScreen && (
             <span style={{ fontSize: 12.5, fontWeight: 400, color: "var(--text-muted)" }}>
-              — {wb.title} {dirty ? "• Chưa lưu" : ""}
+              — {wb.title} {dirty ? t("• Chưa lưu", "• Unsaved") : ""}
             </span>
           )}
         </div>
-        <div style={{ display: "flex", gap: 6 }}>
+        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
           {!showStartScreen && (
             <>
               <button type="button" className="btn" onClick={() => setChartOpen(true)}>
-                <BarChart3 size={14} /> Biểu đồ
+                <BarChart3 size={14} /> {t("Biểu đồ", "Chart")}
               </button>
               <button type="button" className={`btn ${aiOpen ? "btn-primary" : ""}`} onClick={() => setAiOpen((v) => !v)}>
-                <Sparkles size={14} /> Trợ lý AI
+                <Sparkles size={14} /> {t("Trợ lý AI", "AI Assistant")}
               </button>
             </>
           )}
           <button
             type="button"
-            className="btn btn-icon"
-            onClick={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
-            title="Chế độ Sáng / Tối"
+            className="btn"
+            onClick={() => setLang(lang === "vi" ? "en" : "vi")}
+            title={t("Chuyển ngôn ngữ (Tiếng Việt / English)", "Switch Language (Vietnamese / English)")}
           >
-            {theme === "light" ? <Moon size={15} /> : <Sun size={15} />}
+            <Globe size={14} /> {lang === "vi" ? "VN" : "EN"}
+          </button>
+          <button
+            type="button"
+            className="btn btn-icon"
+            onClick={() => {
+              const idx = SHEET_THEMES.findIndex((x) => x.id === theme);
+              setTheme(SHEET_THEMES[(idx + 1) % SHEET_THEMES.length].id);
+            }}
+            title={t("Đổi chủ đề màu sắc (6 giao diện)", "Cycle Color Theme (6 themes)")}
+          >
+            <Palette size={15} />
           </button>
         </div>
       </header>
@@ -490,11 +528,11 @@ export default function App() {
             setSettings(next);
             saveSheetSettings(next);
           }}
-          onToggleTheme={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
+          onSelectTheme={setTheme}
           onCreateBlank={() => {
             setWb({
               path: null,
-              title: "Bảng tính mới",
+              title: t("Bảng tính mới", "Untitled Spreadsheet"),
               format: "rosheet",
               sheets: [
                 {
@@ -535,22 +573,22 @@ export default function App() {
 
       <div className="toolbar no-print">
         <button type="button" className="btn" onClick={handleNew}>
-          <FilePlus2 size={14} /> Mới
+          <FilePlus2 size={14} /> {t("Mới", "New")}
         </button>
         <button type="button" className="btn" onClick={handleOpen}>
-          <FolderOpen size={14} /> Mở
+          <FolderOpen size={14} /> {t("Mở", "Open")}
         </button>
         <button type="button" className="btn btn-primary" onClick={handleSave}>
-          <Save size={14} /> Lưu
+          <Save size={14} /> {t("Lưu", "Save")}
         </button>
         <button type="button" className="btn" onClick={() => handleSaveAs("xlsx")}>
-          <FileDown size={14} /> Xuất Excel (.xlsx)
+          <FileDown size={14} /> {t("Xuất Excel (.xlsx)", "Export Excel (.xlsx)")}
         </button>
         <button type="button" className="btn" onClick={() => handleSaveAs("csv")}>
-          Xuất CSV
+          {t("Xuất CSV", "Export CSV")}
         </button>
         <button type="button" className="btn" onClick={() => window.print()}>
-          <Printer size={14} /> In / PDF
+          <Printer size={14} /> {t("In / PDF", "Print / PDF")}
         </button>
 
         <span className="sep" />
@@ -559,7 +597,7 @@ export default function App() {
           type="button"
           className={`btn btn-icon ${activeCell?.style.bold ? "active" : ""}`}
           onClick={() => applyStyleToSelection({ bold: !activeCell?.style.bold })}
-          title="In đậm"
+          title={t("In đậm", "Bold")}
         >
           <Bold size={14} />
         </button>
@@ -567,17 +605,17 @@ export default function App() {
           type="button"
           className={`btn btn-icon ${activeCell?.style.italic ? "active" : ""}`}
           onClick={() => applyStyleToSelection({ italic: !activeCell?.style.italic })}
-          title="In nghiêng"
+          title={t("In nghiêng", "Italic")}
         >
           <Italic size={14} />
         </button>
-        <button type="button" className="btn btn-icon" onClick={() => applyStyleToSelection({ align: "left" })} title="Căn trái">
+        <button type="button" className="btn btn-icon" onClick={() => applyStyleToSelection({ align: "left" })} title={t("Căn trái", "Align Left")}>
           <AlignLeft size={14} />
         </button>
-        <button type="button" className="btn btn-icon" onClick={() => applyStyleToSelection({ align: "center" })} title="Căn giữa">
+        <button type="button" className="btn btn-icon" onClick={() => applyStyleToSelection({ align: "center" })} title={t("Căn giữa", "Align Center")}>
           <AlignCenter size={14} />
         </button>
-        <button type="button" className="btn btn-icon" onClick={() => applyStyleToSelection({ align: "right" })} title="Căn phải">
+        <button type="button" className="btn btn-icon" onClick={() => applyStyleToSelection({ align: "right" })} title={t("Căn phải", "Align Right")}>
           <AlignRight size={14} />
         </button>
 
@@ -590,24 +628,24 @@ export default function App() {
               align: e.target.value === "general" ? undefined : "right",
             })
           }
-          title="Định dạng số"
+          title={t("Định dạng số", "Number Format")}
         >
-          <option value="general">Chung</option>
-          <option value="currency_vnd">Tiền tệ (₫)</option>
-          <option value="percent">Phần trăm (%)</option>
-          <option value="number">Số (1,234.00)</option>
+          <option value="general">{t("Chung", "General")}</option>
+          <option value="currency_vnd">{t("Tiền tệ (₫)", "Currency (₫)")}</option>
+          <option value="percent">{t("Phần trăm (%)", "Percent (%)")}</option>
+          <option value="number">{t("Số (1,234.00)", "Number (1,234.00)")}</option>
         </select>
 
         <input
           type="color"
-          title="Màu nền ô"
+          title={t("Màu nền ô", "Cell Fill Color")}
           defaultValue="#fef9c3"
           onChange={(e) => applyStyleToSelection({ bg: e.target.value })}
           style={{ width: 26, height: 26, padding: 1, border: "1px solid var(--border)", borderRadius: 4, cursor: "pointer" }}
         />
         <input
           type="color"
-          title="Màu chữ"
+          title={t("Màu chữ", "Text Color")}
           defaultValue="#111827"
           onChange={(e) => applyStyleToSelection({ color: e.target.value })}
           style={{ width: 26, height: 26, padding: 1, border: "1px solid var(--border)", borderRadius: 4, cursor: "pointer" }}
@@ -615,10 +653,10 @@ export default function App() {
 
         <span className="sep" />
 
-        <button type="button" className="btn btn-icon" onClick={() => handleSortCol(true)} title="Sắp xếp cột đang chọn tăng dần (A → Z)">
+        <button type="button" className="btn btn-icon" onClick={() => handleSortCol(true)} title={t("Sắp xếp cột đang chọn tăng dần (A → Z)", "Sort selected column ascending (A → Z)")}>
           <ArrowDownAZ size={14} />
         </button>
-        <button type="button" className="btn btn-icon" onClick={() => handleSortCol(false)} title="Sắp xếp cột đang chọn giảm dần (Z → A)">
+        <button type="button" className="btn btn-icon" onClick={() => handleSortCol(false)} title={t("Sắp xếp cột đang chọn giảm dần (Z → A)", "Sort selected column descending (Z → A)")}>
           <ArrowUpZA size={14} />
         </button>
         <button
@@ -629,22 +667,22 @@ export default function App() {
             if (showFilter) setFilterText("");
           }}
         >
-          <Filter size={13} /> Lọc
+          <Filter size={13} /> {t("Lọc", "Filter")}
         </button>
         <button
           type="button"
           className={`btn ${sheet.freeze_header ? "active" : ""}`}
           onClick={() => updateCurrentSheet((s) => ({ ...s, freeze_header: !s.freeze_header }), false)}
-          title="Cố định dòng 1 khi cuộn"
+          title={t("Cố định dòng 1 khi cuộn", "Freeze row 1 when scrolling")}
         >
-          <Pin size={13} /> Cố định dòng 1
+          <Pin size={13} /> {t("Cố định dòng 1", "Freeze Row 1")}
         </button>
         <button
           type="button"
           className="btn"
           onClick={() => updateCurrentSheet((s) => ({ ...s, rows: s.rows + 20 }), false)}
         >
-          +20 dòng
+          {t("+20 dòng", "+20 Rows")}
         </button>
       </div>
 
@@ -656,7 +694,10 @@ export default function App() {
           className="input-field"
           style={{ flex: 1, fontFamily: "Consolas, monospace" }}
           value={editing ? editValue : activeCell?.raw ?? ""}
-          placeholder="Nhập giá trị hoặc công thức (vd: =SUM(C2:C4), =AVERAGE(...), =IF(...), =VLOOKUP(...))"
+          placeholder={t(
+            "Nhập giá trị hoặc công thức (vd: =SUM(C2:C4), =AVERAGE(...), =IF(...), =VLOOKUP(...))",
+            "Enter value or formula (e.g. =SUM(C2:C4), =AVERAGE(...), =IF(...), =VLOOKUP(...))"
+          )}
           onFocus={() => {
             if (!editing) {
               setEditValue(activeCell?.raw ?? "");
@@ -678,7 +719,7 @@ export default function App() {
           <input
             className="input-field"
             style={{ width: 200 }}
-            placeholder="Lọc dòng chứa từ khóa..."
+            placeholder={t("Lọc dòng chứa từ khóa...", "Filter rows containing...")}
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
           />
@@ -817,7 +858,7 @@ export default function App() {
               className={`sheet-tab ${idx === sheetIdx ? "active" : ""}`}
               onClick={() => setSheetIdx(idx)}
               onDoubleClick={() => {
-                const name = window.prompt("Đổi tên Sheet:", s.name);
+                const name = window.prompt(t("Đổi tên Sheet:", "Rename Sheet:"), s.name);
                 if (name && name.trim()) {
                   setWb((prev) => ({
                     ...prev,
@@ -828,7 +869,7 @@ export default function App() {
                   setDirty(true);
                 }
               }}
-              title="Nhấp đúp để đổi tên Sheet"
+              title={t("Nhấp đúp để đổi tên Sheet", "Double-click to rename Sheet")}
             >
               <span>{s.name}</span>
               {wb.sheets.length > 1 && idx === sheetIdx && (
@@ -853,7 +894,7 @@ export default function App() {
           <button
             type="button"
             className="btn btn-icon"
-            title="Thêm Sheet mới"
+            title={t("Thêm Sheet mới", "Add New Sheet")}
             onClick={() => {
               const nextName = `Sheet${wb.sheets.length + 1}`;
               setWb((prev) => ({
@@ -875,15 +916,16 @@ export default function App() {
           <span>{statusMsg}</span>
           {selStats.count > 0 && (
             <span>
-              Đếm: <strong>{selStats.count}</strong>
+              {t("Đếm", "Count")}: <strong>{selStats.count}</strong>
               {selStats.numCount > 0 && (
                 <>
-                  {" "}• Tổng: <strong>{selStats.sum.toLocaleString("vi-VN")}</strong> • TB:{" "}
-                  <strong>{selStats.avg.toLocaleString("vi-VN", { maximumFractionDigits: 2 })}</strong>
+                  {" "}• {t("Tổng", "Sum")}: <strong>{selStats.sum.toLocaleString(locale)}</strong> • {t("TB", "Avg")}:{" "}
+                  <strong>{selStats.avg.toLocaleString(locale, { maximumFractionDigits: 2 })}</strong>
                 </>
               )}
             </span>
           )}
+          <span style={{ opacity: 0.7 }}>• MrOffice Sheet — Nguyễn Thanh</span>
         </div>
       </footer>
 

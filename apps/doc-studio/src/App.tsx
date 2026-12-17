@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
 import "./styles/theme.css";
-import { AppMode, detectModeFromPath, tauriApi } from "./lib/tauriApi";
+import { AppMode, detectModeFromPath, tauriApi, UpdateInfo } from "./lib/tauriApi";
+import { useT } from "./lib/i18n";
 import {
   clearRecentFiles,
   loadRecentFiles,
@@ -45,6 +46,35 @@ export default function App() {
   const [pendingInsertImage, setPendingInsertImage] = useState<string | null>(null);
   const [pendingTemplate, setPendingTemplate] = useState<DocTemplate | null>(null);
   const [pendingNewBlank, setPendingNewBlank] = useState(0);
+  const [updateBanner, setUpdateBanner] = useState<UpdateInfo | null>(null);
+  const [updatingNow, setUpdatingNow] = useState(false);
+  const t = useT();
+
+  // Silent auto-check GitHub Releases on launch
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      tauriApi
+        .appCheckUpdate()
+        .then((info) => {
+          if (info.has_update && info.download_url) {
+            setUpdateBanner(info);
+          }
+        })
+        .catch(() => {});
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const handleInstallBannerUpdate = async () => {
+    if (!updateBanner?.download_url || updatingNow) return;
+    setUpdatingNow(true);
+    try {
+      await tauriApi.appApplyUpdate(updateBanner.download_url);
+      await getCurrentWindow().destroy();
+    } catch {
+      setUpdatingNow(false);
+    }
+  };
 
   const enterWorkspace = useCallback((targetMode: AppMode) => {
     setMode(targetMode);
@@ -134,6 +164,49 @@ export default function App() {
         onChangeTheme={setTheme}
         onOpenRecent={() => setRecentOpen(true)}
       />
+
+      {updateBanner && (
+        <div
+          className="no-print"
+          style={{
+            padding: "6px 14px",
+            background: "var(--accent)",
+            color: "#ffffff",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            fontSize: 12.5,
+            gap: 10,
+          }}
+        >
+          <span>
+            🚀{" "}
+            {t(
+              `Có phiên bản mới MrOffice v${updateBanner.latest_version} (hiện tại v${updateBanner.current_version})!`,
+              `New version MrOffice v${updateBanner.latest_version} available (current v${updateBanner.current_version})!`
+            )}
+          </span>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button
+              type="button"
+              className="btn"
+              style={{ fontSize: 12, padding: "2px 10px", background: "#ffffff", color: "#1e3a8a", border: "none", fontWeight: 700 }}
+              disabled={updatingNow}
+              onClick={handleInstallBannerUpdate}
+            >
+              {updatingNow ? t("Đang tải bản mới...", "Updating...") : t("Tự động cập nhật ngay", "Update Now")}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ fontSize: 12, padding: "2px 8px", background: "transparent", color: "#fff", borderColor: "rgba(255,255,255,0.4)" }}
+              onClick={() => setUpdateBanner(null)}
+            >
+              {t("Để sau", "Later")}
+            </button>
+          </div>
+        </div>
+      )}
 
       {showStartScreen ? (
         <StartScreen
