@@ -49,6 +49,7 @@ import { TextBubbleMenu } from "./TextBubbleMenu";
 import { MathDiagramModal } from "./MathDiagramModal";
 import { MailMergeModal } from "./MailMergeModal";
 import { transformVietnameseWord, VnImeMode } from "./vietnameseIme";
+import { useT } from "../../lib/i18n";
 import "./print.css";
 
 const DRAFT_KEY = "doc_studio_autosave_draft_v1";
@@ -167,6 +168,7 @@ export function DocumentModule({
   onRecordRecent,
 }: DocumentModuleProps) {
   const [tabs, setTabs] = useState<DocTab[]>(() => [makeBlankTab()]);
+  const t = useT();
   const [activeTabId, setActiveTabId] = useState<string>(() => tabs[0].id);
   const activeTabIdRef = useRef(activeTabId);
   useEffect(() => {
@@ -1482,22 +1484,22 @@ export function DocumentModule({
 
       <footer className="status-bar no-print">
         <span>
-          {activeTab.filePath ? activeTab.filePath : `${activeTab.title} (chưa lưu)`}{" "}
-          {activeTab.dirty ? "• Đã sửa" : ""} • {tabs.length} tab
+          {activeTab.filePath ? activeTab.filePath : `${activeTab.title} (${t("chưa lưu", "unsaved")})`}{" "}
+          {activeTab.dirty ? `• ${t("Đã sửa", "Modified")}` : ""} • {tabs.length} {t("tab", "tabs")}
         </span>
         <div style={{ display: "inline-flex", alignItems: "center", gap: 12 }}>
           <span>
-            {words} từ • {chars} ký tự • {statusMsg}
+            {words} {t("từ", "words")} • {chars} {t("ký tự", "chars")} • {statusMsg}
           </span>
-          <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }} title="Bộ gõ Tiếng Việt tích hợp (tắt nếu đang dùng UniKey)">
-            Bộ gõ:
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }} title={t("Bộ gõ Tiếng Việt tích hợp (tắt nếu đang dùng UniKey)", "Built-in Vietnamese IME (turn off if using UniKey)")}>
+            {t("Bộ gõ:", "IME:")}
             <select
               className="input-field"
               style={{ padding: "1px 4px", height: 22, fontSize: 11.5 }}
               value={vnImeMode}
               onChange={(e) => setVnImeMode(e.target.value as VnImeMode)}
             >
-              <option value="off">Tắt (UniKey)</option>
+              <option value="off">{t("Tắt (UniKey)", "Off (System)")}</option>
               <option value="telex">VN: Telex</option>
               <option value="vni">VN: VNI</option>
             </select>

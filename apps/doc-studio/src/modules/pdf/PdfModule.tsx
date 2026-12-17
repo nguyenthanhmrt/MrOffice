@@ -19,6 +19,7 @@ import { formatBytes } from "../../lib/storage";
 import { PdfViewer } from "./PdfViewer";
 import { PdfToolsPanel } from "./PdfToolsPanel";
 import { PdfDirectEditorModal } from "./PdfDirectEditorModal";
+import { useT } from "../../lib/i18n";
 
 interface PdfModuleProps {
   externalFilePath: string | null;
@@ -31,6 +32,7 @@ export function PdfModule({
   onExternalFileConsumed,
   onRecordRecent,
 }: PdfModuleProps) {
+  const t = useT();
   const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
   const [pdfInfo, setPdfInfo] = useState<PdfInfo | null>(null);
   const [pageNum, setPageNum] = useState(1);
@@ -146,7 +148,7 @@ export function PdfModule({
     <div className="module-pane" style={{ height: "100%" }}>
       <div className="sub-toolbar">
         <button type="button" className="btn btn-primary" onClick={handleOpenPdf}>
-          <FolderOpen size={14} /> Mở PDF
+          <FolderOpen size={14} /> {t("Mở PDF", "Open PDF")}
         </button>
 
         <span className="toolbar-sep" />
@@ -211,7 +213,7 @@ export function PdfModule({
           <input
             className="input-field"
             style={{ width: 170 }}
-            placeholder="Tìm trong PDF..."
+            placeholder={t("Tìm trong PDF...", "Search in PDF...")}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -237,25 +239,25 @@ export function PdfModule({
           className="btn btn-primary"
           disabled={!pdfBytes || !pdfInfo}
           onClick={() => setDirectEditorOpen(true)}
-          title="Sửa chữ trực tiếp trên trang PDF, tẩy trắng, che đen bảo mật và ký tên/đóng dấu"
+          title={t("Sửa chữ trực tiếp trên trang PDF, tẩy trắng, che đen bảo mật và ký tên/đóng dấu", "Edit text directly on PDF, whiteout, redact, and sign/stamp")}
         >
-          <FilePenLine size={13} /> Chỉnh sửa PDF
+          <FilePenLine size={13} /> {t("Chỉnh sửa PDF", "Edit PDF")}
         </button>
         <button
           type="button"
           className="btn"
           disabled={!pdfBytes}
           onClick={handleExportCurrentPagePng}
-          title="Xuất trang PDF hiện tại thành ảnh PNG độ nét cao 2x"
+          title={t("Xuất trang PDF hiện tại thành ảnh PNG độ nét cao 2x", "Export current page as 2x PNG image")}
         >
-          <Camera size={13} /> Xuất PNG
+          <Camera size={13} /> {t("Xuất PNG", "Export PNG")}
         </button>
         <button
           type="button"
           className="btn"
           disabled={!pdfBytes}
           onClick={handleExportPdfToDocx}
-          title="Chuyển toàn bộ văn bản trong PDF sang file Word (.docx) để chỉnh sửa"
+          title={t("Chuyển toàn bộ văn bản trong PDF sang file Word (.docx) để chỉnh sửa", "Convert PDF text to editable Word (.docx)")}
         >
           <FileText size={13} /> PDF → Word
         </button>
@@ -302,9 +304,9 @@ export function PdfModule({
       />
 
       <footer className="status-bar">
-        <span>{pdfInfo ? pdfInfo.path : "Chưa mở file PDF"}</span>
+        <span>{pdfInfo ? pdfInfo.path : t("Chưa mở file PDF", "No PDF file opened")}</span>
         <span>
-          {pdfInfo ? `${pdfInfo.page_count} trang • ${formatBytes(pdfInfo.file_size_bytes)}` : ""}
+          {pdfInfo ? `${pdfInfo.page_count} ${t("trang", "pages")} • ${formatBytes(pdfInfo.file_size_bytes)}` : ""}
         </span>
       </footer>
     </div>

@@ -553,15 +553,15 @@ export function Toolbar({
             <div className="ribbon-group-content">
               <div className="ribbon-row">
                 <button type="button" className="btn ribbon-btn-sm" onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}>
-                  <Table size={13} /> Bảng 3×3
+                  <Table size={13} /> {lang === "en" ? "Table 3×3" : "Bảng 3×3"}
                 </button>
                 <button type="button" className="btn ribbon-btn-sm" onClick={() => editor.chain().focus().insertTable({ rows: 5, cols: 4, withHeaderRow: true }).run()}>
-                  <Table size={13} /> Bảng 5×4
+                  <Table size={13} /> {lang === "en" ? "Table 5×4" : "Bảng 5×4"}
                 </button>
               </div>
               <div className="ribbon-row">
                 <button type="button" className="btn btn-primary ribbon-btn-sm" style={{ width: "100%" }} onClick={onInsertImage}>
-                  <ImagePlus size={13} /> Chèn hình ảnh
+                  <ImagePlus size={13} /> {t.insertImage}
                 </button>
               </div>
             </div>
@@ -572,10 +572,10 @@ export function Toolbar({
             <div className="ribbon-group-content">
               <div className="ribbon-row">
                 <button type="button" className="btn ribbon-btn-sm" onClick={onOpenSignature}>
-                  <PenTool size={13} /> Chữ ký &amp; Con dấu
+                  <PenTool size={13} /> {t.signatureStamp}
                 </button>
                 <button type="button" className="btn ribbon-btn-sm" onClick={onOpenMathDiagram}>
-                  <Sigma size={13} /> Toán &amp; Sơ đồ
+                  <Sigma size={13} /> {t.mathDiagram}
                 </button>
               </div>
               <div className="ribbon-row">
@@ -593,7 +593,7 @@ export function Toolbar({
                       .run()
                   }
                 >
-                  Hộp văn bản (Text Box)
+                  {t.textBox}
                 </button>
               </div>
             </div>
@@ -604,18 +604,18 @@ export function Toolbar({
             <div className="ribbon-group-content">
               <div className="ribbon-row">
                 <button type="button" className="btn ribbon-btn-sm" onClick={onInsertToc}>
-                  <BookOpen size={13} /> Mục lục tự động
+                  <BookOpen size={13} /> {t.tocAuto}
                 </button>
                 <button type="button" className="btn ribbon-btn-sm" onClick={onInsertFootnote}>
-                  <SupIcon size={13} /> Chú thích cuối trang
+                  <SupIcon size={13} /> {t.footnote}
                 </button>
               </div>
               <div className="ribbon-row">
                 <button type="button" className="btn ribbon-btn-sm" onClick={handleInsertLink}>
-                  <Link2 size={13} /> Liên kết
+                  <Link2 size={13} /> {t.hyperlink}
                 </button>
                 <button type="button" className="btn ribbon-btn-sm" onClick={() => editor.chain().focus().insertPageBreak().run()}>
-                  Ngắt trang
+                  {t.pageBreak}
                 </button>
               </div>
             </div>
@@ -626,15 +626,15 @@ export function Toolbar({
             <div className="ribbon-group-content">
               <div className="ribbon-row">
                 <button type="button" className="btn ribbon-btn-sm" onClick={() => editor.chain().focus().toggleBlockquote().run()}>
-                  <Quote size={13} /> Trích dẫn
+                  <Quote size={13} /> {t.quote}
                 </button>
                 <button type="button" className="btn ribbon-btn-sm" onClick={() => editor.chain().focus().setHorizontalRule().run()}>
-                  <Minus size={13} /> Đường kẻ ngang
+                  <Minus size={13} /> {t.hrLine}
                 </button>
               </div>
               <div className="ribbon-row" style={{ position: "relative" }}>
                 <button type="button" className="btn ribbon-btn-sm" style={{ width: "100%" }} onClick={() => setSymbolsOpen((v) => !v)}>
-                  Ω Ký tự đặc biệt
+                  {t.specialChars}
                 </button>
                 {symbolsOpen && (
                   <div
@@ -719,7 +719,7 @@ export function Toolbar({
                   <option value={30}>Lề rộng (30mm)</option>
                 </select>
                 <button type="button" className={`btn ribbon-btn-sm ${showRuler ? "active" : ""}`} onClick={onToggleRuler}>
-                  <RulerIcon size={13} /> Thước kẻ
+                  <RulerIcon size={13} /> {t.ruler}
                 </button>
               </div>
             </div>
@@ -742,7 +742,7 @@ export function Toolbar({
                     checked={pageSetup.show_page_numbers}
                     onChange={(e) => onPageSetupChange({ ...pageSetup, show_page_numbers: e.target.checked })}
                   />
-                  Số trang
+                  {t.pageNumbers}
                 </label>
               </div>
               <div className="ribbon-row">
@@ -813,10 +813,10 @@ export function Toolbar({
           <div className="ribbon-group">
             <div className="ribbon-group-content">
               <button type="button" className="btn btn-primary ribbon-btn-sm" onClick={onOpenStylePresets}>
-                ✨ Bộ Style chuẩn
+                {t.stylePresetsBtn}
               </button>
               <button type="button" className="btn ribbon-btn-sm" onClick={onOpenTemplates}>
-                <LayoutTemplate size={13} /> Mẫu văn bản VN
+                <LayoutTemplate size={13} /> {t.vnTemplates}
               </button>
             </div>
             <div className="ribbon-group-label">{t.grpPresets}</div>
@@ -835,7 +835,7 @@ export function Toolbar({
                   style={{ color: "#15803d" }}
                   onClick={() => editor.chain().focus().setColor("#15803d").toggleHighlight({ color: "#dcfce7" }).run()}
                 >
-                  + Đề xuất thêm
+                  {t.suggestAdd}
                 </button>
                 <button
                   type="button"
@@ -843,15 +843,15 @@ export function Toolbar({
                   style={{ color: "#b91c1c" }}
                   onClick={() => editor.chain().focus().setColor("#b91c1c").toggleStrike().toggleHighlight({ color: "#fee2e2" }).run()}
                 >
-                  − Đề xuất xóa
+                  {t.suggestDel}
                 </button>
               </div>
               <div className="ribbon-row">
                 <button type="button" className="btn ribbon-btn-sm" onClick={onAcceptAllSuggestions}>
-                  <CheckCheck size={13} /> Chấp nhận tất cả
+                  <CheckCheck size={13} /> {t.acceptAll}
                 </button>
                 <button type="button" className="btn ribbon-btn-sm" onClick={onRejectAllSuggestions}>
-                  <XCircle size={13} /> Từ chối tất cả
+                  <XCircle size={13} /> {t.rejectAll}
                 </button>
               </div>
             </div>
@@ -861,10 +861,10 @@ export function Toolbar({
           <div className="ribbon-group">
             <div className="ribbon-group-content">
               <button type="button" className="btn ribbon-btn-sm" onClick={onOpenMailMerge}>
-                <FileSpreadsheet size={13} /> Trộn thư hàng loạt (CSV → Word)
+                <FileSpreadsheet size={13} /> {t.mailMerge}
               </button>
               <button type="button" className={`btn ribbon-btn-sm ${hasPassword ? "btn-primary" : ""}`} onClick={onConfigurePassword}>
-                <Lock size={13} /> {hasPassword ? "Đã khóa mật khẩu AES-256" : "Khóa mật khẩu (.rodoc)"}
+                <Lock size={13} /> {hasPassword ? t.passwordLocked : t.passwordLock}
               </button>
             </div>
             <div className="ribbon-group-label">{t.grpMailSecurity}</div>
@@ -874,10 +874,10 @@ export function Toolbar({
             <div className="ribbon-group-content">
               <button type="button" className={`btn ribbon-btn-sm ${readingAloud ? "btn-primary" : ""}`} onClick={onToggleReadAloud}>
                 {readingAloud ? <VolumeX size={13} /> : <Volume2 size={13} />}
-                {readingAloud ? "Dừng đọc" : "Đọc soát lỗi (VN)"}
+                {readingAloud ? t.stopRead : t.readAloud}
               </button>
               <button type="button" className="btn ribbon-btn-sm" onClick={onToggleFocusMode}>
-                <Maximize size={13} /> Chế độ Tập trung (F11)
+                <Maximize size={13} /> {t.focusMode}
               </button>
             </div>
             <div className="ribbon-group-label">{t.grpReadFocus}</div>

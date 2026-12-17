@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Eraser, PenTool, Save, Stamp, Trash2, Type, Undo2, Upload, X } from "lucide-react";
 import { removeWhiteBackground, trimTransparentCanvas } from "../../components/ImageStudioModal";
+import { useT } from "../../lib/i18n";
 
 const SAVED_SIG_LIST_KEY = "doc_studio_saved_signatures_v2";
 const LEGACY_SIG_KEY = "doc_studio_saved_signature_v1";
@@ -46,6 +47,7 @@ const CALLIGRAPHY_FONTS = [
 ];
 
 export function SignatureModal({ open, onClose, onInsert }: SignatureModalProps) {
+  const t = useT();
   const [tab, setTab] = useState<"draw" | "type" | "upload" | "stamp">("draw");
   const [savedList, setSavedList] = useState<SavedSignatureItem[]>(() => loadSavedSignatures());
   const [saveLabel, setSaveLabel] = useState("Chữ ký chính");
@@ -330,7 +332,7 @@ export function SignatureModal({ open, onClose, onInsert }: SignatureModalProps)
       >
         <div className="modal-header">
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-            <PenTool size={15} color="var(--accent)" /> Signature &amp; Stamp Studio — Chữ ký &amp; Con dấu
+            <PenTool size={15} color="var(--accent)" /> {t("Signature & Stamp Studio — Chữ ký & Con dấu", "Signature & Stamp Studio")}
           </span>
           <button type="button" className="btn btn-icon" onClick={onClose}>
             <X size={16} />
@@ -401,16 +403,16 @@ export function SignatureModal({ open, onClose, onInsert }: SignatureModalProps)
           {/* Mode tabs */}
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             <button type="button" className={`btn ${tab === "draw" ? "btn-primary" : ""}`} style={{ fontSize: 12 }} onClick={() => setTab("draw")}>
-              <PenTool size={13} /> Vẽ tay mượt
+              <PenTool size={13} /> {t("Vẽ tay mượt", "Smooth Draw")}
             </button>
             <button type="button" className={`btn ${tab === "type" ? "btn-primary" : ""}`} style={{ fontSize: 12 }} onClick={() => setTab("type")}>
-              <Type size={13} /> Gõ tên thư pháp
+              <Type size={13} /> {t("Gõ tên thư pháp", "Calligraphy")}
             </button>
             <button type="button" className={`btn ${tab === "upload" ? "btn-primary" : ""}`} style={{ fontSize: 12 }} onClick={() => setTab("upload")}>
-              <Upload size={13} /> Ảnh chụp tách nền
+              <Upload size={13} /> {t("Ảnh chụp tách nền", "Photo Remove BG")}
             </button>
             <button type="button" className={`btn ${tab === "stamp" ? "btn-primary" : ""}`} style={{ fontSize: 12 }} onClick={() => setTab("stamp")}>
-              <Stamp size={13} /> Tạo Con dấu đỏ
+              <Stamp size={13} /> {t("Tạo Con dấu đỏ", "Red Stamp")}
             </button>
           </div>
 
@@ -639,10 +641,10 @@ export function SignatureModal({ open, onClose, onInsert }: SignatureModalProps)
               placeholder="Tên lưu vào kho..."
             />
             <button type="button" className="btn" onClick={handleSaveToVault}>
-              <Save size={13} /> Lưu vào kho
+              <Save size={13} /> {t("Lưu vào kho", "Save to Vault")}
             </button>
             <button type="button" className="btn btn-primary" style={{ marginLeft: "auto" }} onClick={handleInsertCurrent}>
-              Chèn vào văn bản (tự cắt sát viền)
+              {t("Chèn vào văn bản (tự cắt sát viền)", "Insert into Document (Auto-trim)")}
             </button>
           </div>
         </div>

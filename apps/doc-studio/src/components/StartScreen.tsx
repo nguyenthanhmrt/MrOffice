@@ -9,13 +9,12 @@ import {
   Home,
   Image as ImageIcon,
   LayoutTemplate,
-  Moon,
   Search,
   Settings,
-  Sun,
   Trash2,
 } from "lucide-react";
-import { RecentFile, ThemeMode } from "../lib/storage";
+import { RecentFile, THEME_OPTIONS, ThemeMode } from "../lib/storage";
+import { useAppLang, useT } from "../lib/i18n";
 import { AiSettingsEditor } from "./AiSettingsEditor";
 import { VIETNAMESE_TEMPLATES, DocTemplate } from "../modules/document/templates";
 
@@ -54,7 +53,7 @@ interface StartScreenProps {
   settings: AppSettings;
   hasActiveWork: boolean;
   onUpdateSettings: (next: AppSettings) => void;
-  onToggleTheme: () => void;
+  onChangeTheme: (next: ThemeMode) => void;
   onCreateBlankDoc: () => void;
   onCreateFromTemplate: (tpl: DocTemplate) => void;
   onOpenFilePath: (path: string) => void;
@@ -69,7 +68,7 @@ export function StartScreen({
   settings,
   hasActiveWork,
   onUpdateSettings,
-  onToggleTheme,
+  onChangeTheme,
   onCreateBlankDoc,
   onCreateFromTemplate,
   onOpenFilePath,
@@ -79,6 +78,8 @@ export function StartScreen({
 }: StartScreenProps) {
   const [nav, setNav] = useState<"home" | "new" | "settings">("home");
   const [query, setQuery] = useState("");
+  const [lang, setLang] = useAppLang();
+  const t = useT();
 
   const handleBrowseOpen = async () => {
     const selected = await open({
@@ -126,7 +127,7 @@ export function StartScreen({
             <span>Doc Studio</span>
           </div>
           <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 4 }}>
-            Rust Office • Văn bản, PDF &amp; Ảnh
+            {t("Rust Office • Văn bản, PDF & Ảnh", "Rust Office • Docs, PDF & Images")}
           </div>
         </div>
 
@@ -136,7 +137,7 @@ export function StartScreen({
           style={{ justifyContent: "flex-start", padding: "9px 12px" }}
           onClick={() => setNav("home")}
         >
-          <Home size={15} /> Trang chủ
+          <Home size={15} /> {t("Trang chủ", "Home")}
         </button>
 
         <button
@@ -145,7 +146,7 @@ export function StartScreen({
           style={{ justifyContent: "flex-start", padding: "9px 12px" }}
           onClick={() => setNav("new")}
         >
-          <FilePlus2 size={15} /> Tạo mới &amp; Mẫu
+          <FilePlus2 size={15} /> {t("Tạo mới & Mẫu", "New & Templates")}
         </button>
 
         <button
@@ -154,7 +155,7 @@ export function StartScreen({
           style={{ justifyContent: "flex-start", padding: "9px 12px" }}
           onClick={handleBrowseOpen}
         >
-          <FolderOpen size={15} /> Mở tệp từ máy...
+          <FolderOpen size={15} /> {t("Mở tệp từ máy...", "Open from Computer...")}
         </button>
 
         <button
@@ -163,7 +164,7 @@ export function StartScreen({
           style={{ justifyContent: "flex-start", padding: "9px 12px" }}
           onClick={() => setNav("settings")}
         >
-          <Settings size={15} /> Cài đặt
+          <Settings size={15} /> {t("Cài đặt", "Settings")}
         </button>
 
         {hasActiveWork && (
@@ -173,7 +174,7 @@ export function StartScreen({
             style={{ justifyContent: "space-between", padding: "9px 12px", marginTop: "auto" }}
             onClick={onResumeWorkspace}
           >
-            <span>Quay lại làm việc</span>
+            <span>{t("Quay lại làm việc", "Resume Workspace")}</span>
             <ArrowRight size={14} />
           </button>
         )}
@@ -184,7 +185,7 @@ export function StartScreen({
         {nav === "home" && (
           <div style={{ maxWidth: 960, margin: "0 auto", display: "flex", flexDirection: "column", gap: 26 }}>
             <div>
-              <h2 style={{ margin: "0 0 14px", fontSize: 19 }}>Bắt đầu nhanh</h2>
+              <h2 style={{ margin: "0 0 14px", fontSize: 19 }}>{t("Bắt đầu nhanh", "Quick Start")}</h2>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(175px, 1fr))", gap: 12 }}>
                 <button
                   type="button"
@@ -203,8 +204,8 @@ export function StartScreen({
                   }}
                 >
                   <FilePlus2 size={24} color="var(--accent)" />
-                  <div style={{ fontWeight: 700, fontSize: 14 }}>Văn bản trống</div>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>Tạo tài liệu mới chuẩn Word</div>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Văn bản trống", "Blank Document")}</div>
+                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("Tạo tài liệu mới chuẩn Word", "Create a new Word-style doc")}</div>
                 </button>
 
                 <button
@@ -224,8 +225,8 @@ export function StartScreen({
                   }}
                 >
                   <FolderOpen size={24} color="#0284c7" />
-                  <div style={{ fontWeight: 700, fontSize: 14 }}>Mở tệp có sẵn</div>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>.rodoc, .docx, .pdf, ảnh...</div>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Mở tệp có sẵn", "Open Existing File")}</div>
+                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t(".rodoc, .docx, .pdf, ảnh...", ".rodoc, .docx, .pdf, images...")}</div>
                 </button>
 
                 <button
@@ -245,8 +246,8 @@ export function StartScreen({
                   }}
                 >
                   <FileType2 size={24} color="#dc2626" />
-                  <div style={{ fontWeight: 700, fontSize: 14 }}>Trình PDF</div>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>Đọc, ghép, tách, ảnh → PDF</div>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Trình PDF", "PDF Studio")}</div>
+                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("Đọc, sửa, mở khóa, ghép, tách PDF", "View, edit, unlock, merge, split")}</div>
                 </button>
 
                 <button
@@ -266,8 +267,8 @@ export function StartScreen({
                   }}
                 >
                   <ImageIcon size={24} color="#7c3aed" />
-                  <div style={{ fontWeight: 700, fontSize: 14 }}>Trình Hình ảnh</div>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>Xem, cắt, chú thích &amp; chèn</div>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Trình Hình ảnh", "Image Studio")}</div>
+                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("Xem, cắt tỷ lệ, tách nền & chèn", "Crop, remove BG, blur & insert")}</div>
                 </button>
               </div>
             </div>
@@ -275,21 +276,21 @@ export function StartScreen({
             {/* Recent files section */}
             <div>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12, gap: 10, flexWrap: "wrap" }}>
-                <h2 style={{ margin: 0, fontSize: 18 }}>Tệp gần đây</h2>
+                <h2 style={{ margin: 0, fontSize: 18 }}>{t("Tệp gần đây", "Recent Files")}</h2>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <div style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
                     <Search size={14} style={{ position: "absolute", left: 8, color: "var(--text-muted)" }} />
                     <input
                       className="input-field"
                       style={{ paddingLeft: 28, width: 220 }}
-                      placeholder="Tìm trong tệp gần đây..."
+                      placeholder={t("Tìm trong tệp gần đây...", "Search recent files...")}
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
                     />
                   </div>
                   {recentFiles.length > 0 && (
                     <button type="button" className="btn" onClick={onClearRecent}>
-                      <Trash2 size={13} /> Xóa danh sách
+                      <Trash2 size={13} /> {t("Xóa danh sách", "Clear list")}
                     </button>
                   )}
                 </div>
@@ -306,8 +307,8 @@ export function StartScreen({
                 {filteredRecent.length === 0 ? (
                   <div style={{ padding: 32, textAlign: "center", color: "var(--text-muted)" }}>
                     {recentFiles.length === 0
-                      ? "Chưa có tệp nào được mở gần đây. Hãy tạo văn bản mới hoặc mở tệp từ máy."
-                      : "Không tìm thấy tệp phù hợp với từ khóa."}
+                      ? t("Chưa có tệp nào được mở gần đây. Hãy tạo văn bản mới hoặc mở tệp từ máy.", "No recent files yet. Create a new document or open a file.")
+                      : t("Không tìm thấy tệp phù hợp với từ khóa.", "No matching files found.")}
                   </div>
                 ) : (
                   filteredRecent.map((f, idx) => (
@@ -347,7 +348,7 @@ export function StartScreen({
 
         {nav === "new" && (
           <div style={{ maxWidth: 960, margin: "0 auto", display: "flex", flexDirection: "column", gap: 18 }}>
-            <h2 style={{ margin: 0, fontSize: 19 }}>Tạo tài liệu mới từ mẫu</h2>
+            <h2 style={{ margin: 0, fontSize: 19 }}>{t("Tạo tài liệu mới từ mẫu", "Create New Document from Templates")}</h2>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 14 }}>
               <button
                 type="button"
@@ -366,10 +367,10 @@ export function StartScreen({
                 }}
               >
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 700 }}>
-                  <FilePlus2 size={17} color="var(--accent)" /> Tài liệu trống
+                  <FilePlus2 size={17} color="var(--accent)" /> {t("Tài liệu trống", "Blank Document")}
                 </span>
                 <span style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                  Trang giấy A4 trắng tinh để bắt đầu viết ngay.
+                  {t("Trang giấy A4 trắng tinh để bắt đầu viết ngay.", "Clean A4 page to start writing immediately.")}
                 </span>
               </button>
 
@@ -410,7 +411,7 @@ export function StartScreen({
 
         {nav === "settings" && (
           <div style={{ maxWidth: 640, margin: "0 auto", display: "flex", flexDirection: "column", gap: 16 }}>
-            <h2 style={{ margin: 0, fontSize: 19 }}>Cài đặt Doc Studio</h2>
+            <h2 style={{ margin: 0, fontSize: 19 }}>{t("Cài đặt Doc Studio", "Doc Studio Settings")}</h2>
 
             <div
               style={{
@@ -423,24 +424,48 @@ export function StartScreen({
                 gap: 16,
               }}
             >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
                 <div>
-                  <div style={{ fontWeight: 600 }}>Giao diện Sáng / Tối</div>
+                  <div style={{ fontWeight: 600 }}>{t("Ngôn ngữ giao diện (Language)", "Interface Language")}</div>
                   <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                    Chuyển nhanh giao diện làm việc phù hợp ánh sáng.
+                    {t("Chuyển đổi toàn bộ ứng dụng giữa Tiếng Việt và Tiếng Anh.", "Switch the entire application between Vietnamese and English.")}
                   </div>
                 </div>
-                <button type="button" className="btn" onClick={onToggleTheme}>
-                  {theme === "light" ? <Moon size={14} /> : <Sun size={14} />}
-                  {theme === "light" ? "Đang dùng: Sáng" : "Đang dùng: Tối"}
-                </button>
+                <select
+                  className="input-field"
+                  value={lang}
+                  onChange={(e) => setLang(e.target.value as "vi" | "en")}
+                >
+                  <option value="vi">Tiếng Việt</option>
+                  <option value="en">English</option>
+                </select>
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+                <div>
+                  <div style={{ fontWeight: 600 }}>{t("Chủ đề màu sắc (Theme)", "Color Theme")}</div>
+                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                    {t("Chọn 1 trong 6 bộ giao diện sáng/tối/kem dịu mắt.", "Choose from 6 light, dark, and warm reading themes.")}
+                  </div>
+                </div>
+                <select
+                  className="input-field"
+                  value={theme}
+                  onChange={(e) => onChangeTheme(e.target.value as ThemeMode)}
+                >
+                  {THEME_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {lang === "en" ? opt.labelEn : opt.labelVi}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
                 <div>
-                  <div style={{ fontWeight: 600 }}>Hiện Màn hình Khởi động khi mở ứng dụng</div>
+                  <div style={{ fontWeight: 600 }}>{t("Hiện Màn hình Khởi động khi mở ứng dụng", "Show Start Screen on launch")}</div>
                   <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                    Tắt nếu muốn vào thẳng trình soạn thảo văn bản ngay khi mở app.
+                    {t("Tắt nếu muốn vào thẳng trình soạn thảo văn bản ngay khi mở app.", "Turn off to go straight to the document editor on startup.")}
                   </div>
                 </div>
                 <input
@@ -454,9 +479,9 @@ export function StartScreen({
 
               <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
                 <div>
-                  <div style={{ fontWeight: 600 }}>Bộ gõ Tiếng Việt tích hợp mặc định</div>
+                  <div style={{ fontWeight: 600 }}>{t("Bộ gõ Tiếng Việt tích hợp mặc định", "Default Built-in Vietnamese IME")}</div>
                   <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                    Chọn Tắt nếu bạn đã mở sẵn UniKey / EVKey trên Windows.
+                    {t("Chọn Tắt nếu bạn đã mở sẵn UniKey / EVKey trên Windows.", "Choose Off if you already use UniKey / EVKey on Windows.")}
                   </div>
                 </div>
                 <select
@@ -469,7 +494,7 @@ export function StartScreen({
                     })
                   }
                 >
-                  <option value="off">Tắt (dùng UniKey máy)</option>
+                  <option value="off">{t("Tắt (dùng UniKey máy)", "Off (use system IME)")}</option>
                   <option value="telex">VN: Telex</option>
                   <option value="vni">VN: VNI</option>
                 </select>
@@ -477,9 +502,9 @@ export function StartScreen({
 
               <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
                 <div>
-                  <div style={{ fontWeight: 600 }}>Tự động lưu nháp (Auto-save)</div>
+                  <div style={{ fontWeight: 600 }}>{t("Tự động lưu nháp (Auto-save)", "Auto-save local draft")}</div>
                   <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                    Lưu bản nháp dự phòng cục bộ sau mỗi 3 giây gõ.
+                    {t("Lưu bản nháp dự phòng cục bộ sau mỗi 3 giây gõ.", "Saves a local recovery draft every 3 seconds while typing.")}
                   </div>
                 </div>
                 <input

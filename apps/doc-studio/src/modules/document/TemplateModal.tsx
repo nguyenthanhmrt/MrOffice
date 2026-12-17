@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { FileText, Search, X } from "lucide-react";
 import { DocTemplate, VIETNAMESE_TEMPLATES } from "./templates";
+import { useT } from "../../lib/i18n";
 
 interface TemplateModalProps {
   open: boolean;
@@ -21,6 +22,7 @@ const CATEGORIES = [
 export function TemplateModal({ open, onClose, onSelect }: TemplateModalProps) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string>("Tất cả");
+  const t = useT();
 
   if (!open) return null;
 
@@ -43,7 +45,12 @@ export function TemplateModal({ open, onClose, onSelect }: TemplateModalProps) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
-          <span>Thư viện Mẫu Văn bản Việt Nam ({VIETNAMESE_TEMPLATES.length} mẫu chuẩn — mở ở tab mới)</span>
+          <span>
+            {t(
+              `Thư viện Mẫu Văn bản Việt Nam (${VIETNAMESE_TEMPLATES.length} mẫu chuẩn — mở ở tab mới)`,
+              `Document Templates Library (${VIETNAMESE_TEMPLATES.length} templates — opens in new tab)`
+            )}
+          </span>
           <button type="button" className="btn btn-icon" onClick={onClose}>
             <X size={16} />
           </button>
@@ -65,7 +72,10 @@ export function TemplateModal({ open, onClose, onSelect }: TemplateModalProps) {
             <input
               className="input-field"
               style={{ width: "100%", paddingLeft: 32, fontSize: 13 }}
-              placeholder="Tìm nhanh mẫu văn bản (vd: hợp đồng, báo giá, công văn, nghỉ phép, biên bản)..."
+              placeholder={t(
+                "Tìm nhanh mẫu văn bản (vd: hợp đồng, báo giá, công văn, nghỉ phép, biên bản)...",
+                "Search templates (e.g. contract, invoice, letter, report, NDA)..."
+              )}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />

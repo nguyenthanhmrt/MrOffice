@@ -9,6 +9,7 @@ import {
   UnifiedAiConfig,
 } from "../../lib/aiConfig";
 import { AiSettingsEditor } from "../../components/AiSettingsEditor";
+import { useT } from "../../lib/i18n";
 
 interface AiPanelProps {
   open: boolean;
@@ -17,6 +18,7 @@ interface AiPanelProps {
 }
 
 export function AiPanel({ open, editor, onClose }: AiPanelProps) {
+  const t = useT();
   const [config, setConfig] = useState<UnifiedAiConfig>(() => loadAiConfig());
   const creds = getActiveAiCredentials(config);
   const needsKeyNow = AI_PROVIDERS[creds.provider].needsKey && !creds.apiKey;
@@ -120,7 +122,7 @@ export function AiPanel({ open, editor, onClose }: AiPanelProps) {
         }}
       >
         <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-          <Sparkles size={15} color="var(--accent)" /> Trợ lý AI
+          <Sparkles size={15} color="var(--accent)" /> {t("Trợ lý AI", "AI Assistant")}
         </span>
         <div style={{ display: "flex", gap: 4 }}>
           <button
@@ -155,34 +157,34 @@ export function AiPanel({ open, editor, onClose }: AiPanelProps) {
         )}
 
         <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
-          Đang dùng: <strong>{preset.label}</strong> ({creds.model})
+          {t("Đang dùng:", "Active:")} <strong>{preset.label}</strong> ({creds.model})
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
           <button type="button" className="btn" disabled={loading} onClick={() => runQuickAction("Sửa lỗi chính tả, dấu tiếng Việt và ngữ pháp cho đoạn văn sau, giữ nguyên ý gốc:")}>
-            Sửa chính tả
+            {t("Sửa chính tả", "Fix Grammar")}
           </button>
           <button type="button" className="btn" disabled={loading} onClick={() => runQuickAction("Viết lại đoạn văn sau theo văn phong chuyên nghiệp, mạch lạc:")}>
-            Viết chuyên nghiệp
+            {t("Viết chuyên nghiệp", "Professional Tone")}
           </button>
           <button type="button" className="btn" disabled={loading} onClick={() => runQuickAction("Viết tiếp tự nhiên 1–2 đoạn tiếp theo cho nội dung sau:")}>
-            Viết tiếp
+            {t("Viết tiếp", "Continue Writing")}
           </button>
           <button type="button" className="btn" disabled={loading} onClick={() => runQuickAction("Tóm tắt ngắn gọn các ý chính của văn bản sau bằng gạch đầu dòng:")}>
-            Tóm tắt ý chính
+            {t("Tóm tắt ý chính", "Summarize")}
           </button>
           <button type="button" className="btn" disabled={loading} onClick={() => runQuickAction("Rút gọn đoạn văn sau ngắn gọn, súc tích hơn:")}>
-            Rút gọn
+            {t("Rút gọn", "Shorten")}
           </button>
           <button type="button" className="btn" disabled={loading} onClick={() => runQuickAction("Dịch đoạn văn sau giữa Tiếng Việt và Tiếng Anh (nếu là Việt thì dịch sang Anh, nếu là Anh thì dịch sang Việt):")}>
-            Dịch Việt ↔ Anh
+            {t("Dịch Việt ↔ Anh", "Translate VI ↔ EN")}
           </button>
         </div>
 
         <textarea
           className="input-field"
           rows={3}
-          placeholder="Hoặc nhập yêu cầu riêng (ví dụ: Viết email xin báo giá phần mềm...)"
+          placeholder={t("Hoặc nhập yêu cầu riêng (ví dụ: Viết email xin báo giá phần mềm...)", "Or enter a custom prompt (e.g. Write a project proposal email...)")}
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
         />

@@ -142,7 +142,7 @@ export default function App() {
           settings={settings}
           hasActiveWork={hasEnteredWorkspace || dirtyDoc || dirtyImage}
           onUpdateSettings={handleUpdateSettings}
-          onToggleTheme={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
+          onChangeTheme={setTheme}
           onCreateBlankDoc={() => {
             setPendingNewBlank((n) => n + 1);
             enterWorkspace("document");

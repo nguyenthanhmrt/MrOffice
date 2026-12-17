@@ -1,5 +1,6 @@
 import { Check, Palette, X } from "lucide-react";
 import { PageSetup } from "../../lib/tauriApi";
+import { useT } from "../../lib/i18n";
 
 export interface DocStylePreset {
   id: string;
@@ -146,6 +147,7 @@ interface StylePresetsModalProps {
 }
 
 export function StylePresetsModal({ open, onClose, onApplyPreset }: StylePresetsModalProps) {
+  const t = useT();
   if (!open) return null;
 
   return (
@@ -153,7 +155,7 @@ export function StylePresetsModal({ open, onClose, onApplyPreset }: StylePresets
       <div className="modal-card" style={{ width: "min(620px, 94vw)" }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-            <Palette size={15} color="var(--accent)" /> Bộ Phong cách Tài liệu 1-Click (Style Presets)
+            <Palette size={15} color="var(--accent)" /> {t("Bộ Phong cách Tài liệu 1-Click (Style Presets)", "1-Click Document Style Presets")}
           </span>
           <button type="button" className="btn btn-icon" onClick={onClose}>
             <X size={16} />
@@ -161,7 +163,10 @@ export function StylePresetsModal({ open, onClose, onApplyPreset }: StylePresets
         </div>
         <div className="modal-body" style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: "75vh", overflowY: "auto" }}>
           <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-            Chọn 1 bộ phong cách để tự động chuẩn hóa toàn bộ font chữ, cỡ chữ, giãn dòng, thụt đầu dòng và căn lề trang cho văn bản hiện tại:
+            {t(
+              "Chọn 1 bộ phong cách để tự động chuẩn hóa toàn bộ font chữ, cỡ chữ, giãn dòng, thụt đầu dòng và căn lề trang cho văn bản hiện tại:",
+              "Pick a preset to standardize font, size, line spacing, indentation, and page margins across the current document:"
+            )}
           </div>
           {DOC_STYLE_PRESETS.map((preset) => (
             <div
@@ -206,7 +211,7 @@ export function StylePresetsModal({ open, onClose, onApplyPreset }: StylePresets
                   onClose();
                 }}
               >
-                <Check size={13} /> Áp dụng
+                <Check size={13} /> {t("Áp dụng", "Apply")}
               </button>
             </div>
           ))}

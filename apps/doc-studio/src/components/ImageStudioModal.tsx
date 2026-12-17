@@ -13,6 +13,7 @@ import {
   Wand2,
   X,
 } from "lucide-react";
+import { useT } from "../lib/i18n";
 
 type AspectPreset = "free" | "1:1" | "4:3" | "16:9" | "3:4" | "3x4" | "4x6" | "circle";
 type StudioTool = "crop" | "mosaic" | "rect" | "step";
@@ -108,6 +109,7 @@ export function ImageStudioModal({
   onClose,
   onApply,
 }: ImageStudioModalProps) {
+  const t = useT();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [history, setHistory] = useState<string[]>([]);
   const [tool, setTool] = useState<StudioTool>("crop");
@@ -410,7 +412,7 @@ export function ImageStudioModal({
             style={{ fontSize: 12, padding: "4px 8px" }}
             onClick={() => setTool("crop")}
           >
-            <Crop size={13} /> Cắt ảnh
+            <Crop size={13} /> {t("Cắt ảnh", "Crop")}
           </button>
           <button
             type="button"
@@ -420,9 +422,8 @@ export function ImageStudioModal({
               setTool("mosaic");
               setSelection(null);
             }}
-            title="Kéo chuột để che mờ SĐT / CCCD / thông tin nhạy cảm"
           >
-            <ShieldAlert size={13} /> Che mờ (Mosaic)
+            <ShieldAlert size={13} /> {t("Che mờ (Mosaic)", "Mosaic Blur")}
           </button>
           <button
             type="button"
@@ -433,7 +434,7 @@ export function ImageStudioModal({
               setSelection(null);
             }}
           >
-            <Square size={13} /> Khoanh đỏ
+            <Square size={13} /> {t("Khoanh đỏ", "Red Box")}
           </button>
           <button
             type="button"
@@ -443,21 +444,20 @@ export function ImageStudioModal({
               setTool("step");
               setSelection(null);
             }}
-            title="Bấm vào vị trí trên ảnh để đóng dấu số thứ tự ① ② ③"
           >
-            <Hash size={13} /> Đánh số ({stepCounter})
+            <Hash size={13} /> {t("Đánh số", "Step #")} ({stepCounter})
           </button>
 
           <span style={{ width: 1, height: 18, background: "var(--border)", margin: "0 2px" }} />
 
           <button type="button" className="btn" style={{ fontSize: 12, padding: "4px 8px" }} onClick={handleRotate90}>
-            <RotateCw size={13} /> Xoay 90°
+            <RotateCw size={13} /> {t("Xoay 90°", "Rotate 90°")}
           </button>
           <button type="button" className="btn" style={{ fontSize: 12, padding: "4px 8px" }} onClick={() => handleFlip("h")}>
-            <FlipHorizontal2 size={13} /> Lật ngang
+            <FlipHorizontal2 size={13} /> {t("Lật ngang", "Flip H")}
           </button>
           <button type="button" className="btn" style={{ fontSize: 12, padding: "4px 8px" }} onClick={() => handleFlip("v")}>
-            <FlipVertical2 size={13} /> Lật dọc
+            <FlipVertical2 size={13} /> {t("Lật dọc", "Flip V")}
           </button>
           <button
             type="button"
@@ -466,7 +466,7 @@ export function ImageStudioModal({
             onClick={handleUndo}
             disabled={history.length <= 1}
           >
-            <Undo2 size={13} /> Hoàn tác ({history.length - 1})
+            <Undo2 size={13} /> {t("Hoàn tác", "Undo")} ({history.length - 1})
           </button>
         </div>
 
@@ -527,7 +527,7 @@ export function ImageStudioModal({
             onClick={handleRemoveWhiteBg}
             title="Biến nền giấy trắng thành PNG trong suốt (rất hợp cho chữ ký, logo, con dấu)"
           >
-            <Wand2 size={12} /> Tách nền trắng
+            <Wand2 size={12} /> {t("Tách nền trắng", "Remove White BG")}
           </button>
           <input
             type="range"
@@ -536,16 +536,14 @@ export function ImageStudioModal({
             value={whiteThreshold}
             onChange={(e) => setWhiteThreshold(Number(e.target.value))}
             style={{ width: 70 }}
-            title={`Ngưỡng lọc trắng: ${whiteThreshold}`}
           />
           <button
             type="button"
             className="btn"
             style={{ fontSize: 11.5, padding: "3px 8px" }}
             onClick={handleAutoTrim}
-            title="Cắt bỏ viền trong suốt thừa xung quanh ảnh"
           >
-            <Eraser size={12} /> Cắt sát viền
+            <Eraser size={12} /> {t("Cắt sát viền", "Auto-Trim")}
           </button>
         </div>
 
@@ -610,7 +608,7 @@ export function ImageStudioModal({
           <span style={{ fontSize: 12, color: "var(--text-muted)" }}>{status}</span>
           <div style={{ display: "flex", gap: 8 }}>
             <button type="button" className="btn" onClick={onClose}>
-              Hủy
+              {t("Hủy", "Cancel")}
             </button>
             <button
               type="button"
@@ -620,7 +618,7 @@ export function ImageStudioModal({
                 onClose();
               }}
             >
-              <Check size={14} /> Áp dụng vào tài liệu
+              <Check size={14} /> {t("Áp dụng vào tài liệu", "Apply Changes")}
             </button>
           </div>
         </div>

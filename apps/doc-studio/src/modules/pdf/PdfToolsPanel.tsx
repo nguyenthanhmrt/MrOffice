@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { tauriApi } from "../../lib/tauriApi";
 import { formatBytes } from "../../lib/storage";
+import { useT } from "../../lib/i18n";
 
 interface PdfToolsPanelProps {
   currentPdfPath: string | null;
@@ -27,6 +28,7 @@ export function PdfToolsPanel({
   pageCount,
   onPdfCreated,
 }: PdfToolsPanelProps) {
+  const t = useT();
   const [splitRange, setSplitRange] = useState("1");
   const [rotateRange, setRotateRange] = useState("all");
   const [rotateAngle, setRotateAngle] = useState(90);
@@ -350,44 +352,44 @@ export function PdfToolsPanel({
         overflowY: "auto",
       }}
     >
-      <div style={{ fontWeight: 700, fontSize: 13.5 }}>Công cụ PDF Pro (Rust Offline)</div>
+      <div style={{ fontWeight: 700, fontSize: 13.5 }}>{t("Công cụ PDF Pro (Rust Offline)", "PDF Pro Tools (Rust Offline)")}</div>
 
       {/* 1. Tạo & Ghép */}
       <div style={cardStyle}>
-        <div style={{ fontSize: 12, fontWeight: 600 }}>Tạo &amp; Ghép PDF</div>
+        <div style={{ fontSize: 12, fontWeight: 600 }}>{t("Tạo & Ghép PDF", "Create & Merge PDF")}</div>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={handleImagesToPdf}>
-          <Images size={13} /> Ảnh → PDF (nhiều ảnh)
+          <Images size={13} /> {t("Ảnh → PDF (nhiều ảnh)", "Images → PDF")}
         </button>
         <button type="button" className="btn" disabled={busy} onClick={handleMergePdfs}>
-          <Combine size={13} /> Ghép nhiều file PDF
+          <Combine size={13} /> {t("Ghép nhiều file PDF", "Merge PDFs")}
         </button>
       </div>
 
       {/* 2. Tách trang */}
       <div style={cardStyle}>
-        <div style={{ fontSize: 12, fontWeight: 600 }}>Tách khoảng trang</div>
+        <div style={{ fontSize: 12, fontWeight: 600 }}>{t("Tách khoảng trang", "Split Page Range")}</div>
         <input
           className="input-field"
           style={{ fontSize: 12 }}
           value={splitRange}
           onChange={(e) => setSplitRange(e.target.value)}
-          placeholder={pageCount > 0 ? `VD: 1-2, ${pageCount}` : "VD: 1-3, 5"}
+          placeholder={pageCount > 0 ? `1-2, ${pageCount}` : "1-3, 5"}
         />
         <button type="button" className="btn" disabled={busy} onClick={handleSplitPdf}>
-          <Scissors size={13} /> Tách thành PDF mới
+          <Scissors size={13} /> {t("Tách thành PDF mới", "Split to New PDF")}
         </button>
       </div>
 
       {/* 3. Xoay trang */}
       <div style={cardStyle}>
-        <div style={{ fontSize: 12, fontWeight: 600 }}>Xoay trang PDF</div>
+        <div style={{ fontSize: 12, fontWeight: 600 }}>{t("Xoay trang PDF", "Rotate PDF Pages")}</div>
         <div style={{ display: "flex", gap: 6 }}>
           <input
             className="input-field"
             style={{ flex: 1, fontSize: 12 }}
             value={rotateRange}
             onChange={(e) => setRotateRange(e.target.value)}
-            placeholder="all hoặc 1,3-5"
+            placeholder="all / 1,3-5"
           />
           <select
             className="input-field"
@@ -401,23 +403,23 @@ export function PdfToolsPanel({
           </select>
         </div>
         <button type="button" className="btn" disabled={busy} onClick={handleRotatePdf}>
-          <RotateCw size={13} /> Xoay &amp; Lưu PDF
+          <RotateCw size={13} /> {t("Xoay & Lưu PDF", "Rotate & Save PDF")}
         </button>
       </div>
 
       {/* 4. Xóa trang & Sắp xếp */}
       <div style={cardStyle}>
-        <div style={{ fontSize: 12, fontWeight: 600 }}>Xóa &amp; Sắp xếp trang</div>
+        <div style={{ fontSize: 12, fontWeight: 600 }}>{t("Xóa & Sắp xếp trang", "Delete & Reorder Pages")}</div>
         <div style={{ display: "flex", gap: 6 }}>
           <input
             className="input-field"
             style={{ flex: 1, fontSize: 12 }}
             value={deleteRange}
             onChange={(e) => setDeleteRange(e.target.value)}
-            placeholder="Trang xóa: 2, 4-5"
+            placeholder={t("Trang xóa: 2, 4-5", "Pages: 2, 4-5")}
           />
-          <button type="button" className="btn" disabled={busy} onClick={handleDeletePages} title="Xóa các trang đã nhập">
-            <Trash2 size={13} /> Xóa
+          <button type="button" className="btn" disabled={busy} onClick={handleDeletePages}>
+            <Trash2 size={13} /> {t("Xóa", "Delete")}
           </button>
         </div>
         <div style={{ display: "flex", gap: 6 }}>
@@ -426,72 +428,72 @@ export function PdfToolsPanel({
             style={{ flex: 1, fontSize: 12 }}
             value={reorderSpec}
             onChange={(e) => setReorderSpec(e.target.value)}
-            placeholder="reverse hoặc 3,1,2"
+            placeholder="reverse / 3,1,2"
           />
           <button type="button" className="btn" disabled={busy} onClick={() => handleReorderPages()}>
-            <ArrowUpDown size={13} /> Đổi
+            <ArrowUpDown size={13} /> {t("Đổi", "Apply")}
           </button>
         </div>
       </div>
 
       {/* 5. Watermark & Số trang & Nén */}
       <div style={cardStyle}>
-        <div style={{ fontSize: 12, fontWeight: 600 }}>Đóng dấu, Số trang &amp; Nén PDF</div>
+        <div style={{ fontSize: 12, fontWeight: 600 }}>{t("Đóng dấu, Số trang & Nén PDF", "Watermark, Page # & Compress")}</div>
         <div style={{ display: "flex", gap: 6 }}>
           <input
             className="input-field"
             style={{ flex: 1, fontSize: 12 }}
             value={watermarkText}
             onChange={(e) => setWatermarkText(e.target.value)}
-            placeholder="Chữ Watermark..."
+            placeholder={t("Chữ Watermark...", "Watermark text...")}
           />
           <button type="button" className="btn" disabled={busy} onClick={handleWatermark}>
-            <Stamp size={13} /> Đóng dấu
+            <Stamp size={13} /> {t("Đóng dấu", "Stamp")}
           </button>
         </div>
         <button type="button" className="btn" disabled={busy} onClick={handleAddPageNumbers}>
-          <Hash size={13} /> Đánh số trang (1 / N)
+          <Hash size={13} /> {t("Đánh số trang (1 / N)", "Add Page Numbers (1 / N)")}
         </button>
         <button type="button" className="btn" disabled={busy} onClick={handleCompressPdf}>
-          <FileArchive size={13} /> Nén &amp; Tối ưu dung lượng PDF
+          <FileArchive size={13} /> {t("Nén & Tối ưu dung lượng PDF", "Compress & Optimize PDF")}
         </button>
       </div>
 
       {/* 6. Mở khóa PDF (Gỡ hạn chế quyền / Mật khẩu) */}
       <div style={cardStyle}>
-        <div style={{ fontSize: 12, fontWeight: 600 }}>Mở khóa PDF (Gỡ hạn chế in/copy/sửa)</div>
+        <div style={{ fontSize: 12, fontWeight: 600 }}>{t("Mở khóa PDF (Gỡ hạn chế in/copy/sửa)", "Unlock PDF (Remove Restrictions)")}</div>
         <input
           type="password"
           className="input-field"
           style={{ fontSize: 12 }}
           value={unlockPassword}
           onChange={(e) => setUnlockPassword(e.target.value)}
-          placeholder="Mật khẩu (để trống nếu chỉ khóa quyền)..."
+          placeholder={t("Mật khẩu (để trống nếu chỉ khóa quyền)...", "Password (blank if owner-locked)...")}
         />
         <button type="button" className="btn btn-primary" disabled={busy} onClick={handleUnlockPdf}>
-          <LockOpen size={13} /> Chọn PDF &amp; Mở khóa
+          <LockOpen size={13} /> {t("Chọn PDF & Mở khóa", "Pick PDF & Unlock")}
         </button>
       </div>
 
       {/* 7. Sửa / Xóa Metadata PDF */}
       <div style={cardStyle}>
-        <div style={{ fontSize: 12, fontWeight: 600 }}>Sửa / Xóa Metadata PDF</div>
+        <div style={{ fontSize: 12, fontWeight: 600 }}>{t("Sửa / Xóa Metadata PDF", "Edit / Strip PDF Metadata")}</div>
         <input
           className="input-field"
           style={{ fontSize: 12 }}
           value={metaTitle}
           onChange={(e) => setMetaTitle(e.target.value)}
-          placeholder="Tiêu đề (để trống = xóa)..."
+          placeholder={t("Tiêu đề (để trống = xóa)...", "Title (blank to clear)...")}
         />
         <input
           className="input-field"
           style={{ fontSize: 12 }}
           value={metaAuthor}
           onChange={(e) => setMetaAuthor(e.target.value)}
-          placeholder="Tác giả (để trống = xóa)..."
+          placeholder={t("Tác giả (để trống = xóa)...", "Author (blank to clear)...")}
         />
         <button type="button" className="btn" disabled={busy} onClick={handleEditMetadata}>
-          <Tag size={13} /> Lưu Metadata mới
+          <Tag size={13} /> {t("Lưu Metadata mới", "Save Metadata")}
         </button>
       </div>
     </aside>

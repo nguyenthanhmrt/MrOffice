@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { PdfPageEdit, tauriApi } from "../../lib/tauriApi";
 import { SignatureModal } from "../document/SignatureModal";
+import { useT } from "../../lib/i18n";
 
 type EditTool = "edit-text" | "add-text" | "whiteout" | "redact" | "highlight" | "signature";
 
@@ -85,6 +86,7 @@ export function PdfDirectEditorModal({
   onClose,
   onSaved,
 }: PdfDirectEditorModalProps) {
+  const t = useT();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
   const [pageNum, setPageNum] = useState(initialPage || 1);
@@ -325,7 +327,7 @@ export function PdfDirectEditorModal({
       >
         <div className="modal-header">
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-            <Type size={15} color="var(--accent)" /> Chỉnh sửa trực tiếp trên PDF (Edit Text / Redact / Ký tên)
+            <Type size={15} color="var(--accent)" /> {t("Chỉnh sửa trực tiếp trên PDF (Edit Text / Redact / Ký tên)", "Direct PDF Editor (Edit Text / Redact / Sign)")}
           </span>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <button
@@ -372,16 +374,15 @@ export function PdfDirectEditorModal({
             onClick={() => setTool("edit-text")}
             title="Kéo che chữ cũ bằng nền trắng và ghi đè chữ Tiếng Việt mới"
           >
-            <Type size={13} /> Sửa chữ (Đè trắng)
+            <Type size={13} /> {t("Sửa chữ (Đè trắng)", "Edit Text (Whiteout)")}
           </button>
           <button
             type="button"
             className={`btn ${tool === "add-text" ? "btn-primary" : ""}`}
             style={{ fontSize: 12, padding: "4px 8px" }}
             onClick={() => setTool("add-text")}
-            title="Điền chữ Tiếng Việt mới vào chỗ trống trên biểu mẫu PDF"
           >
-            + Chèn chữ mới
+            {t("+ Chèn chữ mới", "+ Add Text")}
           </button>
           <button
             type="button"
@@ -389,16 +390,15 @@ export function PdfDirectEditorModal({
             style={{ fontSize: 12, padding: "4px 8px" }}
             onClick={() => setTool("whiteout")}
           >
-            <Eraser size={13} /> Tẩy trắng
+            <Eraser size={13} /> {t("Tẩy trắng", "Whiteout")}
           </button>
           <button
             type="button"
             className={`btn ${tool === "redact" ? "btn-primary" : ""}`}
             style={{ fontSize: 12, padding: "4px 8px" }}
             onClick={() => setTool("redact")}
-            title="Che đen vĩnh viễn thông tin nhạy cảm"
           >
-            <ShieldAlert size={13} /> Che đen (Redact)
+            <ShieldAlert size={13} /> {t("Che đen (Redact)", "Redact")}
           </button>
           <button
             type="button"
@@ -406,7 +406,7 @@ export function PdfDirectEditorModal({
             style={{ fontSize: 12, padding: "4px 8px" }}
             onClick={() => setTool("highlight")}
           >
-            <Highlighter size={13} /> Đóng khung vàng
+            <Highlighter size={13} /> {t("Đóng khung vàng", "Highlight Box")}
           </button>
           <button
             type="button"
@@ -417,7 +417,7 @@ export function PdfDirectEditorModal({
               setSigModalOpen(true);
             }}
           >
-            <PenTool size={13} /> Ký tên / Đóng dấu
+            <PenTool size={13} /> {t("Ký tên / Đóng dấu", "Sign / Stamp")}
           </button>
 
           <button
@@ -427,7 +427,7 @@ export function PdfDirectEditorModal({
             disabled={edits.length === 0}
             onClick={() => setEdits((prev) => prev.slice(0, -1))}
           >
-            <Undo2 size={13} /> Hoàn tác ({edits.length})
+            <Undo2 size={13} /> {t("Hoàn tác", "Undo")} ({edits.length})
           </button>
         </div>
 
@@ -566,10 +566,10 @@ export function PdfDirectEditorModal({
           </span>
           <div style={{ display: "flex", gap: 8 }}>
             <button type="button" className="btn" onClick={onClose}>
-              Đóng
+              {t("Đóng", "Close")}
             </button>
             <button type="button" className="btn btn-primary" disabled={saving || edits.length === 0} onClick={handleSaveEditedPdf}>
-              <Save size={14} /> {saving ? "Đang ghi PDF..." : `Lưu PDF (${edits.length} chỉnh sửa)`}
+              <Save size={14} /> {saving ? t("Đang ghi PDF...", "Saving PDF...") : `${t("Lưu PDF", "Save PDF")} (${edits.length})`}
             </button>
           </div>
         </div>

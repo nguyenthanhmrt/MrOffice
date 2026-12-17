@@ -22,6 +22,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { ImageTool } from "./ImageCanvas";
+import { useT } from "../../lib/i18n";
 
 interface ImageToolbarProps {
   hasImage: boolean;
@@ -76,19 +77,20 @@ export function ImageToolbar({
   onToggleAdjust,
   onZoomChange,
 }: ImageToolbarProps) {
+  const t = useT();
   return (
     <div className="sub-toolbar">
       <button type="button" className="btn btn-primary" onClick={onOpen}>
-        <FolderOpen size={14} /> Mở ảnh
+        <FolderOpen size={14} /> {t("Mở ảnh", "Open Image")}
       </button>
       <button type="button" className="btn" disabled={!hasImage} onClick={onSave}>
-        <Save size={14} /> Lưu ảnh
+        <Save size={14} /> {t("Lưu ảnh", "Save Image")}
       </button>
       <button type="button" className="btn" disabled={!hasImage} onClick={onInsertToDoc}>
-        <FileInput size={14} /> Chèn vào văn bản
+        <FileInput size={14} /> {t("Chèn vào văn bản", "Insert to Doc")}
       </button>
       <button type="button" className="btn" disabled={!hasImage} onClick={onExportPdf}>
-        <FileType2 size={14} /> Xuất PDF
+        <FileType2 size={14} /> {t("Xuất PDF", "Export PDF")}
       </button>
 
       <span className="toolbar-sep" />

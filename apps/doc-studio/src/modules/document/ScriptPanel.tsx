@@ -19,6 +19,7 @@ import {
 import { BUILTIN_SCRIPTS, SCRIPT_CATEGORIES, UserScript } from "./scriptTemplates";
 import { OnlineScriptResult, tauriApi } from "../../lib/tauriApi";
 import { getActiveAiCredentials, loadAiConfig } from "../../lib/aiConfig";
+import { useT } from "../../lib/i18n";
 
 const SCRIPTS_KEY = "doc_studio_user_scripts_v1";
 
@@ -45,6 +46,7 @@ interface ScriptPanelProps {
 }
 
 export function ScriptPanel({ open, editor, onClose }: ScriptPanelProps) {
+  const t = useT();
   const [customScripts, setCustomScripts] = useState<UserScript[]>(() => loadCustomScripts());
   const allScripts = [...BUILTIN_SCRIPTS, ...customScripts];
   const [activeTab, setActiveTab] = useState<"library" | "online">("library");
@@ -338,7 +340,7 @@ doc.log('Xin chào từ Script!');`,
             <input
               className="input-field"
               style={{ width: "100%", paddingLeft: 26, fontSize: 12 }}
-              placeholder={`Tìm trong ${allScripts.length} mẫu script...`}
+              placeholder={t(`Tìm trong ${allScripts.length} mẫu script...`, `Search ${allScripts.length} scripts...`)}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
@@ -354,7 +356,7 @@ doc.log('Xin chào từ Script!');`,
           value={categoryFilter}
           onChange={(e) => setCategoryFilter(e.target.value)}
         >
-          <option value="all">Tất cả nhóm ({allScripts.length} mẫu)</option>
+          <option value="all">{t(`Tất cả nhóm (${allScripts.length} mẫu)`, `All categories (${allScripts.length})`)}</option>
           {Object.entries(SCRIPT_CATEGORIES).map(([k, label]) => (
             <option key={k} value={k}>
               {label}
@@ -437,23 +439,23 @@ doc.log('Xin chào từ Script!');`,
             onClick={handleRun}
             title="Chạy script (Ctrl+Enter)"
           >
-            <Play size={13} /> Chạy script
+            <Play size={13} /> {t("Chạy script", "Run Script")}
           </button>
           <button
             type="button"
             className="btn"
             onClick={handleSaveCurrent}
-            title={current.builtin ? "Lưu thành bản tùy chỉnh mới" : "Lưu thay đổi"}
+            title={current.builtin ? t("Lưu thành bản tùy chỉnh mới", "Save as custom copy") : t("Lưu thay đổi", "Save changes")}
           >
-            <Save size={13} /> {current.builtin ? "Lưu bản sao" : "Lưu"}
+            <Save size={13} /> {current.builtin ? t("Lưu bản sao", "Save copy") : t("Lưu", "Save")}
           </button>
           {!current.builtin && (
-            <button type="button" className="btn btn-icon" onClick={handleDeleteCurrent} title="Xóa script này">
+            <button type="button" className="btn btn-icon" onClick={handleDeleteCurrent} title={t("Xóa script này", "Delete script")}>
               <Trash2 size={13} />
             </button>
           )}
           <span style={{ fontSize: 11, color: "var(--text-muted)", marginLeft: "auto" }}>
-            Ctrl+Enter để chạy
+            {t("Ctrl+Enter để chạy", "Ctrl+Enter to run")}
           </span>
         </div>
 
@@ -632,7 +634,7 @@ doc.log('Xin chào từ Script!');`,
     <div style={{ borderBottom: "1px solid var(--border)" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 12px" }}>
         <strong style={{ fontSize: 13, display: "flex", alignItems: "center", gap: 6 }}>
-          <Code2 size={15} /> Trình Edit Script ({allScripts.length} mẫu)
+          <Code2 size={15} /> {t(`Trình Edit Script (${allScripts.length} mẫu)`, `Script Editor (${allScripts.length} macros)`)}
         </strong>
         <div style={{ display: "flex", gap: 4 }}>
           <button
@@ -655,7 +657,7 @@ doc.log('Xin chào từ Script!');`,
           style={{ flex: 1, fontSize: 12, padding: "5px 8px" }}
           onClick={() => setActiveTab("library")}
         >
-          Thư viện ({allScripts.length})
+          {t(`Thư viện (${allScripts.length})`, `Library (${allScripts.length})`)}
         </button>
         <button
           type="button"
@@ -663,7 +665,7 @@ doc.log('Xin chào từ Script!');`,
           style={{ flex: 1, fontSize: 12, padding: "5px 8px" }}
           onClick={() => setActiveTab("online")}
         >
-          <Globe size={12} /> Tìm Online & AI
+          <Globe size={12} /> {t("Tìm Online & AI", "Online & AI")}
         </button>
       </div>
     </div>

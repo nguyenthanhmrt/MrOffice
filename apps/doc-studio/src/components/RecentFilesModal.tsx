@@ -1,5 +1,6 @@
 import { FileText, FileType2, Image as ImageIcon, Trash2, X } from "lucide-react";
 import { RecentFile } from "../lib/storage";
+import { useT } from "../lib/i18n";
 
 interface RecentFilesModalProps {
   open: boolean;
@@ -16,17 +17,18 @@ export function RecentFilesModal({
   onSelect,
   onClear,
 }: RecentFilesModalProps) {
+  const t = useT();
   if (!open) return null;
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <span>Tài liệu mở gần đây</span>
+          <span>{t("Tài liệu mở gần đây", "Recent Files")}</span>
           <div style={{ display: "flex", gap: 6 }}>
             {files.length > 0 && (
               <button type="button" className="btn" onClick={onClear}>
-                <Trash2 size={14} /> Xóa danh sách
+                <Trash2 size={14} /> {t("Xóa danh sách", "Clear list")}
               </button>
             )}
             <button type="button" className="btn btn-icon" onClick={onClose}>
@@ -37,7 +39,7 @@ export function RecentFilesModal({
         <div className="modal-body">
           {files.length === 0 ? (
             <p style={{ color: "var(--text-muted)", textAlign: "center", padding: "24px 0" }}>
-              Chưa có file nào được mở gần đây.
+              {t("Chưa có file nào được mở gần đây.", "No recent files yet.")}
             </p>
           ) : (
             files.map((file) => (

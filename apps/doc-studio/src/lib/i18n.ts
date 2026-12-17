@@ -36,6 +36,11 @@ export function useAppLang(): [AppLang, (next: AppLang) => void] {
   return [lang, setLang];
 }
 
+export function useT(): (vi: string, en: string) => string {
+  const [lang] = useAppLang();
+  return (vi: string, en: string) => (lang === "en" ? en : vi);
+}
+
 export const UI_TEXT = {
   vi: {
     // TopBar

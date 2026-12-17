@@ -5,6 +5,7 @@ import { formatBytes } from "../../lib/storage";
 import { ImageCanvas, ImageTool } from "./ImageCanvas";
 import { ImageToolbar } from "./ImageToolbar";
 import { ImageStudioModal } from "../../components/ImageStudioModal";
+import { useT } from "../../lib/i18n";
 
 interface ImageModuleProps {
   externalFilePath: string | null;
@@ -35,6 +36,7 @@ export function ImageModule({
   onInsertImageToDoc,
   onOpenPdfPath,
 }: ImageModuleProps) {
+  const t = useT();
   const [history, setHistory] = useState<ImageInfo[]>([]);
   const [historyIndex, setHistoryIndex] = useState(-1);
   const [dirty, setDirty] = useState(false);
@@ -264,7 +266,7 @@ export function ImageModule({
             style={{ fontSize: 12, padding: "3px 10px" }}
             onClick={() => setStudioOpen(true)}
           >
-            ✂ Cắt tỷ lệ / Ảnh thẻ / Hình tròn / Tách nền trắng / Che mờ Mosaic
+            ✂ {t("Cắt tỷ lệ / Ảnh thẻ / Hình tròn / Tách nền trắng / Che mờ Mosaic", "Aspect Crop / ID Photo / Circle / Remove White BG / Mosaic Blur")}
           </button>
           <span style={{ color: "var(--text-muted)" }}>
             ({current.width} × {current.height} px)
