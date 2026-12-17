@@ -139,7 +139,7 @@ pub fn call_ai_chat(req: &AiRequest) -> Result<String, String> {
             format!("{}/messages", base)
         };
         let model = if req.model.trim().is_empty() {
-            "claude-sonnet-4-20250514"
+            "claude-sonnet-4-5-20250929"
         } else {
             req.model.trim()
         };
@@ -409,18 +409,32 @@ pub fn check_ai_status(req: &AiStatusRequest) -> Result<AiStatusInfo, String> {
                 let body: serde_json::Value = resp
                     .into_json()
                     .map_err(|e| format!("Lỗi đọc JSON Gemini: {}", e))?;
-                let models: Vec<String> = body
+                let mut models: Vec<String> = body
                     .get("models")
                     .and_then(|m| m.as_array())
                     .map(|arr| {
                         arr.iter()
-                            .filter_map(|item| item.get("name").and_then(|n| n.as_str()))
-                            .map(|s| s.trim_start_matches("models/").to_string())
-                            .filter(|s| s.starts_with("gemini-"))
-                            .take(25)
+                            .filter_map(|item| {
+                                let name = item.get("name").and_then(|n| n.as_str())?;
+                                let methods = item
+                                    .get("supportedGenerationMethods")
+                                    .and_then(|m| m.as_array());
+                                let can_gen = methods
+                                    .map(|ms| {
+                                        ms.iter().any(|x| x.as_str() == Some("generateContent"))
+                                    })
+                                    .unwrap_or(true);
+                                if can_gen && name.contains("gemini-") {
+                                    Some(name.trim_start_matches("models/").to_string())
+                                } else {
+                                    None
+                                }
+                            })
                             .collect()
                     })
                     .unwrap_or_default();
+                models.sort_by(|a, b| b.cmp(a));
+                models.truncate(60);
                 Ok(AiStatusInfo {
                     ok: true,
                     summary: format!("Key Gemini hợp lệ • Tìm thấy {} model Gemini khả dụng.", models.len()),
@@ -523,17 +537,27 @@ pub fn check_ai_status(req: &AiStatusRequest) -> Result<AiStatusInfo, String> {
                 .map(|s| s.to_string());
 
             let body: serde_json::Value = resp.into_json().unwrap_or(json!({}));
-            let models: Vec<String> = body
+            let mut models: Vec<String> = body
                 .get("data")
                 .and_then(|d| d.as_array())
                 .map(|arr| {
                     arr.iter()
                         .filter_map(|item| item.get("id").and_then(|n| n.as_str()))
                         .map(|s| s.to_string())
-                        .take(30)
                         .collect()
                 })
                 .unwrap_or_default();
+            if provider == "openrouter" {
+                // Put :free models first, then newest descending
+                models.sort_by(|a, b| {
+                    let af = a.ends_with(":free");
+                    let bf = b.ends_with(":free");
+                    bf.cmp(&af).then_with(|| b.cmp(a))
+                });
+            } else {
+                models.sort_by(|a, b| b.cmp(a));
+            }
+            models.truncate(80);
 
             let mut quota_parts = Vec::new();
             if let Some(r) = rem_req {

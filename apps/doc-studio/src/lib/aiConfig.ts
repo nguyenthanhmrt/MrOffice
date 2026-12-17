@@ -39,9 +39,10 @@ export const AI_PROVIDERS: Record<AiProviderId, ProviderPreset> = {
     hasFreeTier: true,
     freeNote: "Miễn phí trên Google AI Studio (aistudio.google.com) — hỗ trợ cả Giọng nói Tiếng Việt!",
     suggestedModels: [
-      { id: "gemini-2.5-flash", label: "gemini-2.5-flash (Miễn phí • Khuyên dùng)", free: true },
-      { id: "gemini-2.0-flash", label: "gemini-2.0-flash (Miễn phí • Siêu nhanh)", free: true },
-      { id: "gemini-2.5-pro", label: "gemini-2.5-pro (Miễn phí giới hạn • Thông minh)", free: true },
+      { id: "gemini-2.5-flash", label: "gemini-2.5-flash (Mới • Miễn phí • Khuyên dùng)", free: true },
+      { id: "gemini-2.5-flash-lite", label: "gemini-2.5-flash-lite (Mới • Siêu nhẹ, hạn mức cao)", free: true },
+      { id: "gemini-2.5-pro", label: "gemini-2.5-pro (Mới • Mạnh nhất cho văn bản dài)", free: true },
+      { id: "gemini-2.0-flash", label: "gemini-2.0-flash (Miễn phí • Ổn định)", free: true },
     ],
   },
   groq: {
@@ -56,39 +57,42 @@ export const AI_PROVIDERS: Record<AiProviderId, ProviderPreset> = {
     freeNote: "Miễn phí tại console.groq.com — tốc độ cực nhanh + hỗ trợ Whisper giọng nói!",
     suggestedModels: [
       { id: "llama-3.3-70b-versatile", label: "llama-3.3-70b-versatile (Miễn phí • Rất mạnh)", free: true },
+      { id: "meta-llama/llama-4-scout-17b-16e-instruct", label: "Llama 4 Scout 17B (Mới • Miễn phí)", free: true },
+      { id: "qwen-qwq-32b", label: "Qwen QwQ 32B (Miễn phí • Lập luận tốt)", free: true },
       { id: "llama-3.1-8b-instant", label: "llama-3.1-8b-instant (Miễn phí • Tức thì)", free: true },
-      { id: "gemma2-9b-it", label: "gemma2-9b-it (Miễn phí)", free: true },
     ],
   },
   openrouter: {
     id: "openrouter",
     label: "OpenRouter (Nhiều Model :free)",
     baseUrl: "https://openrouter.ai/api/v1",
-    defaultModel: "google/gemini-2.0-flash-exp:free",
+    defaultModel: "deepseek/deepseek-chat-v3-0324:free",
     keyPlaceholder: "sk-or-v1-...",
     supportsAudio: false,
     needsKey: true,
     hasFreeTier: true,
-    freeNote: "Miễn phí các model đuôi ':free' tại openrouter.ai.",
+    freeNote: "Miễn phí các model đuôi ':free' tại openrouter.ai — bấm 'Cập nhật Model từ API' để lấy đủ danh sách mới nhất.",
     suggestedModels: [
-      { id: "google/gemini-2.0-flash-exp:free", label: "Gemini 2.0 Flash (:free)", free: true },
+      { id: "deepseek/deepseek-chat-v3-0324:free", label: "DeepSeek V3 (:free • Viết tiếng Việt tốt)", free: true },
+      { id: "deepseek/deepseek-r1:free", label: "DeepSeek R1 (:free • Lập luận sâu)", free: true },
+      { id: "google/gemini-2.5-pro-exp-03-25:free", label: "Gemini 2.5 Pro Exp (:free)", free: true },
       { id: "meta-llama/llama-3.3-70b-instruct:free", label: "Llama 3.3 70B (:free)", free: true },
-      { id: "deepseek/deepseek-chat-v3-0324:free", label: "DeepSeek V3 (:free)", free: true },
     ],
   },
   ollama: {
     id: "ollama",
     label: "Ollama (Miễn phí 100% Offline)",
     baseUrl: "http://localhost:11434/v1",
-    defaultModel: "qwen2.5:7b",
+    defaultModel: "qwen3:8b",
     keyPlaceholder: "(Không cần API Key)",
     supportsAudio: false,
     needsKey: false,
     hasFreeTier: true,
     freeNote: "Chạy ngay trên máy tính cá nhân, không cần mạng, không giới hạn hạn mức.",
     suggestedModels: [
-      { id: "qwen2.5:7b", label: "qwen2.5:7b (Miễn phí • Tiếng Việt tốt)", free: true },
-      { id: "gemma3:4b", label: "gemma3:4b (Miễn phí • Nhẹ)", free: true },
+      { id: "qwen3:8b", label: "qwen3:8b (Mới • Miễn phí • Tiếng Việt xuất sắc)", free: true },
+      { id: "gemma3:4b", label: "gemma3:4b (Mới • Miễn phí • Nhẹ)", free: true },
+      { id: "qwen2.5:7b", label: "qwen2.5:7b (Miễn phí • Ổn định)", free: true },
       { id: "llama3.2", label: "llama3.2 (Miễn phí)", free: true },
     ],
   },
@@ -96,14 +100,16 @@ export const AI_PROVIDERS: Record<AiProviderId, ProviderPreset> = {
     id: "claude",
     label: "Anthropic Claude",
     baseUrl: "https://api.anthropic.com/v1",
-    defaultModel: "claude-sonnet-4-20250514",
+    defaultModel: "claude-sonnet-4-5-20250929",
     keyPlaceholder: "sk-ant-api03-...",
     supportsAudio: false,
     needsKey: true,
     hasFreeTier: false,
-    freeNote: "Tính phí theo credit tại console.anthropic.com.",
+    freeNote: "Tính phí theo credit tại console.anthropic.com — bấm 'Cập nhật Model từ API' để tải danh sách model mới nhất.",
     suggestedModels: [
-      { id: "claude-sonnet-4-20250514", label: "Claude Sonnet 4 (Viết văn rất hay)", free: false },
+      { id: "claude-sonnet-4-5-20250929", label: "Claude Sonnet 4.5 (Mới nhất • Viết văn xuất sắc)", free: false },
+      { id: "claude-opus-4-1-20250805", label: "Claude Opus 4.1 (Cao cấp nhất)", free: false },
+      { id: "claude-sonnet-4-20250514", label: "Claude Sonnet 4", free: false },
       { id: "claude-3-5-haiku-20241022", label: "Claude 3.5 Haiku (Nhanh, tiết kiệm)", free: false },
     ],
   },
@@ -111,29 +117,32 @@ export const AI_PROVIDERS: Record<AiProviderId, ProviderPreset> = {
     id: "openai",
     label: "OpenAI (ChatGPT / Whisper)",
     baseUrl: "https://api.openai.com/v1",
-    defaultModel: "gpt-4o-mini",
+    defaultModel: "gpt-4.1-mini",
     keyPlaceholder: "sk-proj-...",
     supportsAudio: true,
     needsKey: true,
     hasFreeTier: false,
     freeNote: "Tính phí theo token tại platform.openai.com (hỗ trợ Whisper giọng nói).",
     suggestedModels: [
-      { id: "gpt-4o-mini", label: "gpt-4o-mini (Nhanh, rẻ)", free: false },
-      { id: "gpt-4o", label: "gpt-4o (Mạnh)", free: false },
+      { id: "gpt-4.1-mini", label: "gpt-4.1-mini (Mới • Nhanh, thông minh, tiết kiệm)", free: false },
+      { id: "gpt-4.1", label: "gpt-4.1 (Mới • Mạnh mẽ)", free: false },
+      { id: "o4-mini", label: "o4-mini (Mới • Lập luận sâu)", free: false },
+      { id: "gpt-4o-mini", label: "gpt-4o-mini (Tiết kiệm)", free: false },
     ],
   },
   kira: {
     id: "kira",
     label: "Kira AI",
     baseUrl: "https://kiraai.vn/api/v1",
-    defaultModel: "gpt-4o-mini",
+    defaultModel: "gpt-4.1-mini",
     keyPlaceholder: "kira-...",
     supportsAudio: false,
     needsKey: true,
     hasFreeTier: false,
-    freeNote: "Dùng API Key từ kiraai.vn.",
+    freeNote: "Dùng API Key từ kiraai.vn — bấm 'Cập nhật Model từ API' để đồng bộ model mới nhất từ Kira.",
     suggestedModels: [
-      { id: "gpt-4o-mini", label: "gpt-4o-mini", free: false },
+      { id: "gpt-4.1-mini", label: "gpt-4.1-mini", free: false },
+      { id: "claude-sonnet-4-5-20250929", label: "claude-sonnet-4-5", free: false },
     ],
   },
   custom: {
@@ -145,7 +154,7 @@ export const AI_PROVIDERS: Record<AiProviderId, ProviderPreset> = {
     supportsAudio: false,
     needsKey: false,
     hasFreeTier: false,
-    freeNote: "Nhập Base URL bất kỳ chuẩn OpenAI /v1.",
+    freeNote: "Nhập Base URL bất kỳ chuẩn OpenAI /v1 rồi bấm 'Cập nhật Model từ API'.",
     suggestedModels: [],
   },
 };
@@ -154,6 +163,7 @@ export interface UnifiedAiConfig {
   provider: AiProviderId;
   keys: Partial<Record<AiProviderId, string>>;
   models: Partial<Record<AiProviderId, string>>;
+  fetchedModels: Partial<Record<AiProviderId, string[]>>;
   customBaseUrl: string;
 }
 
@@ -168,6 +178,7 @@ export function loadAiConfig(): UnifiedAiConfig {
         provider: parsed.provider || "gemini",
         keys: parsed.keys || {},
         models: parsed.models || {},
+        fetchedModels: parsed.fetchedModels || {},
         customBaseUrl: parsed.customBaseUrl || "",
       };
     }
@@ -176,6 +187,7 @@ export function loadAiConfig(): UnifiedAiConfig {
     provider: "gemini",
     keys: {},
     models: {},
+    fetchedModels: {},
     customBaseUrl: "",
   };
 }

@@ -53,6 +53,17 @@ export function AiSettingsEditor({ compact = false, onSaved }: AiSettingsEditorP
         api_key: creds.apiKey,
       });
       setStatusInfo(info);
+      if (info.ok && info.models.length > 0) {
+        const updated: UnifiedAiConfig = {
+          ...draft,
+          fetchedModels: {
+            ...draft.fetchedModels,
+            [draft.provider]: info.models,
+          },
+        };
+        setDraft(updated);
+        saveAiConfig(updated);
+      }
     } catch (err) {
       setStatusError(String(err));
     } finally {
@@ -182,28 +193,39 @@ export function AiSettingsEditor({ compact = false, onSaved }: AiSettingsEditorP
 
       <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5 }}>
         <strong>Model đang dùng:</strong>
-        {preset.suggestedModels.length > 0 && (
+        {(preset.suggestedModels.length > 0 || (draft.fetchedModels[draft.provider]?.length ?? 0) > 0) && (
           <select
             className="input-field"
-            value={
-              preset.suggestedModels.some((m) => m.id === currentModel)
-                ? currentModel
-                : "__custom__"
-            }
+            value={currentModel}
             onChange={(e) => {
               if (e.target.value !== "__custom__") {
-                setDraft((d) => ({
-                  ...d,
-                  models: { ...d.models, [d.provider]: e.target.value },
-                }));
+                const next = {
+                  ...draft,
+                  models: { ...draft.models, [draft.provider]: e.target.value },
+                };
+                setDraft(next);
+                saveAiConfig(next);
               }
             }}
           >
-            {preset.suggestedModels.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
+            {(draft.fetchedModels[draft.provider]?.length ?? 0) > 0 && (
+              <optgroup label={`Model mới nhất tải từ API (${draft.fetchedModels[draft.provider]!.length})`}>
+                {draft.fetchedModels[draft.provider]!.map((m) => (
+                  <option key={`live-${m}`} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {preset.suggestedModels.length > 0 && (
+              <optgroup label="Model đề xuất mặc định">
+                {preset.suggestedModels.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </optgroup>
+            )}
             <option value="__custom__">Nhập tên model khác bên dưới...</option>
           </select>
         )}
@@ -220,7 +242,7 @@ export function AiSettingsEditor({ compact = false, onSaved }: AiSettingsEditorP
         />
       </label>
 
-      {/* Explicit Save + Check Quota Buttons */}
+      {/* Explicit Save + Check Quota & Fetch Latest Models Buttons */}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         <button type="button" className="btn btn-primary" onClick={handleSave}>
           {savedNotice ? <Check size={14} /> : <Save size={14} />}
@@ -229,7 +251,7 @@ export function AiSettingsEditor({ compact = false, onSaved }: AiSettingsEditorP
 
         <button type="button" className="btn" disabled={checking} onClick={handleCheckQuota}>
           {checking ? <Loader2 size={14} /> : <Activity size={14} />}
-          {checking ? "Đang kiểm tra..." : "Kiểm tra kết nối & Hạn mức"}
+          {checking ? "Đang tải..." : "Kiểm tra hạn mức & Tải Model mới nhất"}
         </button>
       </div>
 
