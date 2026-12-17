@@ -36,6 +36,10 @@ import { AiPanel } from "./AiPanel";
 import { ScriptPanel } from "./ScriptPanel";
 import { SlashMenu } from "./SlashMenu";
 import { CommentsVersionsPanel } from "./CommentsVersionsPanel";
+import { Ruler } from "./Ruler";
+import { SignatureModal } from "./SignatureModal";
+import { MathDiagramModal } from "./MathDiagramModal";
+import { MailMergeModal } from "./MailMergeModal";
 import { transformVietnameseWord, VnImeMode } from "./vietnameseIme";
 import "./print.css";
 
@@ -61,6 +65,7 @@ interface DocTab {
   html: string;
   comments: DocComment[];
   versions: DocVersion[];
+  password?: string;
   dirty: boolean;
 }
 
@@ -125,6 +130,12 @@ export function DocumentModule({
 
   const [docxSavePromptOpen, setDocxSavePromptOpen] = useState(false);
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
+  const [signatureOpen, setSignatureOpen] = useState(false);
+  const [mathDiagramOpen, setMathDiagramOpen] = useState(false);
+  const [mailMergeOpen, setMailMergeOpen] = useState(false);
+  const [showRuler, setShowRuler] = useState(true);
+  const [focusMode, setFocusMode] = useState(false);
+  const [readingAloud, setReadingAloud] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [rightPanel, setRightPanel] = useState<"none" | "ai" | "script" | "comments">("none");
@@ -343,7 +354,21 @@ export function DocumentModule({
         return;
       }
       try {
-        const payload = await tauriApi.docOpen(path);
+        let payload;
+        let usedPassword: string | undefined;
+        try {
+          payload = await tauriApi.docOpen(path);
+        } catch (err) {
+          const msg = String(err);
+          if (msg.includes("PASSWORD_REQUIRED:")) {
+            const pw = window.prompt("File .rodoc này được khóa bằng AES-256. Nhập mật khẩu để mở:");
+            if (!pw) return;
+            usedPassword = pw;
+            payload = await tauriApi.docOpen(path, pw);
+          } else {
+            throw err;
+          }
+        }
         const tab: DocTab = {
           id: `tab-${tabSeq++}`,
           title: payload.title,
@@ -354,6 +379,7 @@ export function DocumentModule({
           html: payload.html || "<p></p>",
           comments: payload.comments ?? [],
           versions: payload.versions ?? [],
+          password: usedPassword,
           dirty: false,
         };
         openTabWithData(tab);
@@ -489,7 +515,8 @@ export function DocumentModule({
           ext,
           activeTab.pageSetup,
           activeTab.comments,
-          activeTab.versions
+          activeTab.versions,
+          ext === "rodoc" ? activeTab.password : undefined
         );
         updateActiveTab({
           filePath: target,
@@ -529,7 +556,8 @@ export function DocumentModule({
         activeTab.fileFormat,
         activeTab.pageSetup,
         activeTab.comments,
-        activeTab.versions
+        activeTab.versions,
+        activeTab.fileFormat === "rodoc" ? activeTab.password : undefined
       );
       updateActiveTab({ html, dirty: false });
       clearDraft();
@@ -572,6 +600,129 @@ export function DocumentModule({
   const handleExportPdf = useCallback(() => {
     window.print();
   }, []);
+
+  const handleInsertToc = useCallback(() => {
+    if (!editor) return;
+    const list: HeadingItem[] = [];
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === "heading") {
+        list.push({ level: node.attrs.level || 1, text: node.textContent, pos });
+      }
+    });
+    if (list.length === 0) {
+      message("Tài liệu chưa có Tiêu đề 1–3 nào để tạo Mục lục tự động.", {
+        title: "Mục lục tự động",
+        kind: "info",
+      });
+      return;
+    }
+    const itemsHtml = list
+      .map((h) => {
+        const prefix = h.level === 1 ? "" : h.level === 2 ? "— " : "—— ";
+        return `<li><p>${prefix}${h.text.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</p></li>`;
+      })
+      .join("");
+    editor
+      .chain()
+      .focus()
+      .insertContent(`<h2>MỤC LỤC</h2><ul>${itemsHtml}</ul><hr /><p></p>`)
+      .run();
+    setStatusMsg(`Đã chèn Mục lục (${list.length} đề mục)`);
+  }, [editor]);
+
+  const handleInsertFootnote = useCallback(() => {
+    if (!editor) return;
+    const note = window.prompt("Nhập nội dung chú thích cuối trang (Footnote):");
+    if (!note || !note.trim()) return;
+    const existingCount = (editor.getHTML().match(/data-footnote=/g) || []).length;
+    const num = existingCount + 1;
+    const escaped = note.trim().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    editor.chain().focus().insertContent(`<sup>[${num}]</sup>`).run();
+    const endPos = editor.state.doc.content.size;
+    editor
+      .chain()
+      .focus()
+      .insertContentAt(
+        endPos,
+        `<p data-footnote="${num}"><em>[${num}] ${escaped}</em></p>`
+      )
+      .run();
+    setStatusMsg(`Đã thêm chú thích cuối trang [${num}]`);
+  }, [editor]);
+
+  const handleAcceptAllSuggestions = useCallback(() => {
+    if (!editor) return;
+    let html = editor.getHTML();
+    // Remove suggested deletions (red highlight + strike)
+    html = html.replace(/<mark[^>]*#fee2e2[^>]*>[\s\S]*?<\/mark>/gi, "");
+    // Unwrap suggested additions (green highlight)
+    html = html.replace(/<mark[^>]*#dcfce7[^>]*>([\s\S]*?)<\/mark>/gi, "$1");
+    html = html.replace(/color:\s*#15803d;?/gi, "");
+    editor.commands.setContent(html, true);
+    setStatusMsg("Đã chấp nhận toàn bộ đề xuất sửa");
+  }, [editor]);
+
+  const handleRejectAllSuggestions = useCallback(() => {
+    if (!editor) return;
+    let html = editor.getHTML();
+    // Remove suggested additions (green highlight)
+    html = html.replace(/<mark[^>]*#dcfce7[^>]*>[\s\S]*?<\/mark>/gi, "");
+    // Restore suggested deletions (unwrap red highlight & <s>)
+    html = html.replace(/<mark[^>]*#fee2e2[^>]*>([\s\S]*?)<\/mark>/gi, "$1");
+    html = html.replace(/<s>([\s\S]*?)<\/s>/gi, "$1");
+    html = html.replace(/color:\s*#b91c1c;?/gi, "");
+    editor.commands.setContent(html, true);
+    setStatusMsg("Đã từ chối toàn bộ đề xuất sửa");
+  }, [editor]);
+
+  const handleToggleReadAloud = useCallback(() => {
+    if (!("speechSynthesis" in window)) {
+      message("Trình duyệt WebView chưa hỗ trợ đọc văn bản thành tiếng.", {
+        title: "Đọc soát lỗi",
+        kind: "info",
+      });
+      return;
+    }
+    if (readingAloud) {
+      window.speechSynthesis.cancel();
+      setReadingAloud(false);
+      setStatusMsg("Đã dừng đọc soát lỗi");
+      return;
+    }
+    if (!editor) return;
+    const { from, to } = editor.state.selection;
+    const text =
+      from !== to ? editor.state.doc.textBetween(from, to, " ") : editor.getText();
+    if (!text.trim()) return;
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text.slice(0, 4000));
+    utter.lang = "vi-VN";
+    utter.onend = () => setReadingAloud(false);
+    utter.onerror = () => setReadingAloud(false);
+    setReadingAloud(true);
+    setStatusMsg("Đang đọc soát lỗi (Tiếng Việt)...");
+    window.speechSynthesis.speak(utter);
+  }, [readingAloud, editor]);
+
+  const handleConfigurePassword = useCallback(() => {
+    if (activeTab.password) {
+      const remove = window.confirm(
+        "Tài liệu này đang bật khóa mật khẩu AES-256 khi lưu .rodoc. Nhấn OK để GỠ mật khẩu, hoặc Cancel để giữ nguyên."
+      );
+      if (remove) {
+        updateActiveTab({ password: undefined, dirty: true });
+        setStatusMsg("Đã gỡ mật khẩu AES-256 (nhớ nhấn Lưu)");
+      }
+      return;
+    }
+    const pw = window.prompt(
+      "Đặt mật khẩu mã hóa AES-256 cho file .rodoc này (nhớ lưu file ở định dạng .rodoc):"
+    );
+    if (pw && pw.trim()) {
+      updateActiveTab({ password: pw.trim(), dirty: true });
+      setStatusMsg("Đã bật khóa mật khẩu AES-256 (nhấn Lưu để mã hóa file .rodoc)");
+    }
+  }, [activeTab.password, updateActiveTab]);
 
   const handleToggleVoice = useCallback(() => {
     if (voiceListening) {
@@ -658,9 +809,20 @@ export function DocumentModule({
   useEffect(() => {
     if (!active) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && slashOpen) {
-        setSlashOpen(false);
+      if (e.key === "F11") {
+        e.preventDefault();
+        setFocusMode((v) => !v);
         return;
+      }
+      if (e.key === "Escape") {
+        if (slashOpen) {
+          setSlashOpen(false);
+          return;
+        }
+        if (focusMode) {
+          setFocusMode(false);
+          return;
+        }
       }
       if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "s") {
         e.preventDefault();
@@ -706,8 +868,20 @@ export function DocumentModule({
   const padPx = Math.round(activeTab.pageSetup.margin_left_mm * 2.4);
 
   return (
-    <div className="module-pane" style={{ height: "100%" }}>
+    <div className="module-pane" style={{ height: "100%", position: "relative" }}>
+      {focusMode && (
+        <button
+          type="button"
+          className="btn btn-primary no-print"
+          onClick={() => setFocusMode(false)}
+          style={{ position: "fixed", top: 14, right: 18, zIndex: 500, boxShadow: "0 6px 18px rgba(0,0,0,0.25)" }}
+        >
+          Thoát chế độ Tập trung (Esc / F11)
+        </button>
+      )}
+
       {/* Multi-tab bar */}
+      {!focusMode && (
       <div
         className="no-print"
         style={{
@@ -780,7 +954,9 @@ export function DocumentModule({
           <Plus size={14} />
         </button>
       </div>
+      )}
 
+      {!focusMode && (
       <Toolbar
         editor={editor}
         pageSetup={activeTab.pageSetup}
@@ -793,6 +969,20 @@ export function DocumentModule({
         onToggleRightPanel={(p) => setRightPanel((cur) => (cur === p ? "none" : p))}
         voiceListening={voiceListening}
         onToggleVoice={handleToggleVoice}
+        showRuler={showRuler}
+        onToggleRuler={() => setShowRuler((v) => !v)}
+        readingAloud={readingAloud}
+        onToggleReadAloud={handleToggleReadAloud}
+        hasPassword={!!activeTab.password}
+        onConfigurePassword={handleConfigurePassword}
+        onToggleFocusMode={() => setFocusMode((v) => !v)}
+        onOpenSignature={() => setSignatureOpen(true)}
+        onOpenMathDiagram={() => setMathDiagramOpen(true)}
+        onOpenMailMerge={() => setMailMergeOpen(true)}
+        onInsertToc={handleInsertToc}
+        onInsertFootnote={handleInsertFootnote}
+        onAcceptAllSuggestions={handleAcceptAllSuggestions}
+        onRejectAllSuggestions={handleRejectAllSuggestions}
         onOpenTemplates={() => setTemplateModalOpen(true)}
         onNew={handleNewTab}
         onOpen={handleOpen}
@@ -803,6 +993,7 @@ export function DocumentModule({
         onInsertImage={handleInsertImage}
         onToggleFind={() => setFindOpen((v) => !v)}
       />
+      )}
 
       {voiceListening && (
         <div className="banner-warn no-print" style={{ background: "#fee2e2", color: "#991b1b" }}>
@@ -859,19 +1050,43 @@ export function DocumentModule({
 
       <div className="doc-body-row">
         <OutlineSidebar
-          open={outlineOpen}
+          open={outlineOpen && !focusMode}
           headings={headings}
           editor={editor}
           onClose={() => setOutlineOpen(false)}
         />
 
-        <div className="doc-workspace" onDragOver={(e) => e.preventDefault()} onDrop={handleDropImage}>
+        <div
+          className="doc-workspace"
+          style={{ flexDirection: "column", alignItems: "center" }}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={handleDropImage}
+        >
+          {showRuler && !focusMode && (
+            <Ruler
+              paperWidthPx={dims.width}
+              pageSetup={activeTab.pageSetup}
+              onChangeMargins={(leftMm, rightMm) =>
+                updateActiveTab({
+                  pageSetup: {
+                    ...activeTab.pageSetup,
+                    margin_left_mm: leftMm,
+                    margin_right_mm: rightMm,
+                  },
+                  dirty: true,
+                })
+              }
+            />
+          )}
+
           <div
             className="doc-paper"
             style={{
               width: dims.width,
               minHeight: dims.minHeight,
-              padding: `${padPx}px`,
+              padding: `${Math.round(activeTab.pageSetup.margin_top_mm * 2.4)}px ${Math.round(
+                activeTab.pageSetup.margin_right_mm * 2.4
+              )}px ${Math.round(activeTab.pageSetup.margin_bottom_mm * 2.4)}px ${padPx}px`,
               transform: zoom === 100 ? undefined : `scale(${zoom / 100})`,
             }}
           >
@@ -966,6 +1181,41 @@ export function DocumentModule({
         open={templateModalOpen}
         onClose={() => setTemplateModalOpen(false)}
         onSelect={handleSelectTemplate}
+      />
+
+      <SignatureModal
+        open={signatureOpen}
+        onClose={() => setSignatureOpen(false)}
+        onInsert={(dataUrl) => {
+          if (!editor) return;
+          editor.chain().focus().setImage({ src: dataUrl }).run();
+          updateActiveTab({ html: editor.getHTML(), dirty: true });
+          setStatusMsg("Đã chèn chữ ký tay vào văn bản");
+        }}
+      />
+
+      <MathDiagramModal
+        open={mathDiagramOpen}
+        onClose={() => setMathDiagramOpen(false)}
+        onInsertHtml={(htmlChunk) => {
+          if (!editor) return;
+          editor.chain().focus().insertContent(htmlChunk).run();
+          updateActiveTab({ html: editor.getHTML(), dirty: true });
+          setStatusMsg("Đã chèn công thức toán học");
+        }}
+        onInsertImage={(dataUrl) => {
+          if (!editor) return;
+          editor.chain().focus().setImage({ src: dataUrl }).run();
+          updateActiveTab({ html: editor.getHTML(), dirty: true });
+          setStatusMsg("Đã chèn sơ đồ quy trình");
+        }}
+      />
+
+      <MailMergeModal
+        open={mailMergeOpen}
+        templateHtml={editor?.getHTML() ?? activeTab.html}
+        pageSetup={activeTab.pageSetup}
+        onClose={() => setMailMergeOpen(false)}
       />
 
       {docxSavePromptOpen && (

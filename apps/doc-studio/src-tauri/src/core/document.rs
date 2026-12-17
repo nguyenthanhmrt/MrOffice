@@ -121,12 +121,27 @@ fn unescape_html_entities(input: &str) -> String {
 }
 
 pub fn open_document(path: &str) -> Result<DocumentPayload, String> {
+    open_document_with_password(path, None)
+}
+
+pub fn open_document_with_password(
+    path: &str,
+    password: Option<&str>,
+) -> Result<DocumentPayload, String> {
     let format = detect_format(path);
     match format.as_str() {
         "rodoc" => {
             let raw = fs::read_to_string(path)
                 .map_err(|e| format!("Không thể đọc file .rodoc: {}", e))?;
-            let parsed: RodocFile = serde_json::from_str(&raw)
+            let json_text = if crate::core::crypto::is_encrypted_envelope(&raw) {
+                match password {
+                    Some(pw) if !pw.is_empty() => crate::core::crypto::decrypt_json(&raw, pw)?,
+                    _ => return Err("PASSWORD_REQUIRED:File .rodoc này được khóa mật khẩu AES-256.".to_string()),
+                }
+            } else {
+                raw
+            };
+            let parsed: RodocFile = serde_json::from_str(&json_text)
                 .map_err(|e| format!("File .rodoc bị lỗi định dạng: {}", e))?;
             Ok(DocumentPayload {
                 path: path.to_string(),
@@ -244,6 +259,19 @@ pub fn save_document_full(
     comments: Vec<DocComment>,
     versions: Vec<DocVersion>,
 ) -> Result<String, String> {
+    save_document_full_with_password(path, title, html, format, page_setup, comments, versions, None)
+}
+
+pub fn save_document_full_with_password(
+    path: &str,
+    title: &str,
+    html: &str,
+    format: &str,
+    page_setup: Option<PageSetup>,
+    comments: Vec<DocComment>,
+    versions: Vec<DocVersion>,
+    password: Option<&str>,
+) -> Result<String, String> {
     let setup = page_setup.unwrap_or_default();
     let fmt = format.to_lowercase();
     match fmt.as_str() {
@@ -259,7 +287,11 @@ pub fn save_document_full(
             };
             let json = serde_json::to_string_pretty(&doc)
                 .map_err(|e| format!("Lỗi tuần tự hóa .rodoc: {}", e))?;
-            fs::write(path, json).map_err(|e| format!("Không thể lưu file .rodoc: {}", e))?;
+            let final_data = match password {
+                Some(pw) if !pw.is_empty() => crate::core::crypto::encrypt_json(&json, pw)?,
+                _ => json,
+            };
+            fs::write(path, final_data).map_err(|e| format!("Không thể lưu file .rodoc: {}", e))?;
             Ok(path.to_string())
         }
         "docx" => {

@@ -1,7 +1,52 @@
 import { useState } from "react";
 import { Editor } from "@tiptap/react";
-import { Check, History, MessageSquarePlus, RotateCcw, Trash2, X } from "lucide-react";
+import { Check, GitCompare, History, MessageSquarePlus, RotateCcw, Trash2, X } from "lucide-react";
 import { DocComment, DocVersion } from "../../lib/tauriApi";
+
+function htmlToWords(html: string): string[] {
+  const plain = html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/\s+/g, " ")
+    .trim();
+  return plain ? plain.split(" ") : [];
+}
+
+function computeWordDiff(oldHtml: string, newHtml: string): Array<{ type: "same" | "add" | "del"; word: string }> {
+  const a = htmlToWords(oldHtml);
+  const b = htmlToWords(newHtml);
+  // Bounded LCS for crisp, fast word diff
+  const m = Math.min(a.length, 400);
+  const n = Math.min(b.length, 400);
+  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+  const out: Array<{ type: "same" | "add" | "del"; word: string }> = [];
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    if (a[i] === b[j]) {
+      out.push({ type: "same", word: a[i] });
+      i++;
+      j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      out.push({ type: "del", word: a[i] });
+      i++;
+    } else {
+      out.push({ type: "add", word: b[j] });
+      j++;
+    }
+  }
+  while (i < m) out.push({ type: "del", word: a[i++] });
+  while (j < n) out.push({ type: "add", word: b[j++] });
+  return out;
+}
 
 interface CommentsVersionsPanelProps {
   open: boolean;
@@ -31,6 +76,7 @@ export function CommentsVersionsPanel({
   const [subTab, setSubTab] = useState<"comments" | "versions">("comments");
   const [commentText, setCommentText] = useState("");
   const [versionLabel, setVersionLabel] = useState("");
+  const [diffVersion, setDiffVersion] = useState<DocVersion | null>(null);
 
   if (!open) return null;
 
@@ -214,16 +260,64 @@ export function CommentsVersionsPanel({
                   </div>
                   <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{v.saved_at}</div>
                 </div>
-                <button
-                  type="button"
-                  className="btn"
-                  style={{ fontSize: 11.5, padding: "4px 8px" }}
-                  onClick={() => onRestoreVersion(v)}
-                >
-                  <RotateCcw size={12} /> Khôi phục
-                </button>
+                <div style={{ display: "flex", gap: 4 }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ fontSize: 11.5, padding: "4px 7px" }}
+                    onClick={() => setDiffVersion(diffVersion?.id === v.id ? null : v)}
+                    title="So sánh với bản hiện tại"
+                  >
+                    <GitCompare size={12} /> So sánh
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ fontSize: 11.5, padding: "4px 7px" }}
+                    onClick={() => onRestoreVersion(v)}
+                  >
+                    <RotateCcw size={12} /> Khôi phục
+                  </button>
+                </div>
               </div>
             ))
+          )}
+
+          {diffVersion && editor && (
+            <div
+              style={{
+                padding: 10,
+                borderRadius: 8,
+                border: "1px solid var(--accent)",
+                background: "var(--bg-surface-2)",
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, fontWeight: 700 }}>
+                <span>So sánh: {diffVersion.label} → Hiện tại</span>
+                <button type="button" className="btn btn-icon" style={{ width: 20, height: 20, minWidth: 20 }} onClick={() => setDiffVersion(null)}>
+                  <X size={12} />
+                </button>
+              </div>
+              <div style={{ fontSize: 12.5, lineHeight: 1.6, maxHeight: 220, overflowY: "auto" }}>
+                {computeWordDiff(diffVersion.html, editor.getHTML()).map((d, idx) => (
+                  <span
+                    key={idx}
+                    style={
+                      d.type === "add"
+                        ? { background: "#dcfce7", color: "#166534", padding: "0 2px", borderRadius: 2 }
+                        : d.type === "del"
+                        ? { background: "#fee2e2", color: "#991b1b", textDecoration: "line-through", padding: "0 2px", borderRadius: 2 }
+                        : undefined
+                    }
+                  >
+                    {d.word}{" "}
+                  </span>
+                ))}
+              </div>
+            </div>
           )}
         </div>
       )}

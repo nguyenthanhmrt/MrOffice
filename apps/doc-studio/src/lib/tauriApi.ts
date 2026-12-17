@@ -99,7 +99,8 @@ export const tauriApi = {
 
   aiChat: (request: AiRequest) => invoke<string>("ai_chat", { request }),
 
-  docOpen: (path: string) => invoke<DocumentPayload>("doc_open", { path }),
+  docOpen: (path: string, password?: string) =>
+    invoke<DocumentPayload>("doc_open", { path, password }),
   docSave: (
     path: string,
     title: string,
@@ -107,7 +108,8 @@ export const tauriApi = {
     format: string,
     pageSetup?: PageSetup,
     comments?: DocComment[],
-    versions?: DocVersion[]
+    versions?: DocVersion[],
+    password?: string
   ) =>
     invoke<string>("doc_save", {
       path,
@@ -117,6 +119,21 @@ export const tauriApi = {
       pageSetup,
       comments,
       versions,
+      password,
+    }),
+  docMailMerge: (
+    templateHtml: string,
+    csvPath: string,
+    outputDir: string,
+    namePrefix: string,
+    pageSetup?: PageSetup
+  ) =>
+    invoke<string[]>("doc_mail_merge", {
+      templateHtml,
+      csvPath,
+      outputDir,
+      namePrefix,
+      pageSetup,
     }),
 
   pdfInfo: (path: string) => invoke<PdfInfo>("pdf_info", { path }),

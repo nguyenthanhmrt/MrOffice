@@ -36,6 +36,7 @@ pub fn run() {
             commands::ai::ai_chat,
             commands::document::doc_open,
             commands::document::doc_save,
+            commands::document::doc_mail_merge,
             commands::pdf::pdf_info,
             commands::pdf::pdf_read_bytes,
             commands::pdf::images_to_pdf,

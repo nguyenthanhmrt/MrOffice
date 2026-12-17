@@ -6,11 +6,14 @@ import {
   AlignLeft,
   AlignRight,
   Bold,
+  BookOpen,
+  CheckCheck,
   CheckSquare,
   Code2,
   Eraser,
   FileDown,
   FilePlus2,
+  FileSpreadsheet,
   FolderOpen,
   Highlighter,
   ImagePlus,
@@ -22,17 +25,22 @@ import {
   List,
   ListOrdered,
   ListTree,
+  Lock,
+  Maximize,
   MessageSquare,
   Mic,
   MicOff,
   Minus,
   Omega,
   Paintbrush,
+  PenTool,
   Printer,
   Quote,
   Redo2,
+  Ruler as RulerIcon,
   Save,
   Search,
+  Sigma,
   Sparkles,
   Strikethrough,
   Subscript as SubIcon,
@@ -40,10 +48,13 @@ import {
   Table,
   Underline,
   Undo2,
+  Volume2,
+  VolumeX,
+  XCircle,
 } from "lucide-react";
 import { PageSetup } from "../../lib/tauriApi";
 
-type RibbonTab = "home" | "insert" | "layout";
+type RibbonTab = "home" | "insert" | "layout" | "review";
 
 const FONTS = [
   "Times New Roman",
@@ -76,6 +87,20 @@ interface ToolbarProps {
   onToggleRightPanel: (panel: "ai" | "script" | "comments") => void;
   voiceListening: boolean;
   onToggleVoice: () => void;
+  showRuler: boolean;
+  onToggleRuler: () => void;
+  readingAloud: boolean;
+  onToggleReadAloud: () => void;
+  hasPassword: boolean;
+  onConfigurePassword: () => void;
+  onToggleFocusMode: () => void;
+  onOpenSignature: () => void;
+  onOpenMathDiagram: () => void;
+  onOpenMailMerge: () => void;
+  onInsertToc: () => void;
+  onInsertFootnote: () => void;
+  onAcceptAllSuggestions: () => void;
+  onRejectAllSuggestions: () => void;
   onOpenTemplates: () => void;
   onNew: () => void;
   onOpen: () => void;
@@ -99,6 +124,20 @@ export function Toolbar({
   onToggleRightPanel,
   voiceListening,
   onToggleVoice,
+  showRuler,
+  onToggleRuler,
+  readingAloud,
+  onToggleReadAloud,
+  hasPassword,
+  onConfigurePassword,
+  onToggleFocusMode,
+  onOpenSignature,
+  onOpenMathDiagram,
+  onOpenMailMerge,
+  onInsertToc,
+  onInsertFootnote,
+  onAcceptAllSuggestions,
+  onRejectAllSuggestions,
   onOpenTemplates,
   onNew,
   onOpen,
@@ -162,6 +201,7 @@ export function Toolbar({
               ["home", "Trang đầu"],
               ["insert", "Chèn"],
               ["layout", "Bố cục trang"],
+              ["review", "Soát lỗi & Nâng cao"],
             ] as Array<[RibbonTab, string]>
           ).map(([key, label]) => (
             <button
@@ -453,8 +493,20 @@ export function Toolbar({
           <button type="button" className="btn" onClick={onInsertImage}>
             <ImagePlus size={14} /> Chèn hình ảnh
           </button>
+          <button type="button" className="btn" onClick={onOpenSignature}>
+            <PenTool size={14} /> Chữ ký tay
+          </button>
+          <button type="button" className="btn" onClick={onOpenMathDiagram}>
+            <Sigma size={14} /> Toán & Sơ đồ
+          </button>
+          <button type="button" className="btn" onClick={onInsertToc}>
+            <BookOpen size={14} /> Mục lục tự động
+          </button>
+          <button type="button" className="btn" onClick={onInsertFootnote}>
+            <SupIcon size={14} /> Chú thích cuối trang
+          </button>
           <button type="button" className="btn" onClick={handleInsertLink}>
-            <Link2 size={14} /> Chèn liên kết
+            <Link2 size={14} /> Liên kết
           </button>
           <button type="button" className="btn" onClick={() => editor.chain().focus().toggleBlockquote().run()}>
             <Quote size={14} /> Trích dẫn
@@ -595,6 +647,86 @@ export function Toolbar({
             />
             Hiện số trang khi in
           </label>
+          <button
+            type="button"
+            className={`btn ${showRuler ? "active" : ""}`}
+            onClick={onToggleRuler}
+          >
+            <RulerIcon size={14} /> Thước kẻ
+          </button>
+        </div>
+      )}
+
+      {tab === "review" && (
+        <div className="sub-toolbar" style={{ borderBottom: "none", gap: 6 }}>
+          <button
+            type="button"
+            className="btn"
+            style={{ color: "#15803d" }}
+            onClick={() =>
+              editor
+                .chain()
+                .focus()
+                .setColor("#15803d")
+                .toggleHighlight({ color: "#dcfce7" })
+                .run()
+            }
+            title="Đánh dấu đoạn đang chọn là Đề xuất thêm (xanh lá)"
+          >
+            + Đề xuất thêm
+          </button>
+          <button
+            type="button"
+            className="btn"
+            style={{ color: "#b91c1c" }}
+            onClick={() =>
+              editor
+                .chain()
+                .focus()
+                .setColor("#b91c1c")
+                .toggleStrike()
+                .toggleHighlight({ color: "#fee2e2" })
+                .run()
+            }
+            title="Đánh dấu đoạn đang chọn là Đề xuất xóa (đỏ gạch ngang)"
+          >
+            − Đề xuất xóa
+          </button>
+          <button type="button" className="btn" onClick={onAcceptAllSuggestions} title="Chấp nhận toàn bộ đề xuất thêm/xóa">
+            <CheckCheck size={14} /> Chấp nhận tất cả
+          </button>
+          <button type="button" className="btn" onClick={onRejectAllSuggestions} title="Từ chối toàn bộ đề xuất thêm/xóa">
+            <XCircle size={14} /> Từ chối tất cả
+          </button>
+
+          <span className="toolbar-sep" />
+
+          <button type="button" className="btn" onClick={onOpenMailMerge} title="Trộn thư hàng loạt từ CSV ra Word (.docx)">
+            <FileSpreadsheet size={14} /> Trộn thư (CSV → Word)
+          </button>
+          <button
+            type="button"
+            className={`btn ${hasPassword ? "btn-primary" : ""}`}
+            onClick={onConfigurePassword}
+            title="Đặt hoặc gỡ mật khẩu mã hóa AES-256 cho file .rodoc"
+          >
+            <Lock size={14} /> {hasPassword ? "Đã khóa AES-256" : "Khóa mật khẩu"}
+          </button>
+
+          <span className="toolbar-sep" />
+
+          <button
+            type="button"
+            className={`btn ${readingAloud ? "btn-primary" : ""}`}
+            onClick={onToggleReadAloud}
+            title="Đọc soát lỗi thành tiếng (Tiếng Việt)"
+          >
+            {readingAloud ? <VolumeX size={14} /> : <Volume2 size={14} />}
+            {readingAloud ? "Dừng đọc" : "Đọc soát lỗi"}
+          </button>
+          <button type="button" className="btn" onClick={onToggleFocusMode} title="Chế độ Tập trung (F11)">
+            <Maximize size={14} /> Tập trung (F11)
+          </button>
         </div>
       )}
     </div>
