@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Editor } from "@tiptap/react";
 import {
   Code2,
@@ -57,6 +57,27 @@ export function ScriptPanel({ open, editor, onClose }: ScriptPanelProps) {
   const [editName, setEditName] = useState(current.name);
   const [editCode, setEditCode] = useState(current.code);
   const [logs, setLogs] = useState<string[]>([]);
+  const [lastRunOk, setLastRunOk] = useState<boolean | null>(null);
+  const lastSelRef = useRef<{ from: number; to: number; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!editor) return;
+    const syncSel = () => {
+      const { from, to } = editor.state.selection;
+      if (from !== to) {
+        lastSelRef.current = {
+          from,
+          to,
+          text: editor.state.doc.textBetween(from, to, "\n"),
+        };
+      }
+    };
+    syncSel();
+    editor.on("selectionUpdate", syncSel);
+    return () => {
+      editor.off("selectionUpdate", syncSel);
+    };
+  }, [editor]);
 
   // Online / AI states
   const [aiPrompt, setAiPrompt] = useState("");
@@ -143,20 +164,46 @@ doc.log('Xin chào từ Script!');`,
     selectScript(BUILTIN_SCRIPTS[0]);
   };
 
-  const handleRun = () => {
-    if (!editor) return;
+  const runScriptCode = (codeToRun: string) => {
+    if (!editor) {
+      setLastRunOk(false);
+      setLogs(["Trình soạn thảo chưa sẵn sàng. Hãy bấm vào trang giấy rồi thử lại."]);
+      return;
+    }
     const outLogs: string[] = [];
+    const getActiveRange = () => {
+      const { from, to } = editor.state.selection;
+      if (from !== to) {
+        return { from, to, text: editor.state.doc.textBetween(from, to, "\n") };
+      }
+      const saved = lastSelRef.current;
+      if (saved && saved.to <= editor.state.doc.content.size && saved.from < saved.to) {
+        return saved;
+      }
+      return null;
+    };
+
     const docApi = {
       getText: () => editor.getText(),
       getHtml: () => editor.getHTML(),
       setHtml: (html: string) => editor.commands.setContent(html, true),
       insertText: (text: string) => editor.chain().focus().insertContent(text).run(),
-      getSelectedText: () => {
-        const { from, to } = editor.state.selection;
-        return from === to ? "" : editor.state.doc.textBetween(from, to, "\n");
+      getSelectedText: () => getActiveRange()?.text ?? "",
+      replaceSelection: (text: string) => {
+        const range = getActiveRange();
+        if (range) {
+          editor
+            .chain()
+            .focus()
+            .setTextSelection({ from: range.from, to: range.to })
+            .deleteSelection()
+            .insertContent(text)
+            .run();
+          lastSelRef.current = null;
+        } else {
+          editor.chain().focus().insertContent(text).run();
+        }
       },
-      replaceSelection: (text: string) =>
-        editor.chain().focus().deleteSelection().insertContent(text).run(),
       replaceAll: (from: string, to: string) => {
         const html = editor.getHTML();
         const parts = html.split(/(<[^>]+>)/g);
@@ -169,14 +216,18 @@ doc.log('Xin chào từ Script!');`,
     };
 
     try {
-      const fn = new Function("doc", `"use strict";\n${editCode}`);
+      const fn = new Function("doc", `"use strict";\n${codeToRun}`);
       fn(docApi);
-      if (outLogs.length === 0) outLogs.push("Chạy script hoàn tất.");
+      if (outLogs.length === 0) outLogs.push("Đã chạy script thành công.");
+      setLastRunOk(true);
       setLogs(outLogs);
     } catch (err) {
+      setLastRunOk(false);
       setLogs([`Lỗi khi chạy script: ${String(err)}`]);
     }
   };
+
+  const handleRun = () => runScriptCode(editCode);
 
   const handleGenerateWithAi = async () => {
     const req = aiPrompt.trim();
@@ -269,12 +320,12 @@ doc.log('Xin chào từ Script!');`,
   };
 
   const libraryView = (
-    <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: expanded ? "row" : "column", gap: 10, padding: 12, overflow: "hidden" }}>
+    <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: expanded ? "row" : "column", gap: 10, padding: 12, overflowY: "auto" }}>
       {/* Template browser */}
       <div
         style={{
-          width: expanded ? 320 : "100%",
-          maxHeight: expanded ? "100%" : 220,
+          width: expanded ? 340 : "100%",
+          maxHeight: expanded ? "100%" : 230,
           display: "flex",
           flexDirection: "column",
           gap: 6,
@@ -325,24 +376,48 @@ doc.log('Xin chào từ Script!');`,
           }}
         >
           {filteredScripts.map((s) => (
-            <button
+            <div
               key={s.id}
-              type="button"
-              onClick={() => selectScript(s)}
               style={{
-                textAlign: "left",
-                border: "none",
+                display: "flex",
+                alignItems: "center",
+                gap: 4,
                 borderRadius: 5,
-                padding: "6px 8px",
-                cursor: "pointer",
+                padding: "4px 6px",
                 background: s.id === current.id ? "var(--bg-active)" : "transparent",
-                color: s.id === current.id ? "var(--accent)" : "var(--text-primary)",
-                fontSize: 12,
               }}
             >
-              <div style={{ fontWeight: s.id === current.id ? 700 : 500 }}>{s.name}</div>
-              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 1 }}>{s.description}</div>
-            </button>
+              <button
+                type="button"
+                onClick={() => selectScript(s)}
+                style={{
+                  flex: 1,
+                  textAlign: "left",
+                  border: "none",
+                  background: "transparent",
+                  cursor: "pointer",
+                  color: s.id === current.id ? "var(--accent)" : "var(--text-primary)",
+                  fontSize: 12,
+                  padding: 0,
+                }}
+              >
+                <div style={{ fontWeight: s.id === current.id ? 700 : 500 }}>{s.name}</div>
+                <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 1 }}>{s.description}</div>
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ padding: "3px 7px", fontSize: 11, flexShrink: 0 }}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  selectScript(s);
+                  runScriptCode(s.code);
+                }}
+                title="Chạy ngay mẫu script này"
+              >
+                <Play size={11} />
+              </button>
+            </div>
           ))}
           {filteredScripts.length === 0 && (
             <div style={{ padding: 12, fontSize: 12, color: "var(--text-muted)", textAlign: "center" }}>
@@ -352,38 +427,17 @@ doc.log('Xin chào từ Script!');`,
         </div>
       </div>
 
-      {/* Code editor + Run controls */}
+      {/* Code editor + Run controls (Controls & Logs pinned at top so always visible!) */}
       <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 8 }}>
-        <input
-          className="input-field"
-          value={editName}
-          onChange={(e) => setEditName(e.target.value)}
-          placeholder="Tên script..."
-        />
-
-        <textarea
-          className="input-field"
-          style={{
-            flex: 1,
-            minHeight: expanded ? 280 : 150,
-            fontFamily: "Consolas, Courier New, monospace",
-            fontSize: 12,
-            lineHeight: 1.5,
-            resize: "none",
-          }}
-          value={editCode}
-          onChange={(e) => setEditCode(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.ctrlKey && e.key === "Enter") {
-              e.preventDefault();
-              handleRun();
-            }
-          }}
-        />
-
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-          <button type="button" className="btn btn-primary" onClick={handleRun} title="Chạy script (Ctrl+Enter)">
-            <Play size={13} /> Chạy
+          <button
+            type="button"
+            className="btn btn-primary"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={handleRun}
+            title="Chạy script (Ctrl+Enter)"
+          >
+            <Play size={13} /> Chạy script
           </button>
           <button
             type="button"
@@ -403,22 +457,19 @@ doc.log('Xin chào từ Script!');`,
           </span>
         </div>
 
-        <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
-          API: <code>doc.getText()</code>, <code>doc.getHtml()</code>, <code>doc.setHtml()</code>, <code>doc.insertText()</code>, <code>doc.getSelectedText()</code>, <code>doc.replaceSelection()</code>, <code>doc.replaceAll()</code>, <code>doc.log()</code>
-        </div>
-
         {logs.length > 0 && (
           <div
             style={{
-              background: "#0f172a",
-              color: "#e2e8f0",
+              background: lastRunOk === false ? "#450a0a" : "#0f172a",
+              color: lastRunOk === false ? "#fecaca" : "#86efac",
               borderRadius: 6,
               padding: 8,
               fontFamily: "Consolas, monospace",
-              fontSize: 11,
-              maxHeight: 140,
+              fontSize: 11.5,
+              maxHeight: 130,
               overflowY: "auto",
               whiteSpace: "pre-wrap",
+              border: lastRunOk === false ? "1px solid #ef4444" : "1px solid #22c55e",
             }}
           >
             {logs.map((l, i) => (
@@ -426,6 +477,37 @@ doc.log('Xin chào từ Script!');`,
             ))}
           </div>
         )}
+
+        <input
+          className="input-field"
+          value={editName}
+          onChange={(e) => setEditName(e.target.value)}
+          placeholder="Tên script..."
+        />
+
+        <textarea
+          className="input-field"
+          style={{
+            flex: 1,
+            minHeight: expanded ? 280 : 120,
+            fontFamily: "Consolas, Courier New, monospace",
+            fontSize: 12,
+            lineHeight: 1.5,
+            resize: "vertical",
+          }}
+          value={editCode}
+          onChange={(e) => setEditCode(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.ctrlKey && e.key === "Enter") {
+              e.preventDefault();
+              handleRun();
+            }
+          }}
+        />
+
+        <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
+          API: <code>doc.getText()</code>, <code>doc.getHtml()</code>, <code>doc.setHtml()</code>, <code>doc.insertText()</code>, <code>doc.getSelectedText()</code>, <code>doc.replaceSelection()</code>, <code>doc.replaceAll()</code>, <code>doc.log()</code>
+        </div>
       </div>
     </div>
   );
