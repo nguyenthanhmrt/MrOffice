@@ -297,6 +297,7 @@ export function DocumentModule({
         const imgFiles = Array.from(files).filter((f) => f.type.startsWith("image/"));
         if (imgFiles.length === 0) return false;
         event.preventDefault();
+        event.stopPropagation();
         const coords = view.posAtCoords({ left: event.clientX, top: event.clientY });
         Promise.all(imgFiles.map((f) => fileToCompressedDataUrl(f)))
           .then((urls) => {
@@ -1003,17 +1004,17 @@ export function DocumentModule({
   }, [active, slashOpen, handleToggleVoice, handleSave, handleOpen, handleNewTab, handleExportPdf]);
 
   const handleDropImage = (e: React.DragEvent) => {
+    if (e.defaultPrevented) return;
     const file = e.dataTransfer.files?.[0];
     if (!file || !file.type.startsWith("image/") || !editor) return;
     e.preventDefault();
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        editor.chain().focus().setImage({ src: reader.result }).run();
+    fileToCompressedDataUrl(file)
+      .then((dataUrl) => {
+        editor.chain().focus().setImage({ src: dataUrl }).run();
         updateActiveTab({ html: editor.getHTML(), dirty: true });
-      }
-    };
-    reader.readAsDataURL(file);
+        setStatusMsg("Đã chèn ảnh bằng kéo-thả");
+      })
+      .catch(() => {});
   };
 
   const words = editor?.storage.characterCount.words() ?? 0;
