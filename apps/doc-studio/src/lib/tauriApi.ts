@@ -2,12 +2,37 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type AppMode = "document" | "pdf" | "image";
 
+export interface PageSetup {
+  paper_size: "A4" | "A5" | "Letter";
+  orientation: "portrait" | "landscape";
+  margin_top_mm: number;
+  margin_right_mm: number;
+  margin_bottom_mm: number;
+  margin_left_mm: number;
+  header_text: string;
+  footer_text: string;
+  show_page_numbers: boolean;
+}
+
+export const DEFAULT_PAGE_SETUP: PageSetup = {
+  paper_size: "A4",
+  orientation: "portrait",
+  margin_top_mm: 20,
+  margin_right_mm: 20,
+  margin_bottom_mm: 20,
+  margin_left_mm: 20,
+  header_text: "",
+  footer_text: "",
+  show_page_numbers: true,
+};
+
 export interface DocumentPayload {
   path: string;
   title: string;
   format: string;
   html: string;
   is_imported_docx: boolean;
+  page_setup?: PageSetup;
 }
 
 export interface PdfInfo {
@@ -48,8 +73,13 @@ export const tauriApi = {
   getInitialFile: () => invoke<string | null>("get_initial_file"),
 
   docOpen: (path: string) => invoke<DocumentPayload>("doc_open", { path }),
-  docSave: (path: string, title: string, html: string, format: string) =>
-    invoke<string>("doc_save", { path, title, html, format }),
+  docSave: (
+    path: string,
+    title: string,
+    html: string,
+    format: string,
+    pageSetup?: PageSetup
+  ) => invoke<string>("doc_save", { path, title, html, format, pageSetup }),
 
   pdfInfo: (path: string) => invoke<PdfInfo>("pdf_info", { path }),
   pdfReadBytes: (path: string) => invoke<number[]>("pdf_read_bytes", { path }),

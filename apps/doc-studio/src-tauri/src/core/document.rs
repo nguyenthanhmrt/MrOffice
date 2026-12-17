@@ -12,12 +12,43 @@ use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PageSetup {
+    pub paper_size: String,   // "A4" | "A5" | "Letter"
+    pub orientation: String,  // "portrait" | "landscape"
+    pub margin_top_mm: u32,
+    pub margin_right_mm: u32,
+    pub margin_bottom_mm: u32,
+    pub margin_left_mm: u32,
+    pub header_text: String,
+    pub footer_text: String,
+    pub show_page_numbers: bool,
+}
+
+impl Default for PageSetup {
+    fn default() -> Self {
+        Self {
+            paper_size: "A4".to_string(),
+            orientation: "portrait".to_string(),
+            margin_top_mm: 20,
+            margin_right_mm: 20,
+            margin_bottom_mm: 20,
+            margin_left_mm: 20,
+            header_text: String::new(),
+            footer_text: String::new(),
+            show_page_numbers: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DocumentPayload {
     pub path: String,
     pub title: String,
     pub format: String,
     pub html: String,
     pub is_imported_docx: bool,
+    #[serde(default)]
+    pub page_setup: PageSetup,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -26,6 +57,8 @@ struct RodocFile {
     title: String,
     html: String,
     updated_at: String,
+    #[serde(default)]
+    page_setup: PageSetup,
 }
 
 fn file_stem_title(path: &str) -> String {
@@ -76,16 +109,18 @@ pub fn open_document(path: &str) -> Result<DocumentPayload, String> {
                 format: "rodoc".to_string(),
                 html: parsed.html,
                 is_imported_docx: false,
+                page_setup: parsed.page_setup,
             })
         }
         "docx" => {
-            let html = read_docx_to_html(path)?;
+            let (html, page_setup) = read_docx_to_html(path)?;
             Ok(DocumentPayload {
                 path: path.to_string(),
                 title: file_stem_title(path),
                 format: "docx".to_string(),
                 html,
                 is_imported_docx: true,
+                page_setup,
             })
         }
         "md" | "markdown" => {
@@ -103,6 +138,7 @@ pub fn open_document(path: &str) -> Result<DocumentPayload, String> {
                 format: "md".to_string(),
                 html,
                 is_imported_docx: false,
+                page_setup: PageSetup::default(),
             })
         }
         "txt" => {
@@ -125,6 +161,7 @@ pub fn open_document(path: &str) -> Result<DocumentPayload, String> {
                 format: "txt".to_string(),
                 html,
                 is_imported_docx: false,
+                page_setup: PageSetup::default(),
             })
         }
         "html" | "htm" => {
@@ -137,6 +174,7 @@ pub fn open_document(path: &str) -> Result<DocumentPayload, String> {
                 format: "html".to_string(),
                 html,
                 is_imported_docx: false,
+                page_setup: PageSetup::default(),
             })
         }
         other => Err(format!("Định dạng .{} chưa được hỗ trợ.", other)),
@@ -149,14 +187,26 @@ pub fn save_document(
     html: &str,
     format: &str,
 ) -> Result<String, String> {
+    save_document_with_setup(path, title, html, format, None)
+}
+
+pub fn save_document_with_setup(
+    path: &str,
+    title: &str,
+    html: &str,
+    format: &str,
+    page_setup: Option<PageSetup>,
+) -> Result<String, String> {
+    let setup = page_setup.unwrap_or_default();
     let fmt = format.to_lowercase();
     match fmt.as_str() {
         "rodoc" => {
             let doc = RodocFile {
-                version: 1,
+                version: 2,
                 title: title.to_string(),
                 html: html.to_string(),
                 updated_at: Utc::now().to_rfc3339(),
+                page_setup: setup,
             };
             let json = serde_json::to_string_pretty(&doc)
                 .map_err(|e| format!("Lỗi tuần tự hóa .rodoc: {}", e))?;
@@ -164,7 +214,7 @@ pub fn save_document(
             Ok(path.to_string())
         }
         "docx" => {
-            write_html_to_docx(path, html)?;
+            write_html_to_docx(path, html, &setup)?;
             Ok(path.to_string())
         }
         "md" | "markdown" => {
@@ -268,11 +318,11 @@ fn html_to_markdown(html: &str) -> String {
     let mut lines = Vec::new();
     for block in blocks {
         match block {
-            DocBlock::Heading(level, runs) => {
+            DocBlock::Heading { level, runs, .. } => {
                 let hashes = "#".repeat(level.clamp(1, 3) as usize);
                 lines.push(format!("{} {}", hashes, runs_to_markdown(&runs)));
             }
-            DocBlock::Paragraph(runs) => {
+            DocBlock::Paragraph { runs, .. } => {
                 lines.push(runs_to_markdown(&runs));
             }
             DocBlock::ListItem(runs) => {
@@ -311,24 +361,37 @@ fn runs_to_markdown(runs: &[InlineRun]) -> String {
     out
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 struct InlineRun {
     text: String,
     bold: bool,
     italic: bool,
     underline: bool,
+    sub: bool,
+    sup: bool,
+    font_family: Option<String>,
+    font_size_pt: Option<f32>,
+    color_hex: Option<String>,
 }
 
 #[derive(Debug, Clone)]
 enum DocBlock {
-    Heading(u8, Vec<InlineRun>),
-    Paragraph(Vec<InlineRun>),
+    Heading {
+        level: u8,
+        align: Option<String>,
+        runs: Vec<InlineRun>,
+    },
+    Paragraph {
+        align: Option<String>,
+        line_height: Option<f32>,
+        runs: Vec<InlineRun>,
+    },
     ListItem(Vec<InlineRun>),
     Table(Vec<Vec<Vec<InlineRun>>>),
     Image(String),
 }
 
-fn read_docx_to_html(path: &str) -> Result<String, String> {
+fn read_docx_to_html(path: &str) -> Result<(String, PageSetup), String> {
     let file = File::open(path).map_err(|e| format!("Không thể mở file .docx: {}", e))?;
     let mut archive = ZipArchive::new(file)
         .map_err(|e| format!("File .docx không hợp lệ (không phải gói ZIP OOXML): {}", e))?;
@@ -419,12 +482,17 @@ fn read_docx_to_html(path: &str) -> Result<String, String> {
     let mut in_p = false;
     let mut p_heading: Option<u8> = None;
     let mut p_is_list = false;
+    let mut p_align: Option<String> = None;
     let mut p_content = String::new();
+    let mut page_setup = PageSetup::default();
 
     let mut in_r = false;
     let mut r_bold = false;
     let mut r_italic = false;
     let mut r_underline = false;
+    let mut r_font: Option<String> = None;
+    let mut r_size_pt: Option<f32> = None;
+    let mut r_color: Option<String> = None;
     let mut in_t = false;
     let mut r_text = String::new();
 
@@ -432,11 +500,27 @@ fn read_docx_to_html(path: &str) -> Result<String, String> {
                      r_bold: bool,
                      r_italic: bool,
                      r_underline: bool,
+                     r_font: &Option<String>,
+                     r_size_pt: Option<f32>,
+                     r_color: &Option<String>,
                      p_content: &mut String| {
         if r_text.is_empty() {
             return;
         }
         let mut seg = escape_xml(r_text);
+        let mut styles = Vec::new();
+        if let Some(ref f) = r_font {
+            styles.push(format!("font-family: {}", escape_xml(f)));
+        }
+        if let Some(sz) = r_size_pt {
+            styles.push(format!("font-size: {}pt", sz));
+        }
+        if let Some(ref c) = r_color {
+            styles.push(format!("color: #{}", escape_xml(c)));
+        }
+        if !styles.is_empty() {
+            seg = format!("<span style=\"{}\">{}</span>", styles.join("; "), seg);
+        }
         if r_underline {
             seg = format!("<u>{}</u>", seg);
         }
@@ -476,7 +560,22 @@ fn read_docx_to_html(path: &str) -> Result<String, String> {
                         in_p = true;
                         p_heading = None;
                         p_is_list = false;
+                        p_align = None;
                         p_content.clear();
+                    }
+                    b"jc" if in_p => {
+                        for attr in e.attributes().flatten() {
+                            if local_name(attr.key.as_ref()) == b"val" {
+                                let v = attr.unescape_value().unwrap_or_default().to_lowercase();
+                                p_align = match v.as_str() {
+                                    "center" => Some("center".to_string()),
+                                    "right" => Some("right".to_string()),
+                                    "both" | "justify" => Some("justify".to_string()),
+                                    "left" => Some("left".to_string()),
+                                    _ => None,
+                                };
+                            }
+                        }
                     }
                     b"pStyle" if in_p => {
                         for attr in e.attributes().flatten() {
@@ -500,11 +599,47 @@ fn read_docx_to_html(path: &str) -> Result<String, String> {
                         r_bold = false;
                         r_italic = false;
                         r_underline = false;
+                        r_font = None;
+                        r_size_pt = None;
+                        r_color = None;
                         r_text.clear();
                     }
                     b"b" if in_r => r_bold = ooxml_flag_enabled(&e),
                     b"i" if in_r => r_italic = ooxml_flag_enabled(&e),
                     b"u" if in_r => r_underline = ooxml_flag_enabled(&e),
+                    b"rFonts" if in_r => {
+                        for attr in e.attributes().flatten() {
+                            let k = local_name(attr.key.as_ref());
+                            if k == b"ascii" || k == b"hAnsi" {
+                                let v = attr.unescape_value().unwrap_or_default().to_string();
+                                if !v.is_empty() {
+                                    r_font = Some(v);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    b"sz" if in_r => {
+                        for attr in e.attributes().flatten() {
+                            if local_name(attr.key.as_ref()) == b"val" {
+                                if let Ok(half_pt) = attr.unescape_value().unwrap_or_default().parse::<f32>() {
+                                    if half_pt > 0.0 {
+                                        r_size_pt = Some(half_pt / 2.0);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    b"color" if in_r => {
+                        for attr in e.attributes().flatten() {
+                            if local_name(attr.key.as_ref()) == b"val" {
+                                let v = attr.unescape_value().unwrap_or_default().to_string();
+                                if v.len() == 6 && v.chars().all(|c| c.is_ascii_hexdigit()) {
+                                    r_color = Some(v);
+                                }
+                            }
+                        }
+                    }
                     b"t" if in_r => in_t = true,
                     b"blip" if in_p => {
                         for attr in e.attributes().flatten() {
@@ -537,9 +672,66 @@ fn read_docx_to_html(path: &str) -> Result<String, String> {
                             }
                         }
                     }
+                    b"jc" if in_p => {
+                        for attr in e.attributes().flatten() {
+                            if local_name(attr.key.as_ref()) == b"val" {
+                                let v = attr.unescape_value().unwrap_or_default().to_lowercase();
+                                p_align = match v.as_str() {
+                                    "center" => Some("center".to_string()),
+                                    "right" => Some("right".to_string()),
+                                    "both" | "justify" => Some("justify".to_string()),
+                                    "left" => Some("left".to_string()),
+                                    _ => None,
+                                };
+                            }
+                        }
+                    }
+                    b"pgSz" => {
+                        for attr in e.attributes().flatten() {
+                            if local_name(attr.key.as_ref()) == b"orient" {
+                                let v = attr.unescape_value().unwrap_or_default().to_lowercase();
+                                if v == "landscape" {
+                                    page_setup.orientation = "landscape".to_string();
+                                }
+                            }
+                        }
+                    }
                     b"b" if in_r => r_bold = ooxml_flag_enabled(&e),
                     b"i" if in_r => r_italic = ooxml_flag_enabled(&e),
                     b"u" if in_r => r_underline = ooxml_flag_enabled(&e),
+                    b"rFonts" if in_r => {
+                        for attr in e.attributes().flatten() {
+                            let k = local_name(attr.key.as_ref());
+                            if k == b"ascii" || k == b"hAnsi" {
+                                let v = attr.unescape_value().unwrap_or_default().to_string();
+                                if !v.is_empty() {
+                                    r_font = Some(v);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    b"sz" if in_r => {
+                        for attr in e.attributes().flatten() {
+                            if local_name(attr.key.as_ref()) == b"val" {
+                                if let Ok(half_pt) = attr.unescape_value().unwrap_or_default().parse::<f32>() {
+                                    if half_pt > 0.0 {
+                                        r_size_pt = Some(half_pt / 2.0);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    b"color" if in_r => {
+                        for attr in e.attributes().flatten() {
+                            if local_name(attr.key.as_ref()) == b"val" {
+                                let v = attr.unescape_value().unwrap_or_default().to_string();
+                                if v.len() == 6 && v.chars().all(|c| c.is_ascii_hexdigit()) {
+                                    r_color = Some(v);
+                                }
+                            }
+                        }
+                    }
                     b"br" if in_r => p_content.push_str("<br />"),
                     b"blip" if in_p => {
                         for attr in e.attributes().flatten() {
@@ -565,27 +757,40 @@ fn read_docx_to_html(path: &str) -> Result<String, String> {
                 match local {
                     b"t" => in_t = false,
                     b"r" if in_r => {
-                        flush_run(&mut r_text, r_bold, r_italic, r_underline, &mut p_content);
+                        flush_run(
+                            &mut r_text,
+                            r_bold,
+                            r_italic,
+                            r_underline,
+                            &r_font,
+                            r_size_pt,
+                            &r_color,
+                            &mut p_content,
+                        );
                         in_r = false;
                     }
                     b"p" if in_p => {
+                        let style_attr = match p_align.as_deref() {
+                            Some(a) if a != "left" => format!(" style=\"text-align: {}\"", a),
+                            _ => String::new(),
+                        };
                         if in_tc {
-                            html.push_str(&format!("<p>{}</p>", p_content));
+                            html.push_str(&format!("<p{}>{}</p>", style_attr, p_content));
                         } else if p_is_list {
                             if !in_list {
                                 html.push_str("<ul>");
                                 in_list = true;
                             }
-                            html.push_str(&format!("<li><p>{}</p></li>", p_content));
+                            html.push_str(&format!("<li><p{}>{}</p></li>", style_attr, p_content));
                         } else {
                             if in_list {
                                 html.push_str("</ul>");
                                 in_list = false;
                             }
                             if let Some(level) = p_heading {
-                                html.push_str(&format!("<h{0}>{1}</h{0}>", level, p_content));
+                                html.push_str(&format!("<h{0}{1}>{2}</h{0}>", level, style_attr, p_content));
                             } else {
-                                html.push_str(&format!("<p>{}</p>", p_content));
+                                html.push_str(&format!("<p{}>{}</p>", style_attr, p_content));
                             }
                         }
                         in_p = false;
@@ -616,7 +821,7 @@ fn read_docx_to_html(path: &str) -> Result<String, String> {
         html.push_str("</ul>");
     }
 
-    Ok(html)
+    Ok((html, page_setup))
 }
 
 fn local_name(raw: &[u8]) -> &[u8] {
@@ -638,16 +843,60 @@ fn ooxml_flag_enabled(e: &quick_xml::events::BytesStart<'_>) -> bool {
     true
 }
 
+fn parse_css_prop(style: &str, prop: &str) -> Option<String> {
+    for decl in style.split(';') {
+        if let Some((k, v)) = decl.split_once(':') {
+            if k.trim().eq_ignore_ascii_case(prop) {
+                let val = v.trim().trim_matches('"').trim_matches('\'').to_string();
+                if !val.is_empty() {
+                    return Some(val);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn parse_color_hex(val: &str) -> Option<String> {
+    let v = val.trim();
+    if let Some(hex) = v.strip_prefix('#') {
+        if hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Some(hex.to_uppercase());
+        }
+        if hex.len() == 3 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            let expanded: String = hex.chars().flat_map(|c| [c, c]).collect();
+            return Some(expanded.to_uppercase());
+        }
+    }
+    None
+}
+
+fn parse_font_size_pt(val: &str) -> Option<f32> {
+    let v = val.trim().to_lowercase();
+    if let Some(pt) = v.strip_suffix("pt") {
+        pt.trim().parse::<f32>().ok()
+    } else if let Some(px) = v.strip_suffix("px") {
+        px.trim().parse::<f32>().ok().map(|p| (p * 0.75 * 2.0).round() / 2.0)
+    } else {
+        None
+    }
+}
+
 fn parse_html_blocks(html: &str) -> Vec<DocBlock> {
     let mut blocks = Vec::new();
     let bytes = html.as_bytes();
     let mut i = 0;
 
     let mut cur_tag: Option<String> = None;
+    let mut cur_align: Option<String> = None;
+    let mut cur_line_height: Option<f32> = None;
     let mut cur_runs: Vec<InlineRun> = Vec::new();
     let mut bold = false;
     let mut italic = false;
     let mut underline = false;
+    let mut sub = false;
+    let mut sup = false;
+    let mut span_stack: Vec<(Option<String>, Option<f32>, Option<String>)> = Vec::new();
     let mut text_buf = String::new();
 
     let mut in_table = false;
@@ -656,21 +905,48 @@ fn parse_html_blocks(html: &str) -> Vec<DocBlock> {
     let mut in_cell = false;
     let mut cell_runs: Vec<InlineRun> = Vec::new();
 
+    let current_span_style = |stack: &[(Option<String>, Option<f32>, Option<String>)]| {
+        let mut ff = None;
+        let mut fs = None;
+        let mut col = None;
+        for (f, s, c) in stack {
+            if f.is_some() {
+                ff = f.clone();
+            }
+            if s.is_some() {
+                fs = *s;
+            }
+            if c.is_some() {
+                col = c.clone();
+            }
+        }
+        (ff, fs, col)
+    };
+
     let flush_text = |text_buf: &mut String,
                       bold: bool,
                       italic: bool,
                       underline: bool,
+                      sub: bool,
+                      sup: bool,
+                      stack: &[(Option<String>, Option<f32>, Option<String>)],
                       in_cell: bool,
                       cell_runs: &mut Vec<InlineRun>,
                       cur_runs: &mut Vec<InlineRun>| {
         if text_buf.is_empty() {
             return;
         }
+        let (font_family, font_size_pt, color_hex) = current_span_style(stack);
         let run = InlineRun {
             text: unescape_html_entities(text_buf),
             bold,
             italic,
             underline,
+            sub,
+            sup,
+            font_family,
+            font_size_pt,
+            color_hex,
         };
         if in_cell {
             cell_runs.push(run);
@@ -687,6 +963,9 @@ fn parse_html_blocks(html: &str) -> Vec<DocBlock> {
                 bold,
                 italic,
                 underline,
+                sub,
+                sup,
+                &span_stack,
                 in_cell,
                 &mut cell_runs,
                 &mut cur_runs,
@@ -709,6 +988,22 @@ fn parse_html_blocks(html: &str) -> Vec<DocBlock> {
                     (true, "em") | (true, "i") => italic = false,
                     (false, "u") => underline = true,
                     (true, "u") => underline = false,
+                    (false, "sub") => sub = true,
+                    (true, "sub") => sub = false,
+                    (false, "sup") => sup = true,
+                    (true, "sup") => sup = false,
+                    (false, "span") => {
+                        let style = extract_attr(trimmed, "style").unwrap_or_default();
+                        let ff = parse_css_prop(&style, "font-family")
+                            .map(|f| f.split(',').next().unwrap_or("").trim().trim_matches('"').trim_matches('\'').to_string())
+                            .filter(|s| !s.is_empty());
+                        let fs = parse_css_prop(&style, "font-size").and_then(|s| parse_font_size_pt(&s));
+                        let col = parse_css_prop(&style, "color").and_then(|c| parse_color_hex(&c));
+                        span_stack.push((ff, fs, col));
+                    }
+                    (true, "span") => {
+                        span_stack.pop();
+                    }
                     (false, "table") => {
                         in_table = true;
                         table_rows.clear();
@@ -734,9 +1029,7 @@ fn parse_html_blocks(html: &str) -> Vec<DocBlock> {
                     (false, "br") => {
                         let br_run = InlineRun {
                             text: "\n".to_string(),
-                            bold: false,
-                            italic: false,
-                            underline: false,
+                            ..Default::default()
                         };
                         if in_cell {
                             cell_runs.push(br_run);
@@ -747,7 +1040,11 @@ fn parse_html_blocks(html: &str) -> Vec<DocBlock> {
                     (false, "img") if !in_cell => {
                         if let Some(src) = extract_attr(trimmed, "src") {
                             if !cur_runs.is_empty() {
-                                blocks.push(DocBlock::Paragraph(std::mem::take(&mut cur_runs)));
+                                blocks.push(DocBlock::Paragraph {
+                                    align: cur_align.take(),
+                                    line_height: cur_line_height.take(),
+                                    runs: std::mem::take(&mut cur_runs),
+                                });
                             }
                             blocks.push(DocBlock::Image(src));
                         }
@@ -757,19 +1054,35 @@ fn parse_html_blocks(html: &str) -> Vec<DocBlock> {
                     {
                         if cur_tag.as_deref() != Some("li") {
                             cur_tag = Some(tag_name);
+                            let style = extract_attr(trimmed, "style").unwrap_or_default();
+                            cur_align = parse_css_prop(&style, "text-align");
+                            cur_line_height =
+                                parse_css_prop(&style, "line-height").and_then(|s| s.parse::<f32>().ok());
                             cur_runs.clear();
                         }
                     }
                     (true, "h1") if !in_cell => {
-                        blocks.push(DocBlock::Heading(1, std::mem::take(&mut cur_runs)));
+                        blocks.push(DocBlock::Heading {
+                            level: 1,
+                            align: cur_align.take(),
+                            runs: std::mem::take(&mut cur_runs),
+                        });
                         cur_tag = None;
                     }
                     (true, "h2") if !in_cell => {
-                        blocks.push(DocBlock::Heading(2, std::mem::take(&mut cur_runs)));
+                        blocks.push(DocBlock::Heading {
+                            level: 2,
+                            align: cur_align.take(),
+                            runs: std::mem::take(&mut cur_runs),
+                        });
                         cur_tag = None;
                     }
                     (true, "h3") if !in_cell => {
-                        blocks.push(DocBlock::Heading(3, std::mem::take(&mut cur_runs)));
+                        blocks.push(DocBlock::Heading {
+                            level: 3,
+                            align: cur_align.take(),
+                            runs: std::mem::take(&mut cur_runs),
+                        });
                         cur_tag = None;
                     }
                     (true, "li") if !in_cell => {
@@ -778,7 +1091,11 @@ fn parse_html_blocks(html: &str) -> Vec<DocBlock> {
                     }
                     (true, "p") if !in_cell => {
                         if cur_tag.as_deref() != Some("li") {
-                            blocks.push(DocBlock::Paragraph(std::mem::take(&mut cur_runs)));
+                            blocks.push(DocBlock::Paragraph {
+                                align: cur_align.take(),
+                                line_height: cur_line_height.take(),
+                                runs: std::mem::take(&mut cur_runs),
+                            });
                             cur_tag = None;
                         }
                     }
@@ -800,12 +1117,19 @@ fn parse_html_blocks(html: &str) -> Vec<DocBlock> {
         bold,
         italic,
         underline,
+        sub,
+        sup,
+        &span_stack,
         in_cell,
         &mut cell_runs,
         &mut cur_runs,
     );
     if !cur_runs.is_empty() {
-        blocks.push(DocBlock::Paragraph(cur_runs));
+        blocks.push(DocBlock::Paragraph {
+            align: cur_align,
+            line_height: cur_line_height,
+            runs: cur_runs,
+        });
     }
 
     blocks
@@ -834,6 +1158,17 @@ fn runs_to_ooxml(runs: &[InlineRun]) -> String {
             continue;
         }
         let mut rpr = String::new();
+        if let Some(ref font) = run.font_family {
+            let f = escape_xml(font);
+            rpr.push_str(&format!("<w:rFonts w:ascii=\"{0}\" w:hAnsi=\"{0}\" w:cs=\"{0}\"/>", f));
+        }
+        if let Some(pt) = run.font_size_pt {
+            let half_pt = (pt * 2.0).round().max(2.0) as u32;
+            rpr.push_str(&format!("<w:sz w:val=\"{0}\"/><w:szCs w:val=\"{0}\"/>", half_pt));
+        }
+        if let Some(ref hex) = run.color_hex {
+            rpr.push_str(&format!("<w:color w:val=\"{}\"/>", escape_xml(hex)));
+        }
         if run.bold {
             rpr.push_str("<w:b/>");
         }
@@ -842,6 +1177,11 @@ fn runs_to_ooxml(runs: &[InlineRun]) -> String {
         }
         if run.underline {
             rpr.push_str("<w:u w:val=\"single\"/>");
+        }
+        if run.sub {
+            rpr.push_str("<w:vertAlign w:val=\"subscript\"/>");
+        } else if run.sup {
+            rpr.push_str("<w:vertAlign w:val=\"superscript\"/>");
         }
         let rpr_xml = if rpr.is_empty() {
             String::new()
@@ -857,7 +1197,16 @@ fn runs_to_ooxml(runs: &[InlineRun]) -> String {
     out
 }
 
-fn write_html_to_docx(path: &str, html: &str) -> Result<(), String> {
+fn align_to_ooxml(align: &Option<String>) -> String {
+    match align.as_deref() {
+        Some("center") => "<w:jc w:val=\"center\"/>".to_string(),
+        Some("right") => "<w:jc w:val=\"right\"/>".to_string(),
+        Some("justify") => "<w:jc w:val=\"both\"/>".to_string(),
+        _ => String::new(),
+    }
+}
+
+fn write_html_to_docx(path: &str, html: &str, setup: &PageSetup) -> Result<(), String> {
     let blocks = parse_html_blocks(html);
     let mut body_xml = String::new();
     let mut rels_xml = String::new();
@@ -866,15 +1215,31 @@ fn write_html_to_docx(path: &str, html: &str) -> Result<(), String> {
 
     for block in blocks {
         match block {
-            DocBlock::Heading(level, runs) => {
+            DocBlock::Heading { level, align, runs } => {
+                let jc = align_to_ooxml(&align);
                 body_xml.push_str(&format!(
-                    "<w:p><w:pPr><w:pStyle w:val=\"Heading{}\"/></w:pPr>{}</w:p>",
+                    "<w:p><w:pPr><w:pStyle w:val=\"Heading{}\"/>{}</w:pPr>{}</w:p>",
                     level,
+                    jc,
                     runs_to_ooxml(&runs)
                 ));
             }
-            DocBlock::Paragraph(runs) => {
-                body_xml.push_str(&format!("<w:p>{}</w:p>", runs_to_ooxml(&runs)));
+            DocBlock::Paragraph {
+                align,
+                line_height,
+                runs,
+            } => {
+                let mut ppr = align_to_ooxml(&align);
+                if let Some(lh) = line_height {
+                    let line_val = (lh * 240.0).round().max(120.0) as u32;
+                    ppr.push_str(&format!("<w:spacing w:line=\"{}\" w:lineRule=\"auto\"/>", line_val));
+                }
+                let ppr_xml = if ppr.is_empty() {
+                    String::new()
+                } else {
+                    format!("<w:pPr>{}</w:pPr>", ppr)
+                };
+                body_xml.push_str(&format!("<w:p>{}{}</w:p>", ppr_xml, runs_to_ooxml(&runs)));
             }
             DocBlock::ListItem(runs) => {
                 body_xml.push_str(&format!(
@@ -966,9 +1331,26 @@ fn write_html_to_docx(path: &str, html: &str) -> Result<(), String> {
   <w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:rPr><w:b/><w:sz w:val="24"/></w:rPr></w:style>
 </w:styles>"#;
 
+        let (base_w, base_h) = match setup.paper_size.as_str() {
+            "A5" => (8391u32, 11906u32),
+            "Letter" => (12240u32, 15840u32),
+            _ => (11906u32, 16838u32), // A4
+        };
+        let is_landscape = setup.orientation.eq_ignore_ascii_case("landscape");
+        let (pg_w, pg_h, orient_attr) = if is_landscape {
+            (base_h, base_w, " w:orient=\"landscape\"")
+        } else {
+            (base_w, base_h, "")
+        };
+        let mm_to_twips = |mm: u32| ((mm as f64) * 56.6929).round() as u32;
+        let mar_t = mm_to_twips(setup.margin_top_mm);
+        let mar_r = mm_to_twips(setup.margin_right_mm);
+        let mar_b = mm_to_twips(setup.margin_bottom_mm);
+        let mar_l = mm_to_twips(setup.margin_left_mm);
+
         let document_xml = format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><w:body>{}<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1134\" w:right=\"1134\" w:bottom=\"1134\" w:left=\"1134\"/></w:sectPr></w:body></w:document>",
-            body_xml
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><w:body>{}<w:sectPr><w:pgSz w:w=\"{}\" w:h=\"{}\"{}/><w:pgMar w:top=\"{}\" w:right=\"{}\" w:bottom=\"{}\" w:left=\"{}\"/></w:sectPr></w:body></w:document>",
+            body_xml, pg_w, pg_h, orient_attr, mar_t, mar_r, mar_b, mar_l
         );
 
         let write_entry = |zip: &mut ZipWriter<&mut Cursor<Vec<u8>>>,
@@ -1134,5 +1516,25 @@ mod tests {
         save_document(&path_str, "Breaks", "<p>Dòng 1<br />Dòng 2</p>", "docx").unwrap();
         let loaded = open_document(&path_str).unwrap();
         assert!(loaded.html.contains("<br />"), "html was: {}", loaded.html);
+    }
+
+    #[test]
+    fn test_docx_word_pro_styles_and_landscape() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("styled.docx");
+        let path_str = file.to_string_lossy().to_string();
+        let html = "<p style=\"text-align: center\"><span style=\"font-family: Times New Roman; font-size: 14pt; color: #1D4ED8\">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</span></p>";
+        let setup = PageSetup {
+            orientation: "landscape".to_string(),
+            ..Default::default()
+        };
+
+        save_document_with_setup(&path_str, "Styled", html, "docx", Some(setup)).unwrap();
+        let loaded = open_document(&path_str).unwrap();
+        assert_eq!(loaded.page_setup.orientation, "landscape");
+        assert!(loaded.html.contains("text-align: center"), "html was: {}", loaded.html);
+        assert!(loaded.html.contains("Times New Roman"), "html was: {}", loaded.html);
+        assert!(loaded.html.contains("14pt"), "html was: {}", loaded.html);
+        assert!(loaded.html.contains("#1D4ED8"), "html was: {}", loaded.html);
     }
 }
