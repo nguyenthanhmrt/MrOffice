@@ -11,6 +11,14 @@ use std::path::Path;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
+fn default_columns() -> u8 {
+    1
+}
+
+fn default_page_border() -> String {
+    "none".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PageSetup {
     pub paper_size: String,   // "A4" | "A5" | "Letter"
@@ -22,6 +30,14 @@ pub struct PageSetup {
     pub header_text: String,
     pub footer_text: String,
     pub show_page_numbers: bool,
+    #[serde(default = "default_columns")]
+    pub columns: u8,          // 1 | 2 | 3
+    #[serde(default)]
+    pub watermark: String,    // e.g. "BẢN NHÁP", "MẬT", ""
+    #[serde(default = "default_page_border")]
+    pub page_border: String,  // "none" | "single" | "double" | "dashed"
+    #[serde(default)]
+    pub page_bg: String,      // "" | "#ffffff" | "#fdfbf7" | "#f8fafc" | "#f0f9ff"
 }
 
 impl Default for PageSetup {
@@ -36,6 +52,10 @@ impl Default for PageSetup {
             header_text: String::new(),
             footer_text: String::new(),
             show_page_numbers: true,
+            columns: 1,
+            watermark: String::new(),
+            page_border: "none".to_string(),
+            page_bg: String::new(),
         }
     }
 }

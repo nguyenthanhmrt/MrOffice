@@ -102,6 +102,7 @@ interface ToolbarProps {
   onAcceptAllSuggestions: () => void;
   onRejectAllSuggestions: () => void;
   onOpenTemplates: () => void;
+  onOpenStylePresets: () => void;
   onNew: () => void;
   onOpen: () => void;
   onSave: () => void;
@@ -139,6 +140,7 @@ export function Toolbar({
   onAcceptAllSuggestions,
   onRejectAllSuggestions,
   onOpenTemplates,
+  onOpenStylePresets,
   onNew,
   onOpen,
   onSave,
@@ -471,6 +473,106 @@ export function Toolbar({
           <button type="button" className={`btn btn-icon ${editor.isActive("taskList") ? "active" : ""}`} onClick={() => editor.chain().focus().toggleTaskList().run()} title="Hộp kiểm việc cần làm (Checklist)">
             <CheckSquare size={15} />
           </button>
+
+          <span className="toolbar-sep" />
+
+          <button
+            type="button"
+            className="btn"
+            style={{ fontSize: 11.5, padding: "3px 8px" }}
+            onClick={onOpenStylePresets}
+            title="Áp dụng Bộ Phong cách chuẩn 1-Click (Nghị định 30, Báo cáo, Luận văn, Xuất bản)"
+          >
+            ✨ Bộ Style
+          </button>
+
+          <select
+            className="input-field"
+            style={{ padding: "2px 4px", height: 30, width: 88, fontSize: 11.5 }}
+            defaultValue=""
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === "0") editor.chain().focus().setParagraphSpacing("0pt", "0pt").run();
+              else if (v === "6") editor.chain().focus().setParagraphSpacing("0pt", "6pt").run();
+              else if (v === "12") editor.chain().focus().setParagraphSpacing("6pt", "12pt").run();
+              else if (v === "18") editor.chain().focus().setParagraphSpacing("10pt", "18pt").run();
+              e.target.value = "";
+            }}
+            title="Khoảng cách trước / sau đoạn văn"
+          >
+            <option value="">Giãn đoạn</option>
+            <option value="0">Khít (0pt)</option>
+            <option value="6">Chuẩn (6pt)</option>
+            <option value="12">Thoáng (12pt)</option>
+            <option value="18">Rộng (18pt)</option>
+          </select>
+
+          <button
+            type="button"
+            className="btn"
+            style={{ fontSize: 11.5, padding: "3px 7px" }}
+            onClick={() => editor.chain().focus().toggleFirstLineIndent().run()}
+            title="Thụt dòng đầu đoạn 1.27cm (chuẩn Nghị định 30/2020)"
+          >
+            ⇥ Đầu dòng
+          </button>
+
+          <select
+            className="input-field"
+            style={{ padding: "2px 4px", height: 30, width: 80, fontSize: 11.5 }}
+            defaultValue=""
+            onChange={(e) => {
+              const v = e.target.value;
+              editor.chain().focus().setLetterSpacing(v === "normal" ? null : v).run();
+              e.target.value = "";
+            }}
+            title="Giãn khoảng cách chữ (Letter Spacing)"
+          >
+            <option value="">Giãn chữ</option>
+            <option value="normal">Mặc định</option>
+            <option value="0.5px">Rộng nhẹ</option>
+            <option value="1.5px">Rộng</option>
+            <option value="3px">Tiêu đề</option>
+          </select>
+
+          <button
+            type="button"
+            className="btn"
+            style={{ fontSize: 11.5, padding: "3px 7px" }}
+            onClick={() => editor.chain().focus().toggleDropCap().run()}
+            title="Chữ cái lớn nghệ thuật đầu đoạn (Drop Cap)"
+          >
+            DropCap
+          </button>
+
+          <select
+            className="input-field"
+            style={{ padding: "2px 4px", height: 30, width: 66, fontSize: 11.5 }}
+            defaultValue=""
+            onChange={(e) => {
+              const mode = e.target.value;
+              e.target.value = "";
+              if (!mode) return;
+              const { from, to } = editor.state.selection;
+              if (from === to) return;
+              const sel = editor.state.doc.textBetween(from, to, "\n");
+              let out = sel;
+              if (mode === "upper") out = sel.toUpperCase();
+              else if (mode === "lower") out = sel.toLowerCase();
+              else if (mode === "title")
+                out = sel.toLowerCase().replace(/(^|\s)(\S)/g, (_m, sp, ch) => sp + ch.toUpperCase());
+              else if (mode === "sentence")
+                out = sel.toLowerCase().replace(/(^|[.!?]\s+)(\S)/g, (_m, p1, p2) => p1 + p2.toUpperCase());
+              editor.chain().focus().deleteSelection().insertContent(out).run();
+            }}
+            title="Chuyển đổi chữ HOA / thường cho đoạn đang chọn"
+          >
+            <option value="">Aa</option>
+            <option value="upper">IN HOA</option>
+            <option value="lower">chữ thường</option>
+            <option value="title">Viết Hoa Từ</option>
+            <option value="sentence">Đầu câu</option>
+          </select>
         </div>
       )}
 
@@ -517,7 +619,7 @@ export function Toolbar({
           <button
             type="button"
             className="btn"
-            onClick={() => editor.chain().focus().insertContent('<hr data-page-break="true" /><p></p>').run()}
+            onClick={() => editor.chain().focus().insertPageBreak().run()}
           >
             Ngắt trang (Page Break)
           </button>
@@ -669,6 +771,76 @@ export function Toolbar({
             onClick={onToggleRuler}
           >
             <RulerIcon size={14} /> Thước kẻ
+          </button>
+
+          <span className="toolbar-sep" />
+
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12 }}>
+            Cột:
+            <select
+              className="input-field"
+              style={{ padding: "2px 6px", height: 30 }}
+              value={pageSetup.columns ?? 1}
+              onChange={(e) =>
+                onPageSetupChange({ ...pageSetup, columns: Number(e.target.value) as 1 | 2 | 3 })
+              }
+            >
+              <option value={1}>1 cột</option>
+              <option value={2}>2 cột</option>
+              <option value={3}>3 cột</option>
+            </select>
+          </label>
+
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12 }}>
+            Viền trang:
+            <select
+              className="input-field"
+              style={{ padding: "2px 6px", height: 30 }}
+              value={pageSetup.page_border ?? "none"}
+              onChange={(e) =>
+                onPageSetupChange({
+                  ...pageSetup,
+                  page_border: e.target.value as PageSetup["page_border"],
+                })
+              }
+            >
+              <option value="none">Không viền</option>
+              <option value="single">Viền đơn</option>
+              <option value="double">Viền đôi trang trọng</option>
+              <option value="dashed">Viền nét đứt</option>
+            </select>
+          </label>
+
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12 }}>
+            Nền giấy:
+            <select
+              className="input-field"
+              style={{ padding: "2px 6px", height: 30 }}
+              value={pageSetup.page_bg ?? ""}
+              onChange={(e) => onPageSetupChange({ ...pageSetup, page_bg: e.target.value })}
+            >
+              <option value="">Trắng chuẩn</option>
+              <option value="#fdfbf7">Kem đọc sách</option>
+              <option value="#f8fafc">Xám nhẹ</option>
+              <option value="#f0f9ff">Xanh dịu mắt</option>
+            </select>
+          </label>
+
+          <input
+            className="input-field"
+            style={{ width: 135, height: 30, fontSize: 12 }}
+            placeholder="Watermark (vd: MẬT)..."
+            value={pageSetup.watermark ?? ""}
+            onChange={(e) => onPageSetupChange({ ...pageSetup, watermark: e.target.value })}
+            title="Chữ mờ chéo nền trang (hiện cả khi in PDF)"
+          />
+          <button
+            type="button"
+            className="btn"
+            style={{ fontSize: 11.5, padding: "3px 8px" }}
+            onClick={onOpenStylePresets}
+          >
+            ✨ Bộ Style chuẩn
           </button>
         </div>
       )}

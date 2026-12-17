@@ -1,4 +1,4 @@
-import { Extension } from "@tiptap/core";
+import { Extension, Node } from "@tiptap/core";
 import Image from "@tiptap/extension-image";
 import TableCell from "@tiptap/extension-table-cell";
 import TableHeader from "@tiptap/extension-table-header";
@@ -18,6 +18,21 @@ declare module "@tiptap/core" {
     indent: {
       indent: () => ReturnType;
       outdent: () => ReturnType;
+    };
+    paragraphSpacing: {
+      setParagraphSpacing: (before: string | null, after: string | null) => ReturnType;
+    };
+    firstLineIndent: {
+      toggleFirstLineIndent: () => ReturnType;
+    };
+    letterSpacing: {
+      setLetterSpacing: (spacing: string | null) => ReturnType;
+    };
+    dropCap: {
+      toggleDropCap: () => ReturnType;
+    };
+    pageBreak: {
+      insertPageBreak: () => ReturnType;
     };
   }
 }
@@ -472,6 +487,175 @@ export const ColoredTableHeader = TableHeader.extend({
     return {
       ...this.parent?.(),
       ...cellBackgroundAttr,
+    };
+  },
+});
+
+export const ParagraphSpacing = Extension.create({
+  name: "paragraphSpacing",
+  addOptions() {
+    return { types: ["paragraph", "heading"] };
+  },
+  addGlobalAttributes() {
+    return [
+      {
+        types: this.options.types,
+        attributes: {
+          marginTop: {
+            default: null,
+            parseHTML: (el) => el.style.marginTop || null,
+            renderHTML: (attrs) => (attrs.marginTop ? { style: `margin-top: ${attrs.marginTop}` } : {}),
+          },
+          marginBottom: {
+            default: null,
+            parseHTML: (el) => el.style.marginBottom || null,
+            renderHTML: (attrs) => (attrs.marginBottom ? { style: `margin-bottom: ${attrs.marginBottom}` } : {}),
+          },
+        },
+      },
+    ];
+  },
+  addCommands() {
+    return {
+      setParagraphSpacing:
+        (before: string | null, after: string | null) =>
+        ({ commands }) =>
+          this.options.types.every((type: string) =>
+            commands.updateAttributes(type, { marginTop: before, marginBottom: after })
+          ),
+    };
+  },
+});
+
+export const FirstLineIndent = Extension.create({
+  name: "firstLineIndent",
+  addOptions() {
+    return { types: ["paragraph"] };
+  },
+  addGlobalAttributes() {
+    return [
+      {
+        types: this.options.types,
+        attributes: {
+          firstLineIndent: {
+            default: false,
+            parseHTML: (el) => Boolean(el.style.textIndent && el.style.textIndent !== "0px"),
+            renderHTML: (attrs) => (attrs.firstLineIndent ? { style: "text-indent: 1.27cm" } : {}),
+          },
+        },
+      },
+    ];
+  },
+  addCommands() {
+    return {
+      toggleFirstLineIndent:
+        () =>
+        ({ tr, state, dispatch }) => {
+          const { selection } = state;
+          let changed = false;
+          state.doc.nodesBetween(selection.from, selection.to, (node, pos) => {
+            if (node.type.name === "paragraph") {
+              tr.setNodeMarkup(pos, undefined, {
+                ...node.attrs,
+                firstLineIndent: !node.attrs.firstLineIndent,
+              });
+              changed = true;
+            }
+          });
+          if (changed && dispatch) dispatch(tr);
+          return changed;
+        },
+    };
+  },
+});
+
+export const LetterSpacing = Extension.create({
+  name: "letterSpacing",
+  addOptions() {
+    return { types: ["textStyle"] };
+  },
+  addGlobalAttributes() {
+    return [
+      {
+        types: this.options.types,
+        attributes: {
+          letterSpacing: {
+            default: null,
+            parseHTML: (el) => el.style.letterSpacing || null,
+            renderHTML: (attrs) =>
+              attrs.letterSpacing ? { style: `letter-spacing: ${attrs.letterSpacing}` } : {},
+          },
+        },
+      },
+    ];
+  },
+  addCommands() {
+    return {
+      setLetterSpacing:
+        (spacing: string | null) =>
+        ({ chain }) =>
+          spacing
+            ? chain().setMark("textStyle", { letterSpacing: spacing }).run()
+            : chain().setMark("textStyle", { letterSpacing: null }).removeEmptyTextStyle().run(),
+    };
+  },
+});
+
+export const DropCap = Extension.create({
+  name: "dropCap",
+  addOptions() {
+    return { types: ["paragraph"] };
+  },
+  addGlobalAttributes() {
+    return [
+      {
+        types: this.options.types,
+        attributes: {
+          dropCap: {
+            default: false,
+            parseHTML: (el) => el.getAttribute("data-dropcap") === "true",
+            renderHTML: (attrs) => (attrs.dropCap ? { "data-dropcap": "true" } : {}),
+          },
+        },
+      },
+    ];
+  },
+  addCommands() {
+    return {
+      toggleDropCap:
+        () =>
+        ({ tr, state, dispatch }) => {
+          const { selection } = state;
+          let changed = false;
+          state.doc.nodesBetween(selection.from, selection.to, (node, pos) => {
+            if (node.type.name === "paragraph") {
+              tr.setNodeMarkup(pos, undefined, { ...node.attrs, dropCap: !node.attrs.dropCap });
+              changed = true;
+            }
+          });
+          if (changed && dispatch) dispatch(tr);
+          return changed;
+        },
+    };
+  },
+});
+
+export const PageBreak = Node.create({
+  name: "pageBreak",
+  group: "block",
+  atom: true,
+  parseHTML() {
+    return [{ tag: 'div[data-page-break="true"]' }];
+  },
+  renderHTML() {
+    return ["div", { "data-page-break": "true", class: "doc-page-break" }];
+  },
+  addCommands() {
+    return {
+      insertPageBreak:
+        () =>
+        ({ chain }) =>
+          chain().insertContent({ type: this.name }).insertContent("<p></p>").run(),
     };
   },
 });

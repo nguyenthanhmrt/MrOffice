@@ -18,6 +18,7 @@
 }
 
 .doc-paper {
+  position: relative;
   max-width: 100%;
   flex-shrink: 0;
   background: var(--paper-bg);
@@ -30,6 +31,84 @@
   transform-origin: top center;
   transition: width 0.15s ease;
   cursor: text;
+}
+
+.doc-paper.doc-border-single {
+  outline: 2px solid #334155;
+  outline-offset: -14px;
+}
+
+.doc-paper.doc-border-double {
+  outline: 4px double #1e3a8a;
+  outline-offset: -14px;
+}
+
+.doc-paper.doc-border-dashed {
+  outline: 2px dashed #64748b;
+  outline-offset: -14px;
+}
+
+.doc-watermark {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 1;
+}
+
+.doc-watermark span {
+  font-size: 76px;
+  font-weight: 800;
+  letter-spacing: 10px;
+  color: rgba(100, 116, 139, 0.14);
+  transform: rotate(-34deg);
+  text-transform: uppercase;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.doc-paper.doc-cols-2 .ProseMirror {
+  column-count: 2;
+  column-gap: 28px;
+  column-rule: 1px solid #e2e8f0;
+}
+
+.doc-paper.doc-cols-3 .ProseMirror {
+  column-count: 3;
+  column-gap: 22px;
+  column-rule: 1px solid #e2e8f0;
+}
+
+.doc-paper .ProseMirror p[data-dropcap="true"]::first-letter {
+  float: left;
+  font-size: 3.3em;
+  line-height: 0.84;
+  padding-right: 8px;
+  padding-top: 4px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.doc-paper .ProseMirror .doc-page-break {
+  position: relative;
+  height: 18px;
+  margin: 18px 0;
+  border-top: 2px dashed #94a3b8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.doc-paper .ProseMirror .doc-page-break::after {
+  content: "─── Ngắt trang (Page Break) ───";
+  font-size: 10.5px;
+  color: #64748b;
+  background: var(--paper-bg);
+  padding: 0 8px;
+  margin-top: -18px;
 }
 
 .doc-paper > div {
@@ -195,10 +274,16 @@
     color: #000000 !important;
   }
 
-  .doc-paper .ProseMirror hr[data-page-break="true"] {
+  .doc-paper .ProseMirror hr[data-page-break="true"],
+  .doc-paper .ProseMirror .doc-page-break {
     page-break-after: always;
     break-after: page;
     border: none !important;
+    height: 0 !important;
     margin: 0 !important;
+  }
+
+  .doc-paper .ProseMirror .doc-page-break::after {
+    display: none !important;
   }
 }

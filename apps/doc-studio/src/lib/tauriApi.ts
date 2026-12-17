@@ -12,6 +12,10 @@ export interface PageSetup {
   header_text: string;
   footer_text: string;
   show_page_numbers: boolean;
+  columns?: 1 | 2 | 3;
+  watermark?: string;
+  page_border?: "none" | "single" | "double" | "dashed";
+  page_bg?: string;
 }
 
 export const DEFAULT_PAGE_SETUP: PageSetup = {
@@ -24,6 +28,10 @@ export const DEFAULT_PAGE_SETUP: PageSetup = {
   header_text: "",
   footer_text: "",
   show_page_numbers: true,
+  columns: 1,
+  watermark: "",
+  page_border: "none",
+  page_bg: "",
 };
 
 export interface DocComment {

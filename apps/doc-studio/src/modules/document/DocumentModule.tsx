@@ -22,11 +22,17 @@ import { getAudioAiCredentials, loadAiConfig } from "../../lib/aiConfig";
 import {
   ColoredTableCell,
   ColoredTableHeader,
+  DropCap,
+  FirstLineIndent,
   FontSize,
   Indent,
+  LetterSpacing,
   LineHeight,
+  PageBreak,
+  ParagraphSpacing,
   ResizableImage,
 } from "./extensions/wordExtensions";
+import { DocStylePreset, StylePresetsModal } from "./StylePresetsModal";
 import { Toolbar } from "./Toolbar";
 import { FindReplaceBar } from "./FindReplaceBar";
 import { TableBar } from "./TableBar";
@@ -171,6 +177,7 @@ export function DocumentModule({
 
   const [docxSavePromptOpen, setDocxSavePromptOpen] = useState(false);
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
+  const [stylePresetsOpen, setStylePresetsOpen] = useState(false);
   const [signatureOpen, setSignatureOpen] = useState(false);
   const [mathDiagramOpen, setMathDiagramOpen] = useState(false);
   const [mailMergeOpen, setMailMergeOpen] = useState(false);
@@ -237,6 +244,11 @@ export function DocumentModule({
       FontSize,
       LineHeight,
       Indent,
+      ParagraphSpacing,
+      FirstLineIndent,
+      LetterSpacing,
+      DropCap,
+      PageBreak,
       Color,
       Highlight.configure({ multicolor: true }),
       Subscript,
@@ -1126,6 +1138,7 @@ export function DocumentModule({
         onAcceptAllSuggestions={handleAcceptAllSuggestions}
         onRejectAllSuggestions={handleRejectAllSuggestions}
         onOpenTemplates={() => setTemplateModalOpen(true)}
+        onOpenStylePresets={() => setStylePresetsOpen(true)}
         onNew={handleNewTab}
         onOpen={handleOpen}
         onSave={handleSave}
@@ -1224,7 +1237,19 @@ export function DocumentModule({
           )}
 
           <div
-            className="doc-paper"
+            className={[
+              "doc-paper",
+              activeTab.pageSetup.page_border && activeTab.pageSetup.page_border !== "none"
+                ? `doc-border-${activeTab.pageSetup.page_border}`
+                : "",
+              activeTab.pageSetup.columns === 2
+                ? "doc-cols-2"
+                : activeTab.pageSetup.columns === 3
+                ? "doc-cols-3"
+                : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
             onClick={(e) => {
               if (e.target === e.currentTarget && editor) {
                 editor.commands.focus("end");
@@ -1233,12 +1258,18 @@ export function DocumentModule({
             style={{
               width: dims.width,
               minHeight: dims.minHeight,
+              background: activeTab.pageSetup.page_bg || undefined,
               padding: `${Math.round(activeTab.pageSetup.margin_top_mm * 2.4)}px ${Math.round(
                 activeTab.pageSetup.margin_right_mm * 2.4
               )}px ${Math.round(activeTab.pageSetup.margin_bottom_mm * 2.4)}px ${padPx}px`,
               transform: zoom === 100 ? undefined : `scale(${zoom / 100})`,
             }}
           >
+            {activeTab.pageSetup.watermark && (
+              <div className="doc-watermark">
+                <span>{activeTab.pageSetup.watermark}</span>
+              </div>
+            )}
             {activeTab.pageSetup.header_text && (
               <div className="doc-header-preview">
                 <span>{activeTab.pageSetup.header_text}</span>
@@ -1331,6 +1362,42 @@ export function DocumentModule({
         open={templateModalOpen}
         onClose={() => setTemplateModalOpen(false)}
         onSelect={handleSelectTemplate}
+      />
+
+      <StylePresetsModal
+        open={stylePresetsOpen}
+        onClose={() => setStylePresetsOpen(false)}
+        onApplyPreset={(preset: DocStylePreset) => {
+          if (!editor) return;
+          editor
+            .chain()
+            .focus()
+            .selectAll()
+            .setFontFamily(preset.fontFamily)
+            .setFontSize(preset.fontSize)
+            .setLineHeight(preset.lineHeight)
+            .setTextAlign(preset.textAlign)
+            .setParagraphSpacing("0pt", preset.paraAfter)
+            .run();
+          // Set firstLineIndent consistently across all paragraphs
+          const { tr, doc } = editor.state;
+          doc.descendants((node, pos) => {
+            if (node.type.name === "paragraph") {
+              tr.setNodeMarkup(pos, undefined, {
+                ...node.attrs,
+                firstLineIndent: preset.firstLineIndent,
+              });
+            }
+          });
+          editor.view.dispatch(tr);
+          editor.commands.setTextSelection(editor.state.doc.content.size);
+          updateActiveTab({
+            pageSetup: { ...activeTab.pageSetup, ...preset.pagePatch },
+            html: editor.getHTML(),
+            dirty: true,
+          });
+          setStatusMsg(`Đã áp dụng bộ phong cách: ${preset.name}`);
+        }}
       />
 
       <SignatureModal
