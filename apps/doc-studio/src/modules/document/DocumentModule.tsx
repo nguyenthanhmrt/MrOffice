@@ -73,6 +73,11 @@ interface DocumentModuleProps {
   active: boolean;
   externalFilePath: string | null;
   onExternalFileConsumed: () => void;
+  pendingTemplate: DocTemplate | null;
+  onPendingTemplateConsumed: () => void;
+  pendingNewBlank: number;
+  defaultIme: VnImeMode;
+  autoSaveEnabled: boolean;
   pendingInsertImage: string | null;
   onPendingImageConsumed: () => void;
   onDirtyChange: (dirty: boolean) => void;
@@ -114,6 +119,11 @@ export function DocumentModule({
   active,
   externalFilePath,
   onExternalFileConsumed,
+  pendingTemplate,
+  onPendingTemplateConsumed,
+  pendingNewBlank,
+  defaultIme,
+  autoSaveEnabled,
   pendingInsertImage,
   onPendingImageConsumed,
   onDirtyChange,
@@ -140,8 +150,11 @@ export function DocumentModule({
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [rightPanel, setRightPanel] = useState<"none" | "ai" | "script" | "comments">("none");
   const [slashOpen, setSlashOpen] = useState(false);
-  const [vnImeMode, setVnImeMode] = useState<VnImeMode>("off");
-  const vnImeRef = useRef<VnImeMode>("off");
+  const [vnImeMode, setVnImeMode] = useState<VnImeMode>(defaultIme);
+  const vnImeRef = useRef<VnImeMode>(defaultIme);
+  useEffect(() => {
+    setVnImeMode(defaultIme);
+  }, [defaultIme]);
   useEffect(() => {
     vnImeRef.current = vnImeMode;
   }, [vnImeMode]);
@@ -297,7 +310,7 @@ export function DocumentModule({
 
   // Auto-save active tab draft every 3s when dirty
   useEffect(() => {
-    if (!activeTab.dirty || !editor) return;
+    if (!autoSaveEnabled || !activeTab.dirty || !editor) return;
     const timer = window.setTimeout(() => {
       try {
         localStorage.setItem(
@@ -313,7 +326,7 @@ export function DocumentModule({
       }
     }, 3000);
     return () => window.clearTimeout(timer);
-  }, [activeTab.dirty, activeTab.title, activeTab.html, editor]);
+  }, [autoSaveEnabled, activeTab.dirty, activeTab.title, activeTab.html, editor]);
 
   const clearDraft = () => {
     try {
@@ -399,6 +412,26 @@ export function DocumentModule({
     onExternalFileConsumed();
     loadDocumentFromPath(pathToOpen);
   }, [externalFilePath, editor, loadDocumentFromPath, onExternalFileConsumed]);
+
+  useEffect(() => {
+    if (!pendingTemplate || !editor) return;
+    const tpl = pendingTemplate;
+    onPendingTemplateConsumed();
+    const tab = makeBlankTab(tpl.name, tpl.html.trim());
+    tab.dirty = true;
+    openTabWithData(tab);
+    setStatusMsg(`Đã tạo từ mẫu: ${tpl.name}`);
+  }, [pendingTemplate, editor, openTabWithData, onPendingTemplateConsumed]);
+
+  const prevBlankSeq = useRef(pendingNewBlank);
+  useEffect(() => {
+    if (pendingNewBlank !== prevBlankSeq.current && editor) {
+      prevBlankSeq.current = pendingNewBlank;
+      const fresh = makeBlankTab(`Tài liệu ${tabSeq}`, "<p></p>");
+      openTabWithData(fresh);
+      setStatusMsg("Đã tạo văn bản trống mới");
+    }
+  }, [pendingNewBlank, editor, openTabWithData]);
 
   useEffect(() => {
     if (pendingInsertImage && editor) {

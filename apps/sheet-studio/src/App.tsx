@@ -13,6 +13,7 @@ import {
   FilePlus2,
   Filter,
   FolderOpen,
+  Home,
   Italic,
   Moon,
   Pin,
@@ -36,8 +37,57 @@ import {
 } from "./lib/sheetApi";
 import { ChartModal } from "./components/ChartModal";
 import { SheetAiPanel } from "./components/SheetAiPanel";
+import {
+  clearSheetRecent,
+  loadSheetRecent,
+  loadSheetSettings,
+  recordSheetRecent,
+  saveSheetSettings,
+  SheetRecentFile,
+  SheetSettings,
+  SheetStartScreen,
+} from "./components/SheetStartScreen";
+
+function createTasksWorkbook(freeze: boolean): WorkbookData {
+  const hdr: CellStyle = { bold: true, italic: false, align: "center", bg: "#dbeafe", color: "#1e3a8a" };
+  return {
+    path: null,
+    title: "Theo dõi công việc",
+    format: "rosheet",
+    sheets: [
+      {
+        name: "Công việc",
+        rows: 50,
+        cols: 16,
+        freeze_header: freeze,
+        col_widths: { 0: 220, 1: 140, 2: 120, 3: 130 },
+        cells: {
+          A1: { raw: "Đầu việc", display: "Đầu việc", style: hdr },
+          B1: { raw: "Người phụ trách", display: "Người phụ trách", style: hdr },
+          C1: { raw: "Hạn chót", display: "Hạn chót", style: hdr },
+          D1: { raw: "Trạng thái", display: "Trạng thái", style: hdr },
+          A2: { raw: "Hoàn thiện báo cáo tháng", display: "Hoàn thiện báo cáo tháng", style: { bold: false, italic: false } },
+          B2: { raw: "Cá nhân", display: "Cá nhân", style: { bold: false, italic: false } },
+          C2: { raw: "20/12/2026", display: "20/12/2026", style: { bold: false, italic: false, align: "center" } },
+          D2: { raw: "Xong", display: "Xong", style: { bold: true, italic: false, align: "center", bg: "#dcfce7", color: "#166534" } },
+          A3: { raw: "Tổng hợp chi phí quý 4", display: "Tổng hợp chi phí quý 4", style: { bold: false, italic: false } },
+          B3: { raw: "Cá nhân", display: "Cá nhân", style: { bold: false, italic: false } },
+          C3: { raw: "25/12/2026", display: "25/12/2026", style: { bold: false, italic: false, align: "center" } },
+          D3: { raw: "Đang làm", display: "Đang làm", style: { bold: false, italic: false, align: "center", bg: "#fef9c3" } },
+          A5: { raw: "Số việc đã Xong", display: "Số việc đã Xong", style: { bold: true, italic: false } },
+          B5: { raw: '=COUNTIF(D2:D4,"Xong")', display: "1", style: { bold: true, italic: false, align: "right" } },
+        },
+      },
+    ],
+  };
+}
 
 export default function App() {
+  const [settings, setSettings] = useState<SheetSettings>(() => loadSheetSettings());
+  const [showStartScreen, setShowStartScreen] = useState<boolean>(() => loadSheetSettings().showStartScreen);
+  const [hasEntered, setHasEntered] = useState(false);
+  const [recentFiles, setRecentFiles] = useState<SheetRecentFile[]>(() => loadSheetRecent());
+
   const [wb, setWb] = useState<WorkbookData>(() => createSampleWorkbook());
   const [sheetIdx, setSheetIdx] = useState(0);
   const [dirty, setDirty] = useState(false);
@@ -69,21 +119,32 @@ export default function App() {
   const activeKey = cellKey(activePos.r, activePos.c);
   const activeCell = sheet.cells[activeKey];
 
+  const openWorkbookFromPath = useCallback(async (filePath: string) => {
+    try {
+      const loaded = await sheetApi.open(filePath);
+      setWb(loaded);
+      setSheetIdx(0);
+      setDirty(false);
+      setShowStartScreen(false);
+      setHasEntered(true);
+      setRecentFiles(recordSheetRecent(filePath));
+      setStatusMsg(`Đã mở: ${loaded.title}`);
+    } catch (err) {
+      await message(String(err), { title: "Lỗi mở bảng tính", kind: "error" });
+    }
+  }, []);
+
   // Recalculate initial sample workbook via Rust on startup & handle CLI file arg
   useEffect(() => {
     sheetApi
       .getInitialFile()
       .then((filePath) => {
         if (filePath) {
-          sheetApi.open(filePath).then((loaded) => {
-            setWb(loaded);
-            setSheetIdx(0);
-            setDirty(false);
-          });
+          openWorkbookFromPath(filePath);
         }
       })
       .catch(() => {});
-  }, []);
+  }, [openWorkbookFromPath]);
 
   // Close guard
   useEffect(() => {
@@ -241,15 +302,7 @@ export default function App() {
       filters: [{ name: "Bảng tính", extensions: ["xlsx", "xls", "ods", "csv", "rosheet"] }],
     });
     if (typeof selected === "string") {
-      try {
-        const loaded = await sheetApi.open(selected);
-        setWb(loaded);
-        setSheetIdx(0);
-        setDirty(false);
-        setStatusMsg(`Đã mở: ${loaded.title}`);
-      } catch (err) {
-        await message(String(err), { title: "Lỗi mở bảng tính", kind: "error" });
-      }
+      await openWorkbookFromPath(selected);
     }
   };
 
@@ -269,6 +322,7 @@ export default function App() {
       await sheetApi.save(target, wb, ext);
       const newTitle = target.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") || wb.title;
       setWb((prev) => ({ ...prev, path: target, title: newTitle, format: ext }));
+      setRecentFiles(recordSheetRecent(target));
       setDirty(false);
       setStatusMsg(`Đã lưu: ${target}`);
     } catch (err) {
@@ -388,19 +442,33 @@ export default function App() {
     <div className="app-root" onMouseUp={() => setDraggingSel(false)}>
       <header className="topbar no-print">
         <div className="brand">
+          <button
+            type="button"
+            className={`btn btn-icon ${showStartScreen ? "active" : ""}`}
+            onClick={() => setShowStartScreen((v) => !v)}
+            title="Màn hình Khởi động (Trang chủ / Tạo mới / Tệp gần đây / Cài đặt)"
+          >
+            <Home size={15} />
+          </button>
           <span className="brand-badge">S</span>
           <span>Sheet Studio</span>
-          <span style={{ fontSize: 12.5, fontWeight: 400, color: "var(--text-muted)" }}>
-            — {wb.title} {dirty ? "• Chưa lưu" : ""}
-          </span>
+          {!showStartScreen && (
+            <span style={{ fontSize: 12.5, fontWeight: 400, color: "var(--text-muted)" }}>
+              — {wb.title} {dirty ? "• Chưa lưu" : ""}
+            </span>
+          )}
         </div>
         <div style={{ display: "flex", gap: 6 }}>
-          <button type="button" className="btn" onClick={() => setChartOpen(true)}>
-            <BarChart3 size={14} /> Biểu đồ
-          </button>
-          <button type="button" className={`btn ${aiOpen ? "btn-primary" : ""}`} onClick={() => setAiOpen((v) => !v)}>
-            <Sparkles size={14} /> Trợ lý AI
-          </button>
+          {!showStartScreen && (
+            <>
+              <button type="button" className="btn" onClick={() => setChartOpen(true)}>
+                <BarChart3 size={14} /> Biểu đồ
+              </button>
+              <button type="button" className={`btn ${aiOpen ? "btn-primary" : ""}`} onClick={() => setAiOpen((v) => !v)}>
+                <Sparkles size={14} /> Trợ lý AI
+              </button>
+            </>
+          )}
           <button
             type="button"
             className="btn btn-icon"
@@ -411,6 +479,59 @@ export default function App() {
           </button>
         </div>
       </header>
+
+      {showStartScreen ? (
+        <SheetStartScreen
+          recentFiles={recentFiles}
+          theme={theme}
+          settings={settings}
+          hasActiveWork={hasEntered || dirty}
+          onUpdateSettings={(next) => {
+            setSettings(next);
+            saveSheetSettings(next);
+          }}
+          onToggleTheme={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
+          onCreateBlank={() => {
+            setWb({
+              path: null,
+              title: "Bảng tính mới",
+              format: "rosheet",
+              sheets: [
+                {
+                  name: "Sheet1",
+                  rows: 50,
+                  cols: 20,
+                  cells: {},
+                  col_widths: {},
+                  freeze_header: settings.defaultFreezeHeader,
+                },
+              ],
+            });
+            setSheetIdx(0);
+            setDirty(false);
+            setShowStartScreen(false);
+            setHasEntered(true);
+          }}
+          onCreateBudgetTemplate={() => {
+            setWb(createSampleWorkbook());
+            setSheetIdx(0);
+            setDirty(false);
+            setShowStartScreen(false);
+            setHasEntered(true);
+          }}
+          onCreateTasksTemplate={() => {
+            setWb(createTasksWorkbook(settings.defaultFreezeHeader));
+            setSheetIdx(0);
+            setDirty(false);
+            setShowStartScreen(false);
+            setHasEntered(true);
+          }}
+          onOpenFilePath={openWorkbookFromPath}
+          onClearRecent={() => setRecentFiles(clearSheetRecent())}
+          onResumeWorkspace={() => setShowStartScreen(false)}
+        />
+      ) : (
+      <>
 
       <div className="toolbar no-print">
         <button type="button" className="btn" onClick={handleNew}>
@@ -767,6 +888,8 @@ export default function App() {
       </footer>
 
       <ChartModal open={chartOpen} sheet={sheet} onClose={() => setChartOpen(false)} />
+      </>
+      )}
     </div>
   );
 }

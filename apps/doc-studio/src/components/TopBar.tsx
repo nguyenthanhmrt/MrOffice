@@ -1,10 +1,12 @@
-import { FileText, FileType2, Image as ImageIcon, History, Moon, Sun } from "lucide-react";
+import { FileText, FileType2, History, Home, Image as ImageIcon, Moon, Sun } from "lucide-react";
 import { AppMode } from "../lib/tauriApi";
 import { ThemeMode } from "../lib/storage";
 
 interface TopBarProps {
   mode: AppMode;
   onModeChange: (mode: AppMode) => void;
+  showStartScreen: boolean;
+  onToggleStartScreen: () => void;
   dirtyDoc: boolean;
   dirtyImage: boolean;
   theme: ThemeMode;
@@ -15,6 +17,8 @@ interface TopBarProps {
 export function TopBar({
   mode,
   onModeChange,
+  showStartScreen,
+  onToggleStartScreen,
   dirtyDoc,
   dirtyImage,
   theme,
@@ -24,6 +28,14 @@ export function TopBar({
   return (
     <header className="topbar no-print">
       <div className="topbar-brand">
+        <button
+          type="button"
+          className={`btn btn-icon ${showStartScreen ? "active" : ""}`}
+          onClick={onToggleStartScreen}
+          title="Màn hình Khởi động (Trang chủ / Tạo mới / Tệp gần đây / Cài đặt)"
+        >
+          <Home size={15} />
+        </button>
         <span className="brand-badge">D</span>
         <span>Doc Studio</span>
       </div>

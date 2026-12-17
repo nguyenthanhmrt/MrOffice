@@ -14,11 +14,22 @@ import {
 } from "./lib/storage";
 import { TopBar } from "./components/TopBar";
 import { RecentFilesModal } from "./components/RecentFilesModal";
+import {
+  AppSettings,
+  loadAppSettings,
+  saveAppSettings,
+  StartScreen,
+} from "./components/StartScreen";
 import { DocumentModule } from "./modules/document/DocumentModule";
+import { DocTemplate } from "./modules/document/templates";
 import { PdfModule } from "./modules/pdf/PdfModule";
 import { ImageModule } from "./modules/image/ImageModule";
 
 export default function App() {
+  const [settings, setSettings] = useState<AppSettings>(() => loadAppSettings());
+  const [showStartScreen, setShowStartScreen] = useState<boolean>(() => loadAppSettings().showStartScreen);
+  const [hasEnteredWorkspace, setHasEnteredWorkspace] = useState(false);
+
   const [mode, setMode] = useState<AppMode>("document");
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
   const [recentFiles, setRecentFiles] = useState<RecentFile[]>(() => loadRecentFiles());
@@ -32,14 +43,25 @@ export default function App() {
   const [pendingPdfPath, setPendingPdfPath] = useState<string | null>(null);
   const [pendingImagePath, setPendingImagePath] = useState<string | null>(null);
   const [pendingInsertImage, setPendingInsertImage] = useState<string | null>(null);
+  const [pendingTemplate, setPendingTemplate] = useState<DocTemplate | null>(null);
+  const [pendingNewBlank, setPendingNewBlank] = useState(0);
 
-  const openPathInModule = useCallback((filePath: string) => {
-    const detected = detectModeFromPath(filePath);
-    setMode(detected);
-    if (detected === "document") setPendingDocPath(filePath);
-    else if (detected === "pdf") setPendingPdfPath(filePath);
-    else setPendingImagePath(filePath);
+  const enterWorkspace = useCallback((targetMode: AppMode) => {
+    setMode(targetMode);
+    setShowStartScreen(false);
+    setHasEnteredWorkspace(true);
   }, []);
+
+  const openPathInModule = useCallback(
+    (filePath: string) => {
+      const detected = detectModeFromPath(filePath);
+      enterWorkspace(detected);
+      if (detected === "document") setPendingDocPath(filePath);
+      else if (detected === "pdf") setPendingPdfPath(filePath);
+      else setPendingImagePath(filePath);
+    },
+    [enterWorkspace]
+  );
 
   useEffect(() => {
     dirtyRef.current = { doc: dirtyDoc, image: dirtyImage };
@@ -50,11 +72,16 @@ export default function App() {
     saveTheme(theme);
   }, [theme]);
 
+  const handleUpdateSettings = useCallback((next: AppSettings) => {
+    setSettings(next);
+    saveAppSettings(next);
+  }, []);
+
   const handleRecordRecent = useCallback((path: string, m: AppMode) => {
     setRecentFiles(recordRecentFile(path, m));
   }, []);
 
-  // Handle startup CLI file argument (Windows "Open With" / drag onto .exe)
+  // Handle startup CLI file argument (skip Start Screen if launched with a file)
   useEffect(() => {
     tauriApi
       .getInitialFile()
@@ -63,9 +90,7 @@ export default function App() {
           openPathInModule(filePath);
         }
       })
-      .catch(() => {
-        // Running outside Tauri (e.g. Vite browser preview)
-      });
+      .catch(() => {});
   }, [openPathInModule]);
 
   // Warn before closing window if unsaved document or image changes exist
@@ -90,9 +115,7 @@ export default function App() {
           unlisten = fn;
         })
         .catch(() => {});
-    } catch {
-      // Ignore outside Tauri runtime
-    }
+    } catch {}
     return () => {
       if (unlisten) unlisten();
     };
@@ -102,7 +125,9 @@ export default function App() {
     <div className="app-root">
       <TopBar
         mode={mode}
-        onModeChange={setMode}
+        onModeChange={(m) => enterWorkspace(m)}
+        showStartScreen={showStartScreen}
+        onToggleStartScreen={() => setShowStartScreen((v) => !v)}
         dirtyDoc={dirtyDoc}
         dirtyImage={dirtyImage}
         theme={theme}
@@ -110,12 +135,40 @@ export default function App() {
         onOpenRecent={() => setRecentOpen(true)}
       />
 
-      <main className="workspace-area">
+      {showStartScreen ? (
+        <StartScreen
+          recentFiles={recentFiles}
+          theme={theme}
+          settings={settings}
+          hasActiveWork={hasEnteredWorkspace || dirtyDoc || dirtyImage}
+          onUpdateSettings={handleUpdateSettings}
+          onToggleTheme={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
+          onCreateBlankDoc={() => {
+            setPendingNewBlank((n) => n + 1);
+            enterWorkspace("document");
+          }}
+          onCreateFromTemplate={(tpl) => {
+            setPendingTemplate(tpl);
+            enterWorkspace("document");
+          }}
+          onOpenFilePath={openPathInModule}
+          onOpenMode={(m) => enterWorkspace(m)}
+          onClearRecent={() => setRecentFiles(clearRecentFiles())}
+          onResumeWorkspace={() => setShowStartScreen(false)}
+        />
+      ) : null}
+
+      <main className="workspace-area" style={showStartScreen ? { display: "none" } : undefined}>
         <section className={`module-pane ${mode === "document" ? "" : "hidden"}`}>
           <DocumentModule
-            active={mode === "document"}
+            active={!showStartScreen && mode === "document"}
             externalFilePath={pendingDocPath}
             onExternalFileConsumed={() => setPendingDocPath(null)}
+            pendingTemplate={pendingTemplate}
+            onPendingTemplateConsumed={() => setPendingTemplate(null)}
+            pendingNewBlank={pendingNewBlank}
+            defaultIme={settings.defaultIme}
+            autoSaveEnabled={settings.autoSaveDraft}
             pendingInsertImage={pendingInsertImage}
             onPendingImageConsumed={() => setPendingInsertImage(null)}
             onDirtyChange={setDirtyDoc}
@@ -139,11 +192,11 @@ export default function App() {
             onRecordRecent={(p) => handleRecordRecent(p, "image")}
             onInsertImageToDoc={(dataUrl) => {
               setPendingInsertImage(dataUrl);
-              setMode("document");
+              enterWorkspace("document");
             }}
             onOpenPdfPath={(pdfPath) => {
               setPendingPdfPath(pdfPath);
-              setMode("pdf");
+              enterWorkspace("pdf");
             }}
           />
         </section>
