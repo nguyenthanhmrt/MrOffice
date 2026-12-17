@@ -117,6 +117,16 @@ export interface ImageTransformOps {
   grayscale: boolean;
 }
 
+export interface OnlineScriptResult {
+  id: string;
+  name: string;
+  description: string;
+  author: string;
+  stars: number;
+  html_url: string;
+  raw_url: string;
+}
+
 export const tauriApi = {
   getInitialFile: () => invoke<string | null>("get_initial_file"),
 
@@ -125,6 +135,11 @@ export const tauriApi = {
     invoke<string>("ai_transcribe_audio", { request }),
   aiCheckStatus: (request: AiStatusRequest) =>
     invoke<AiStatusInfo>("ai_check_status", { request }),
+
+  scriptsSearchOnline: (query: string) =>
+    invoke<OnlineScriptResult[]>("scripts_search_online", { query }),
+  scriptsFetchUrl: (url: string) =>
+    invoke<string>("scripts_fetch_url", { url }),
 
   docOpen: (path: string, password?: string) =>
     invoke<DocumentPayload>("doc_open", { path, password }),

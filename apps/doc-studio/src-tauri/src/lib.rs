@@ -36,6 +36,8 @@ pub fn run() {
             commands::ai::ai_chat,
             commands::ai::ai_transcribe_audio,
             commands::ai::ai_check_status,
+            commands::scripts::scripts_search_online,
+            commands::scripts::scripts_fetch_url,
             commands::document::doc_open,
             commands::document::doc_save,
             commands::document::doc_mail_merge,

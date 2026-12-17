@@ -1,7 +1,24 @@
 import { useState } from "react";
 import { Editor } from "@tiptap/react";
-import { Code2, Maximize2, Play, Plus, Save, Search, Trash2, X } from "lucide-react";
+import {
+  Code2,
+  Download,
+  Globe,
+  Link2,
+  Loader2,
+  Maximize2,
+  Play,
+  Plus,
+  Save,
+  Search,
+  Sparkles,
+  Star,
+  Trash2,
+  X,
+} from "lucide-react";
 import { BUILTIN_SCRIPTS, SCRIPT_CATEGORIES, UserScript } from "./scriptTemplates";
+import { OnlineScriptResult, tauriApi } from "../../lib/tauriApi";
+import { getActiveAiCredentials, loadAiConfig } from "../../lib/aiConfig";
 
 const SCRIPTS_KEY = "doc_studio_user_scripts_v1";
 
@@ -16,6 +33,11 @@ function loadCustomScripts(): UserScript[] {
   }
 }
 
+function extractJsCode(raw: string): string {
+  const fence = raw.match(/```(?:javascript|js)?\s*\n([\s\S]*?)```/i);
+  return (fence ? fence[1] : raw).trim();
+}
+
 interface ScriptPanelProps {
   open: boolean;
   editor: Editor | null;
@@ -25,6 +47,7 @@ interface ScriptPanelProps {
 export function ScriptPanel({ open, editor, onClose }: ScriptPanelProps) {
   const [customScripts, setCustomScripts] = useState<UserScript[]>(() => loadCustomScripts());
   const allScripts = [...BUILTIN_SCRIPTS, ...customScripts];
+  const [activeTab, setActiveTab] = useState<"library" | "online">("library");
   const [selectedId, setSelectedId] = useState<string>(BUILTIN_SCRIPTS[0].id);
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -35,6 +58,16 @@ export function ScriptPanel({ open, editor, onClose }: ScriptPanelProps) {
   const [editCode, setEditCode] = useState(current.code);
   const [logs, setLogs] = useState<string[]>([]);
 
+  // Online / AI states
+  const [aiPrompt, setAiPrompt] = useState("");
+  const [aiLoading, setAiLoading] = useState(false);
+  const [onlineQuery, setOnlineQuery] = useState("vietnamese text formatter");
+  const [onlineLoading, setOnlineLoading] = useState(false);
+  const [onlineResults, setOnlineResults] = useState<OnlineScriptResult[]>([]);
+  const [importUrl, setImportUrl] = useState("");
+  const [urlLoading, setUrlLoading] = useState(false);
+  const [onlineMsg, setOnlineMsg] = useState("");
+
   if (!open) return null;
 
   const filteredScripts = allScripts.filter((s) => {
@@ -43,7 +76,8 @@ export function ScriptPanel({ open, editor, onClose }: ScriptPanelProps) {
     const matchQ =
       !q ||
       s.name.toLowerCase().includes(q) ||
-      s.description.toLowerCase().includes(q);
+      s.description.toLowerCase().includes(q) ||
+      (s.tags && s.tags.some((t) => t.toLowerCase().includes(q)));
     return matchCat && matchQ;
   });
 
@@ -59,6 +93,7 @@ export function ScriptPanel({ open, editor, onClose }: ScriptPanelProps) {
     setEditName(s.name);
     setEditCode(s.code);
     setLogs([]);
+    setActiveTab("library");
   };
 
   const handleNewScript = () => {
@@ -143,13 +178,103 @@ doc.log('Xin chào từ Script!');`,
     }
   };
 
-  const editorBody = (
+  const handleGenerateWithAi = async () => {
+    const req = aiPrompt.trim();
+    if (!req) return;
+    setAiLoading(true);
+    setOnlineMsg("");
+    try {
+      const cfg = loadAiConfig();
+      const active = getActiveAiCredentials(cfg);
+      const systemPrompt = [
+        "Bạn là chuyên gia viết Macro JavaScript cho trình soạn thảo Doc Studio.",
+        "Chỉ trả về duy nhất mã JavaScript thuần (không giải thích thừa), dùng đối tượng `doc` có sẵn các hàm:",
+        "- doc.getText(): lấy toàn bộ chữ thuần",
+        "- doc.getHtml(): lấy HTML toàn tài liệu",
+        "- doc.setHtml(html): ghi đè HTML toàn tài liệu",
+        "- doc.insertText(htmlOrText): chèn tại vị trí con trỏ",
+        "- doc.getSelectedText(): lấy đoạn đang bôi đen",
+        "- doc.replaceSelection(htmlOrText): thay thế đoạn đang bôi đen",
+        "- doc.replaceAll(from, to): tìm & thay thế toàn bài (an toàn không làm hỏng thẻ HTML)",
+        "- doc.log(msg): in thông báo kết quả bằng tiếng Việt",
+      ].join("\n");
+
+      const reply = await tauriApi.aiChat({
+        provider: active.provider,
+        base_url: active.baseUrl,
+        api_key: active.apiKey,
+        model: active.model,
+        system_prompt: systemPrompt,
+        user_prompt: `Viết script cho yêu cầu sau: ${req}`,
+      });
+
+      const code = extractJsCode(reply);
+      const item: UserScript = {
+        id: `ai-${Date.now()}`,
+        name: `AI: ${req.slice(0, 46)}`,
+        category: "online",
+        description: `Tạo tự động bởi AI (${active.model})`,
+        code,
+      };
+      saveCustomList([...customScripts, item]);
+      selectScript(item);
+      setLogs(["AI đã tạo xong script và lưu vào mục Tải từ Online / AI. Nhấn Chạy để thử!"]);
+      setAiPrompt("");
+    } catch (err) {
+      setOnlineMsg(`Lỗi AI: ${String(err)}`);
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleSearchGithub = async () => {
+    if (!onlineQuery.trim()) return;
+    setOnlineLoading(true);
+    setOnlineMsg("");
+    try {
+      const items = await tauriApi.scriptsSearchOnline(onlineQuery);
+      setOnlineResults(items);
+      if (items.length === 0) setOnlineMsg("Không tìm thấy kho script phù hợp trên GitHub.");
+    } catch (err) {
+      setOnlineMsg(String(err));
+    } finally {
+      setOnlineLoading(false);
+    }
+  };
+
+  const handleImportFromUrl = async (urlToFetch?: string, suggestedName?: string) => {
+    const target = (urlToFetch ?? importUrl).trim();
+    if (!target) return;
+    setUrlLoading(true);
+    setOnlineMsg("");
+    try {
+      const code = await tauriApi.scriptsFetchUrl(target);
+      const item: UserScript = {
+        id: `online-${Date.now()}`,
+        name: suggestedName ? `Online: ${suggestedName}` : `Online: ${target.split("/").pop() || "script.js"}`,
+        category: "online",
+        description: `Tải từ ${target}`,
+        sourceUrl: target,
+        code,
+      };
+      saveCustomList([...customScripts, item]);
+      selectScript(item);
+      setLogs([`Đã tải script từ ${target} và lưu dùng offline.`]);
+      if (!urlToFetch) setImportUrl("");
+    } catch (err) {
+      setOnlineMsg(`Không tải được script: ${String(err)}`);
+    } finally {
+      setUrlLoading(false);
+    }
+  };
+
+  const libraryView = (
     <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: expanded ? "row" : "column", gap: 10, padding: 12, overflow: "hidden" }}>
       {/* Template browser */}
       <div
         style={{
-          width: expanded ? 290 : "100%",
-          maxHeight: expanded ? "100%" : 210,
+          width: expanded ? 320 : "100%",
+          maxHeight: expanded ? "100%" : 220,
           display: "flex",
           flexDirection: "column",
           gap: 6,
@@ -219,6 +344,11 @@ doc.log('Xin chào từ Script!');`,
               <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 1 }}>{s.description}</div>
             </button>
           ))}
+          {filteredScripts.length === 0 && (
+            <div style={{ padding: 12, fontSize: 12, color: "var(--text-muted)", textAlign: "center" }}>
+              Không có mẫu khớp "{searchQuery}". Thử chuyển sang tab <strong>Tìm Online & AI</strong> để tạo ngay!
+            </div>
+          )}
         </div>
       </div>
 
@@ -251,111 +381,259 @@ doc.log('Xin chào từ Script!');`,
           }}
         />
 
-        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-          <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={handleRun} title="Chạy script (Ctrl+Enter)">
-            <Play size={14} /> Chạy Script (Ctrl+Enter)
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+          <button type="button" className="btn btn-primary" onClick={handleRun} title="Chạy script (Ctrl+Enter)">
+            <Play size={13} /> Chạy
           </button>
-          <button type="button" className="btn" onClick={handleSaveCurrent} title="Lưu script">
-            <Save size={14} /> Lưu
+          <button
+            type="button"
+            className="btn"
+            onClick={handleSaveCurrent}
+            title={current.builtin ? "Lưu thành bản tùy chỉnh mới" : "Lưu thay đổi"}
+          >
+            <Save size={13} /> {current.builtin ? "Lưu bản sao" : "Lưu"}
           </button>
           {!current.builtin && (
-            <button type="button" className="btn btn-icon" onClick={handleDeleteCurrent} title="Xóa script" style={{ color: "var(--danger)" }}>
-              <Trash2 size={14} />
+            <button type="button" className="btn btn-icon" onClick={handleDeleteCurrent} title="Xóa script này">
+              <Trash2 size={13} />
             </button>
           )}
+          <span style={{ fontSize: 11, color: "var(--text-muted)", marginLeft: "auto" }}>
+            Ctrl+Enter để chạy
+          </span>
+        </div>
+
+        <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
+          API: <code>doc.getText()</code>, <code>doc.getHtml()</code>, <code>doc.setHtml()</code>, <code>doc.insertText()</code>, <code>doc.getSelectedText()</code>, <code>doc.replaceSelection()</code>, <code>doc.replaceAll()</code>, <code>doc.log()</code>
         </div>
 
         {logs.length > 0 && (
           <div
             style={{
-              padding: 8,
+              background: "#0f172a",
+              color: "#e2e8f0",
               borderRadius: 6,
-              background: "var(--bg-surface-2)",
-              border: "1px solid var(--border)",
+              padding: 8,
               fontFamily: "Consolas, monospace",
-              fontSize: 12,
-              whiteSpace: "pre-wrap",
-              maxHeight: 130,
+              fontSize: 11,
+              maxHeight: 140,
               overflowY: "auto",
+              whiteSpace: "pre-wrap",
             }}
           >
-            {logs.join("\n")}
+            {logs.map((l, i) => (
+              <div key={i}>&gt; {l}</div>
+            ))}
           </div>
         )}
       </div>
     </div>
   );
 
+  const onlineView = (
+    <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 14 }}>
+      {/* 1. AI Script Generator */}
+      <div style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 10, background: "var(--bg-surface-2)", display: "flex", flexDirection: "column", gap: 8 }}>
+        <div style={{ fontSize: 12, fontWeight: 700, display: "flex", alignItems: "center", gap: 6, color: "var(--accent)" }}>
+          <Sparkles size={14} /> Tạo Script / Macro tự động bằng AI
+        </div>
+        <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
+          Mô tả thao tác muốn tự động hóa (dùng API Key Gemini / Claude / OpenAI / Groq đã cài).
+        </div>
+        <textarea
+          className="input-field"
+          rows={2}
+          style={{ fontSize: 12, resize: "vertical" }}
+          placeholder="VD: Tự động bôi đậm tất cả chữ 'Điều 1', 'Điều 2' và đổi sang màu xanh..."
+          value={aiPrompt}
+          onChange={(e) => setAiPrompt(e.target.value)}
+        />
+        <button type="button" className="btn btn-primary" onClick={handleGenerateWithAi} disabled={aiLoading || !aiPrompt.trim()}>
+          {aiLoading ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
+          {aiLoading ? "Đang viết script..." : "AI Viết & Nạp vào trình sửa"}
+        </button>
+      </div>
+
+      {/* 2. Import from URL */}
+      <div style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 10, background: "var(--bg-surface-2)", display: "flex", flexDirection: "column", gap: 8 }}>
+        <div style={{ fontSize: 12, fontWeight: 700, display: "flex", alignItems: "center", gap: 6 }}>
+          <Link2 size={14} /> Tải trực tiếp từ URL (GitHub / Gist / .js)
+        </div>
+        <div style={{ display: "flex", gap: 6 }}>
+          <input
+            className="input-field"
+            style={{ flex: 1, fontSize: 12 }}
+            placeholder="https://github.com/.../script.js hoặc raw URL"
+            value={importUrl}
+            onChange={(e) => setImportUrl(e.target.value)}
+          />
+          <button type="button" className="btn" onClick={() => handleImportFromUrl()} disabled={urlLoading || !importUrl.trim()}>
+            {urlLoading ? <Loader2 size={13} className="spin" /> : <Download size={13} />} Tải
+          </button>
+        </div>
+      </div>
+
+      {/* 3. Search GitHub Online */}
+      <div style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 10, background: "var(--bg-surface-2)", display: "flex", flexDirection: "column", gap: 8 }}>
+        <div style={{ fontSize: 12, fontWeight: 700, display: "flex", alignItems: "center", gap: 6 }}>
+          <Globe size={14} /> Tìm kho Script JavaScript Online (GitHub)
+        </div>
+        <div style={{ display: "flex", gap: 6 }}>
+          <input
+            className="input-field"
+            style={{ flex: 1, fontSize: 12 }}
+            placeholder="Nhập từ khóa (vd: vietnamese slug, markdown table, text clean)..."
+            value={onlineQuery}
+            onChange={(e) => setOnlineQuery(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") handleSearchGithub(); }}
+          />
+          <button type="button" className="btn btn-primary" onClick={handleSearchGithub} disabled={onlineLoading}>
+            {onlineLoading ? <Loader2 size={13} className="spin" /> : <Search size={13} />} Tìm
+          </button>
+        </div>
+
+        {onlineMsg && (
+          <div style={{ fontSize: 12, color: "#ef4444", padding: "6px 8px", background: "rgba(239,68,68,0.1)", borderRadius: 6 }}>
+            {onlineMsg}
+          </div>
+        )}
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          {onlineResults.map((item) => (
+            <div
+              key={item.id}
+              style={{
+                border: "1px solid var(--border)",
+                borderRadius: 6,
+                padding: 8,
+                background: "var(--bg-surface)",
+                display: "flex",
+                flexDirection: "column",
+                gap: 4,
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                <strong style={{ fontSize: 12 }}>{item.name}</strong>
+                <span style={{ fontSize: 11, color: "var(--text-muted)", display: "flex", alignItems: "center", gap: 3 }}>
+                  <Star size={11} /> {item.stars}
+                </span>
+              </div>
+              <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{item.description}</div>
+              <div style={{ display: "flex", gap: 6, marginTop: 2 }}>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ fontSize: 11, padding: "3px 8px" }}
+                  onClick={() => handleImportFromUrl(item.raw_url, item.name)}
+                  disabled={urlLoading}
+                >
+                  <Download size={11} /> Nạp index.js
+                </button>
+                <a
+                  href={item.html_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn"
+                  style={{ fontSize: 11, padding: "3px 8px", textDecoration: "none" }}
+                >
+                  Mở GitHub
+                </a>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+
+  const headerBar = (
+    <div style={{ borderBottom: "1px solid var(--border)" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 12px" }}>
+        <strong style={{ fontSize: 13, display: "flex", alignItems: "center", gap: 6 }}>
+          <Code2 size={15} /> Trình Edit Script ({allScripts.length} mẫu)
+        </strong>
+        <div style={{ display: "flex", gap: 4 }}>
+          <button
+            type="button"
+            className="btn btn-icon"
+            onClick={() => setExpanded((v) => !v)}
+            title={expanded ? "Thu nhỏ về thanh bên" : "Mở rộng toàn màn hình"}
+          >
+            <Maximize2 size={14} />
+          </button>
+          <button type="button" className="btn btn-icon" onClick={onClose}>
+            <X size={15} />
+          </button>
+        </div>
+      </div>
+      <div style={{ display: "flex", gap: 4, padding: "0 12px 8px" }}>
+        <button
+          type="button"
+          className={`btn ${activeTab === "library" ? "btn-primary" : ""}`}
+          style={{ flex: 1, fontSize: 12, padding: "5px 8px" }}
+          onClick={() => setActiveTab("library")}
+        >
+          Thư viện ({allScripts.length})
+        </button>
+        <button
+          type="button"
+          className={`btn ${activeTab === "online" ? "btn-primary" : ""}`}
+          style={{ flex: 1, fontSize: 12, padding: "5px 8px" }}
+          onClick={() => setActiveTab("online")}
+        >
+          <Globe size={12} /> Tìm Online & AI
+        </button>
+      </div>
+    </div>
+  );
+
   if (expanded) {
     return (
-      <div className="modal-backdrop no-print" onClick={() => setExpanded(false)}>
+      <div
+        style={{
+          position: "fixed",
+          inset: 0,
+          background: "rgba(15, 23, 42, 0.55)",
+          zIndex: 60,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 24,
+        }}
+      >
         <div
-          className="modal-card"
-          style={{ width: "min(960px, 95vw)", height: "min(680px, 90vh)" }}
-          onClick={(e) => e.stopPropagation()}
+          style={{
+            width: "min(1060px, 96vw)",
+            height: "min(760px, 92vh)",
+            background: "var(--bg-surface)",
+            border: "1px solid var(--border)",
+            borderRadius: 10,
+            boxShadow: "0 20px 50px rgba(0,0,0,0.35)",
+            display: "flex",
+            flexDirection: "column",
+            overflow: "hidden",
+          }}
         >
-          <div className="modal-header">
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <Code2 size={16} color="var(--accent)" /> Trình Edit Script — {BUILTIN_SCRIPTS.length} mẫu có sẵn
-            </span>
-            <div style={{ display: "flex", gap: 6 }}>
-              <button type="button" className="btn" onClick={() => setExpanded(false)}>
-                Thu gọn về bảng bên
-              </button>
-              <button type="button" className="btn btn-icon" onClick={onClose}>
-                <X size={15} />
-              </button>
-            </div>
-          </div>
-          {editorBody}
+          {headerBar}
+          {activeTab === "library" ? libraryView : onlineView}
         </div>
       </div>
     );
   }
 
   return (
-    <aside
-      className="no-print"
+    <div
       style={{
-        width: 360,
+        width: 390,
         borderLeft: "1px solid var(--border)",
         background: "var(--bg-surface)",
         display: "flex",
         flexDirection: "column",
-        flexShrink: 0,
-        overflow: "hidden",
+        height: "100%",
       }}
     >
-      <div
-        style={{
-          padding: "10px 12px",
-          borderBottom: "1px solid var(--border)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          fontWeight: 700,
-          fontSize: 13.5,
-        }}
-      >
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-          <Code2 size={15} color="var(--accent)" /> Script ({BUILTIN_SCRIPTS.length} mẫu)
-        </span>
-        <div style={{ display: "flex", gap: 4 }}>
-          <button
-            type="button"
-            className="btn btn-icon"
-            onClick={() => setExpanded(true)}
-            title="Phóng to trình soạn thảo Script"
-            style={{ width: 26, height: 26, minWidth: 26 }}
-          >
-            <Maximize2 size={13} />
-          </button>
-          <button type="button" className="btn btn-icon" onClick={onClose} style={{ width: 26, height: 26, minWidth: 26 }}>
-            <X size={14} />
-          </button>
-        </div>
-      </div>
-      {editorBody}
-    </aside>
+      {headerBar}
+      {activeTab === "library" ? libraryView : onlineView}
+    </div>
   );
 }
