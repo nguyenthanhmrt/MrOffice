@@ -40,6 +40,10 @@ pub fn run() {
             commands::pdf::images_to_pdf,
             commands::pdf::pdf_merge,
             commands::pdf::pdf_split,
+            commands::image::image_inspect,
+            commands::image::image_transform,
+            commands::image::image_save,
+            commands::image::image_data_url_to_pdf,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Doc Studio");
