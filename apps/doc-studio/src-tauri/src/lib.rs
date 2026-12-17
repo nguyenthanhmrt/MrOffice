@@ -35,6 +35,11 @@ pub fn run() {
             get_initial_file,
             commands::document::doc_open,
             commands::document::doc_save,
+            commands::pdf::pdf_info,
+            commands::pdf::pdf_read_bytes,
+            commands::pdf::images_to_pdf,
+            commands::pdf::pdf_merge,
+            commands::pdf::pdf_split,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Doc Studio");
