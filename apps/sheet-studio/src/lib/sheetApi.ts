@@ -32,6 +32,7 @@ export interface WorkbookData {
 }
 
 export interface AiRequest {
+  provider?: string;
   base_url: string;
   api_key: string;
   model: string;

@@ -9,10 +9,12 @@ import {
   ArrowUpZA,
   BarChart3,
   Bold,
+  Code2,
   FileDown,
   FilePlus2,
   Filter,
   FolderOpen,
+  FunctionSquare,
   Globe,
   Home,
   Italic,
@@ -44,7 +46,10 @@ import {
   WorkbookData,
 } from "./lib/sheetApi";
 import { ChartModal } from "./components/ChartModal";
+import { FormulaPickerModal } from "./components/FormulaPickerModal";
 import { SheetAiPanel } from "./components/SheetAiPanel";
+import { SheetMacroPanel } from "./components/SheetMacroPanel";
+import { runSheetMacro } from "./lib/sheetMacros";
 import {
   clearSheetRecent,
   loadSheetRecent,
@@ -124,9 +129,12 @@ export default function App() {
   const [filterText, setFilterText] = useState("");
   const [showFilter, setShowFilter] = useState(false);
   const [chartOpen, setChartOpen] = useState(false);
+  const [formulaModalOpen, setFormulaModalOpen] = useState(false);
+  const [macroOpen, setMacroOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [undoSnapshot, setUndoSnapshot] = useState<SheetData | null>(null);
   const [statusMsg, setStatusMsg] = useState(() =>
-    lang === "en" ? "Ready (Rust Formula Engine)" : "Sẵn sàng (Engine công thức Rust)"
+    lang === "en" ? "Ready (Rust Formula Engine — 58 functions)" : "Sẵn sàng (Engine công thức Rust — 58 hàm)"
   );
 
   const sheet: SheetData = wb.sheets[sheetIdx] ?? wb.sheets[0];
@@ -457,6 +465,81 @@ export default function App() {
     window.addEventListener("mouseup", onUp);
   };
 
+  const handleRunMacroCode = useCallback(
+    (code: string) => {
+      const snapshot: SheetData = {
+        ...sheet,
+        cells: Object.fromEntries(
+          Object.entries(sheet.cells).map(([k, v]) => [k, { ...v, style: { ...v.style } }])
+        ),
+        col_widths: { ...sheet.col_widths },
+      };
+      const res = runSheetMacro(
+        sheet,
+        {
+          activeRow: activePos.r,
+          activeCol: activePos.c,
+          r1: Math.min(activePos.r, selEnd.r),
+          r2: Math.max(activePos.r, selEnd.r),
+          c1: Math.min(activePos.c, selEnd.c),
+          c2: Math.max(activePos.c, selEnd.c),
+        },
+        code
+      );
+      if (!res.error) {
+        setUndoSnapshot(snapshot);
+        updateCurrentSheet(() => res.sheet, true);
+        setStatusMsg(res.logs[res.logs.length - 1] || t("Đã chạy Macro", "Macro executed"));
+      }
+      return { logs: res.logs, error: res.error };
+    },
+    [sheet, activePos, selEnd, updateCurrentSheet, t]
+  );
+
+  const handleUndoMacro = useCallback(() => {
+    if (!undoSnapshot) return;
+    const prev = undoSnapshot;
+    setUndoSnapshot(null);
+    updateCurrentSheet(() => prev, true);
+    setStatusMsg(t("Đã hoàn tác Macro vừa chạy", "Undid last Macro"));
+  }, [undoSnapshot, updateCurrentSheet, t]);
+
+  const handleFillAiTable = useCallback(
+    (rows: string[][]) => {
+      const snapshot: SheetData = {
+        ...sheet,
+        cells: Object.fromEntries(
+          Object.entries(sheet.cells).map(([k, v]) => [k, { ...v, style: { ...v.style } }])
+        ),
+        col_widths: { ...sheet.col_widths },
+      };
+      setUndoSnapshot(snapshot);
+      updateCurrentSheet((s) => {
+        const startR = activePos.r;
+        const startC = activePos.c;
+        rows.forEach((row, ri) => {
+          row.forEach((val, ci) => {
+            const r = startR + ri;
+            const c = startC + ci;
+            if (r >= s.rows) s.rows = r + 10;
+            if (c >= s.cols) s.cols = c + 4;
+            const isHdr = ri === 0;
+            s.cells[cellKey(r, c)] = {
+              raw: val,
+              display: val,
+              style: isHdr
+                ? { bold: true, italic: false, align: "center", bg: "#dcfce7", color: "#14532d" }
+                : { bold: false, italic: false },
+            };
+          });
+        });
+        return s;
+      }, true);
+      setStatusMsg(t(`Đã điền bảng AI (${rows.length} dòng)`, `Filled AI table (${rows.length} rows)`));
+    },
+    [sheet, activePos, updateCurrentSheet, t]
+  );
+
   const isSelected = (r: number, c: number) =>
     r >= Math.min(activePos.r, selEnd.r) &&
     r <= Math.max(activePos.r, selEnd.r) &&
@@ -488,10 +571,16 @@ export default function App() {
         <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
           {!showStartScreen && (
             <>
+              <button type="button" className="btn" onClick={() => setFormulaModalOpen(true)}>
+                <FunctionSquare size={14} /> {t("Hàm (58)", "Functions (58)")}
+              </button>
+              <button type="button" className={`btn ${macroOpen ? "btn-primary" : ""}`} onClick={() => { setMacroOpen((v) => !v); setAiOpen(false); }}>
+                <Code2 size={14} /> {t("Macro (30)", "Macros (30)")}
+              </button>
               <button type="button" className="btn" onClick={() => setChartOpen(true)}>
                 <BarChart3 size={14} /> {t("Biểu đồ", "Chart")}
               </button>
-              <button type="button" className={`btn ${aiOpen ? "btn-primary" : ""}`} onClick={() => setAiOpen((v) => !v)}>
+              <button type="button" className={`btn ${aiOpen ? "btn-primary" : ""}`} onClick={() => { setAiOpen((v) => !v); setMacroOpen(false); }}>
                 <Sparkles size={14} /> {t("Trợ lý AI", "AI Assistant")}
               </button>
             </>
@@ -689,7 +778,15 @@ export default function App() {
       {/* Formula bar + optional Filter bar */}
       <div className="formula-bar no-print">
         <div className="cell-ref-box">{activeKey}</div>
-        <span style={{ fontStyle: "italic", fontWeight: 700, color: "var(--accent)" }}>fx</span>
+        <button
+          type="button"
+          className="btn btn-icon"
+          style={{ fontStyle: "italic", fontWeight: 800, color: "var(--accent)", height: 26, minWidth: 28 }}
+          onClick={() => setFormulaModalOpen(true)}
+          title={t("Mở Thư viện 58 Hàm Excel", "Open 58 Excel Functions Library")}
+        >
+          fx
+        </button>
         <input
           className="input-field"
           style={{ flex: 1, fontFamily: "Consolas, monospace" }}
@@ -840,11 +937,21 @@ export default function App() {
           </table>
         </div>
 
+        <SheetMacroPanel
+          open={macroOpen}
+          canUndo={Boolean(undoSnapshot)}
+          onRunCode={handleRunMacroCode}
+          onUndo={handleUndoMacro}
+          onClose={() => setMacroOpen(false)}
+        />
+
         <SheetAiPanel
           open={aiOpen}
           sheet={sheet}
           activeCellKey={activeKey}
           onInsertFormula={(formula) => commitCellValue(activePos.r, activePos.c, formula)}
+          onRunMacro={handleRunMacroCode}
+          onFillTable={handleFillAiTable}
           onClose={() => setAiOpen(false)}
         />
       </div>
@@ -930,6 +1037,12 @@ export default function App() {
       </footer>
 
       <ChartModal open={chartOpen} sheet={sheet} onClose={() => setChartOpen(false)} />
+      <FormulaPickerModal
+        open={formulaModalOpen}
+        activeCellKey={activeKey}
+        onInsert={(formula) => commitCellValue(activePos.r, activePos.c, formula)}
+        onClose={() => setFormulaModalOpen(false)}
+      />
       </>
       )}
     </div>

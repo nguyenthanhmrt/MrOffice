@@ -36,8 +36,10 @@ fn sheet_recalc(mut sheet: SheetData) -> SheetData {
 }
 
 #[tauri::command]
-fn sheet_ai_chat(request: AiRequest) -> Result<String, String> {
-    ai::call_ai_chat(&request)
+async fn sheet_ai_chat(request: AiRequest) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || ai::call_ai_chat(&request))
+        .await
+        .map_err(|e| format!("Task lỗi: {}", e))?
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
