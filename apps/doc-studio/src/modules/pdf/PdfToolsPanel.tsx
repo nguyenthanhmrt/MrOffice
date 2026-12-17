@@ -6,9 +6,11 @@ import {
   FileArchive,
   Hash,
   Images,
+  LockOpen,
   RotateCw,
   Scissors,
   Stamp,
+  Tag,
   Trash2,
 } from "lucide-react";
 import { tauriApi } from "../../lib/tauriApi";
@@ -31,6 +33,9 @@ export function PdfToolsPanel({
   const [deleteRange, setDeleteRange] = useState("1");
   const [reorderSpec, setReorderSpec] = useState("reverse");
   const [watermarkText, setWatermarkText] = useState("BAN NHAP");
+  const [unlockPassword, setUnlockPassword] = useState("");
+  const [metaTitle, setMetaTitle] = useState("");
+  const [metaAuthor, setMetaAuthor] = useState("");
   const [busy, setBusy] = useState(false);
 
   const pickSourcePdf = async (): Promise<string | null> => {
@@ -272,6 +277,56 @@ export function PdfToolsPanel({
     }
   };
 
+  const handleUnlockPdf = async () => {
+    const picked = await open({
+      multiple: false,
+      filters: [{ name: "File PDF bị khóa / hạn chế quyền", extensions: ["pdf"] }],
+    });
+    const source = typeof picked === "string" ? picked : currentPdfPath;
+    if (!source) return;
+    const out = await save({
+      defaultPath: "pdf-da-mo-khoa.pdf",
+      filters: [{ name: "PDF", extensions: ["pdf"] }],
+    });
+    if (!out) return;
+
+    setBusy(true);
+    try {
+      const info = await tauriApi.pdfUnlock(source, unlockPassword, out);
+      await message(`Đã gỡ mật khẩu / hạn chế quyền PDF (${info.page_count} trang) tại:\n${info.path}`, {
+        title: "Mở khóa PDF thành công",
+      });
+      onPdfCreated(info.path);
+    } catch (err) {
+      await message(String(err), { title: "Không mở khóa được PDF", kind: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleEditMetadata = async () => {
+    const source = await pickSourcePdf();
+    if (!source) return;
+    const out = await save({
+      defaultPath: "pdf-metadata.pdf",
+      filters: [{ name: "PDF", extensions: ["pdf"] }],
+    });
+    if (!out) return;
+
+    setBusy(true);
+    try {
+      const info = await tauriApi.pdfEditMetadata(source, metaTitle, metaAuthor, "", "", out);
+      await message(`Đã cập nhật thông tin (Metadata) PDF tại:\n${info.path}`, {
+        title: "Cập nhật Metadata thành công",
+      });
+      onPdfCreated(info.path);
+    } catch (err) {
+      await message(String(err), { title: "Lỗi cập nhật Metadata", kind: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const cardStyle: React.CSSProperties = {
     border: "1px solid var(--border)",
     borderRadius: 8,
@@ -399,6 +454,44 @@ export function PdfToolsPanel({
         </button>
         <button type="button" className="btn" disabled={busy} onClick={handleCompressPdf}>
           <FileArchive size={13} /> Nén &amp; Tối ưu dung lượng PDF
+        </button>
+      </div>
+
+      {/* 6. Mở khóa PDF (Gỡ hạn chế quyền / Mật khẩu) */}
+      <div style={cardStyle}>
+        <div style={{ fontSize: 12, fontWeight: 600 }}>Mở khóa PDF (Gỡ hạn chế in/copy/sửa)</div>
+        <input
+          type="password"
+          className="input-field"
+          style={{ fontSize: 12 }}
+          value={unlockPassword}
+          onChange={(e) => setUnlockPassword(e.target.value)}
+          placeholder="Mật khẩu (để trống nếu chỉ khóa quyền)..."
+        />
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={handleUnlockPdf}>
+          <LockOpen size={13} /> Chọn PDF &amp; Mở khóa
+        </button>
+      </div>
+
+      {/* 7. Sửa / Xóa Metadata PDF */}
+      <div style={cardStyle}>
+        <div style={{ fontSize: 12, fontWeight: 600 }}>Sửa / Xóa Metadata PDF</div>
+        <input
+          className="input-field"
+          style={{ fontSize: 12 }}
+          value={metaTitle}
+          onChange={(e) => setMetaTitle(e.target.value)}
+          placeholder="Tiêu đề (để trống = xóa)..."
+        />
+        <input
+          className="input-field"
+          style={{ fontSize: 12 }}
+          value={metaAuthor}
+          onChange={(e) => setMetaAuthor(e.target.value)}
+          placeholder="Tác giả (để trống = xóa)..."
+        />
+        <button type="button" className="btn" disabled={busy} onClick={handleEditMetadata}>
+          <Tag size={13} /> Lưu Metadata mới
         </button>
       </div>
     </aside>

@@ -1,3 +1,4 @@
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use image::codecs::jpeg::JpegEncoder;
 use lopdf::content::{Content, Operation};
 use lopdf::{dictionary, Bookmark, Document, Object, ObjectId, Stream};
@@ -652,6 +653,302 @@ pub fn pdf_compress(input_path: &str, output_path: &str) -> Result<PdfCompressRe
     })
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PdfPageEdit {
+    pub page_num: u32,
+    pub kind: String, // "whiteout" | "redact" | "highlight" | "image"
+    pub x_norm: f32,
+    pub y_norm: f32,
+    pub w_norm: f32,
+    pub h_norm: f32,
+    pub image_data_url: Option<String>,
+}
+
+fn get_page_mediabox(doc: &Document, page_id: ObjectId) -> (f32, f32, f32, f32) {
+    let extract = |obj: &Object| -> Option<(f32, f32, f32, f32)> {
+        let arr = obj.as_array().ok()?;
+        if arr.len() < 4 {
+            return None;
+        }
+        let to_f = |o: &Object| -> Option<f32> {
+            match o {
+                Object::Real(v) => Some(*v),
+                Object::Integer(v) => Some(*v as f32),
+                _ => None,
+            }
+        };
+        Some((to_f(&arr[0])?, to_f(&arr[1])?, to_f(&arr[2])?, to_f(&arr[3])?))
+    };
+
+    if let Ok(Object::Dictionary(dict)) = doc.get_object(page_id) {
+        if let Ok(mb) = dict.get(b"MediaBox") {
+            if let Some(box_vals) = extract(mb) {
+                return box_vals;
+            }
+        }
+        if let Ok(Object::Reference(parent_id)) = dict.get(b"Parent") {
+            if let Ok(Object::Dictionary(pdict)) = doc.get_object(*parent_id) {
+                if let Ok(mb) = pdict.get(b"MediaBox") {
+                    if let Some(box_vals) = extract(mb) {
+                        return box_vals;
+                    }
+                }
+            }
+        }
+    }
+    (0.0, 0.0, 595.28, 841.89)
+}
+
+fn attach_xobject_image(doc: &mut Document, page_id: ObjectId, xobj_name: &[u8], img_id: ObjectId) {
+    let resources_obj = doc
+        .get_object(page_id)
+        .ok()
+        .and_then(|o| o.as_dict().ok())
+        .and_then(|d| d.get(b"Resources").ok())
+        .cloned();
+
+    match resources_obj {
+        Some(Object::Reference(res_id)) => {
+            if let Ok(Object::Dictionary(res_dict)) = doc.get_object_mut(res_id) {
+                if let Ok(Object::Dictionary(xobj_dict)) = res_dict.get_mut(b"XObject") {
+                    xobj_dict.set(xobj_name, Object::Reference(img_id));
+                } else {
+                    res_dict.set("XObject", dictionary! { xobj_name => Object::Reference(img_id) });
+                }
+            }
+        }
+        Some(Object::Dictionary(mut res_dict)) => {
+            if let Ok(Object::Dictionary(xobj_dict)) = res_dict.get_mut(b"XObject") {
+                xobj_dict.set(xobj_name, Object::Reference(img_id));
+            } else {
+                res_dict.set("XObject", dictionary! { xobj_name => Object::Reference(img_id) });
+            }
+            if let Ok(Object::Dictionary(page_dict)) = doc.get_object_mut(page_id) {
+                page_dict.set("Resources", Object::Dictionary(res_dict));
+            }
+        }
+        _ => {
+            let res = dictionary! {
+                "XObject" => dictionary! { xobj_name => Object::Reference(img_id) }
+            };
+            if let Ok(Object::Dictionary(page_dict)) = doc.get_object_mut(page_id) {
+                page_dict.set("Resources", Object::Dictionary(res));
+            }
+        }
+    }
+}
+
+fn add_rgba_image_xobject(doc: &mut Document, data_url: &str) -> Result<ObjectId, String> {
+    let b64 = data_url
+        .split_once(",")
+        .map(|(_, s)| s)
+        .unwrap_or(data_url);
+    let raw_bytes = BASE64
+        .decode(b64.trim())
+        .map_err(|e| format!("Lỗi giải mã ảnh Base64: {}", e))?;
+    let dyn_img = image::load_from_memory(&raw_bytes)
+        .map_err(|e| format!("Không thể đọc dữ liệu ảnh chèn vào PDF: {}", e))?;
+    let rgba = dyn_img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+
+    let mut rgb_buf = Vec::with_capacity((w * h * 3) as usize);
+    let mut alpha_buf = Vec::with_capacity((w * h) as usize);
+    let mut has_transparency = false;
+
+    for px in rgba.pixels() {
+        rgb_buf.push(px[0]);
+        rgb_buf.push(px[1]);
+        rgb_buf.push(px[2]);
+        alpha_buf.push(px[3]);
+        if px[3] < 250 {
+            has_transparency = true;
+        }
+    }
+
+    let mut img_dict = dictionary! {
+        "Type" => "XObject",
+        "Subtype" => "Image",
+        "Width" => w as i64,
+        "Height" => h as i64,
+        "ColorSpace" => "DeviceRGB",
+        "BitsPerComponent" => 8,
+    };
+
+    if has_transparency {
+        let mut smask_stream = Stream::new(
+            dictionary! {
+                "Type" => "XObject",
+                "Subtype" => "Image",
+                "Width" => w as i64,
+                "Height" => h as i64,
+                "ColorSpace" => "DeviceGray",
+                "BitsPerComponent" => 8,
+            },
+            alpha_buf,
+        );
+        let _ = smask_stream.compress();
+        let smask_id = doc.add_object(smask_stream);
+        img_dict.set("SMask", Object::Reference(smask_id));
+    }
+
+    let mut img_stream = Stream::new(img_dict, rgb_buf);
+    let _ = img_stream.compress();
+    Ok(doc.add_object(img_stream))
+}
+
+pub fn pdf_unlock(input_path: &str, password: &str, output_path: &str) -> Result<PdfInfo, String> {
+    let mut doc = Document::load(input_path)
+        .map_err(|e| format!("Không thể đọc file PDF: {}", e))?;
+
+    if doc.is_encrypted() {
+        doc.decrypt(password).map_err(|_| {
+            if password.is_empty() {
+                "File PDF này yêu cầu mật khẩu mở trang. Vui lòng nhập mật khẩu của file để mở khóa.".to_string()
+            } else {
+                "Mật khẩu không đúng hoặc chuẩn mã hóa PDF chưa được hỗ trợ.".to_string()
+            }
+        })?;
+        doc.trailer.remove(b"Encrypt");
+    }
+
+    doc.prune_objects();
+    doc.compress();
+    doc.save(output_path)
+        .map_err(|e| format!("Không thể lưu file PDF đã mở khóa: {}", e))?;
+    pdf_info(output_path)
+}
+
+pub fn pdf_edit_metadata(
+    input_path: &str,
+    title: &str,
+    author: &str,
+    subject: &str,
+    keywords: &str,
+    output_path: &str,
+) -> Result<PdfInfo, String> {
+    let mut doc = load_unencrypted_pdf(input_path)?;
+    let info_dict = dictionary! {
+        "Title" => Object::string_literal(to_pdf_ascii(title)),
+        "Author" => Object::string_literal(to_pdf_ascii(author)),
+        "Subject" => Object::string_literal(to_pdf_ascii(subject)),
+        "Keywords" => Object::string_literal(to_pdf_ascii(keywords)),
+        "Producer" => Object::string_literal("Doc Studio (Rust Office)"),
+    };
+    let info_id = doc.add_object(info_dict);
+    doc.trailer.set("Info", Object::Reference(info_id));
+    doc.compress();
+    doc.save(output_path)
+        .map_err(|e| format!("Không thể lưu metadata PDF: {}", e))?;
+    pdf_info(output_path)
+}
+
+pub fn pdf_apply_edits(
+    input_path: &str,
+    edits: &[PdfPageEdit],
+    output_path: &str,
+) -> Result<PdfInfo, String> {
+    if edits.is_empty() {
+        return Err("Chưa có chỉnh sửa nào để áp dụng lên PDF.".to_string());
+    }
+    let mut doc = load_unencrypted_pdf(input_path)?;
+    let pages = doc.get_pages();
+
+    for (idx, edit) in edits.iter().enumerate() {
+        let Some(&page_id) = pages.get(&edit.page_num) else {
+            continue;
+        };
+        let (x0, y0, x1, y1) = get_page_mediabox(&doc, page_id);
+        let page_w = (x1 - x0).abs().max(1.0);
+        let page_h = (y1 - y0).abs().max(1.0);
+
+        let rx = x0 + edit.x_norm.clamp(0.0, 1.0) * page_w;
+        let rw = (edit.w_norm.clamp(0.005, 1.0) * page_w).max(2.0);
+        let rh = (edit.h_norm.clamp(0.005, 1.0) * page_h).max(2.0);
+        // Convert top-left normalized Y to PDF bottom-left Y
+        let ry = y1 - (edit.y_norm.clamp(0.0, 1.0) * page_h) - rh;
+
+        match edit.kind.as_str() {
+            "whiteout" => {
+                let content = Content {
+                    operations: vec![
+                        Operation::new("q", vec![]),
+                        Operation::new("rg", vec![Object::Real(1.0), Object::Real(1.0), Object::Real(1.0)]),
+                        Operation::new("re", vec![Object::Real(rx), Object::Real(ry), Object::Real(rw), Object::Real(rh)]),
+                        Operation::new("f", vec![]),
+                        Operation::new("Q", vec![]),
+                    ],
+                };
+                if let Ok(bytes) = content.encode() {
+                    append_page_overlay_stream(&mut doc, page_id, bytes);
+                }
+            }
+            "redact" => {
+                let content = Content {
+                    operations: vec![
+                        Operation::new("q", vec![]),
+                        Operation::new("rg", vec![Object::Real(0.05), Object::Real(0.05), Object::Real(0.07)]),
+                        Operation::new("re", vec![Object::Real(rx), Object::Real(ry), Object::Real(rw), Object::Real(rh)]),
+                        Operation::new("f", vec![]),
+                        Operation::new("Q", vec![]),
+                    ],
+                };
+                if let Ok(bytes) = content.encode() {
+                    append_page_overlay_stream(&mut doc, page_id, bytes);
+                }
+            }
+            "highlight" => {
+                let content = Content {
+                    operations: vec![
+                        Operation::new("q", vec![]),
+                        Operation::new("RG", vec![Object::Real(0.95), Object::Real(0.76), Object::Real(0.05)]),
+                        Operation::new("w", vec![Object::Real(2.0)]),
+                        Operation::new("re", vec![Object::Real(rx), Object::Real(ry), Object::Real(rw), Object::Real(rh)]),
+                        Operation::new("S", vec![]),
+                        Operation::new("Q", vec![]),
+                    ],
+                };
+                if let Ok(bytes) = content.encode() {
+                    append_page_overlay_stream(&mut doc, page_id, bytes);
+                }
+            }
+            "image" => {
+                if let Some(ref data_url) = edit.image_data_url {
+                    let img_id = add_rgba_image_xobject(&mut doc, data_url)?;
+                    let name = format!("EDIMG{}", idx);
+                    attach_xobject_image(&mut doc, page_id, name.as_bytes(), img_id);
+                    let content = Content {
+                        operations: vec![
+                            Operation::new("q", vec![]),
+                            Operation::new(
+                                "cm",
+                                vec![
+                                    Object::Real(rw),
+                                    Object::Real(0.0),
+                                    Object::Real(0.0),
+                                    Object::Real(rh),
+                                    Object::Real(rx),
+                                    Object::Real(ry),
+                                ],
+                            ),
+                            Operation::new("Do", vec![Object::Name(name.into_bytes())]),
+                            Operation::new("Q", vec![]),
+                        ],
+                    };
+                    if let Ok(bytes) = content.encode() {
+                        append_page_overlay_stream(&mut doc, page_id, bytes);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    doc.compress();
+    doc.save(output_path)
+        .map_err(|e| format!("Không thể lưu file PDF đã chỉnh sửa: {}", e))?;
+    pdf_info(output_path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -764,5 +1061,37 @@ mod tests {
         let cmp = pdf_compress(&src, &cmp_out).unwrap();
         assert_eq!(cmp.page_count, 3);
         assert!(cmp.compressed_bytes > 0);
+
+        let unlock_out = dir.path().join("unlocked.pdf").to_string_lossy().to_string();
+        let unlocked = pdf_unlock(&src, "", &unlock_out).unwrap();
+        assert_eq!(unlocked.page_count, 3);
+
+        let meta_out = dir.path().join("meta.pdf").to_string_lossy().to_string();
+        let meta_info = pdf_edit_metadata(&src, "Báo cáo", "An", "PDF", "rust", &meta_out).unwrap();
+        assert_eq!(meta_info.page_count, 3);
+
+        let edit_out = dir.path().join("edited.pdf").to_string_lossy().to_string();
+        let edits = vec![
+            PdfPageEdit {
+                page_num: 1,
+                kind: "whiteout".to_string(),
+                x_norm: 0.1,
+                y_norm: 0.1,
+                w_norm: 0.3,
+                h_norm: 0.08,
+                image_data_url: None,
+            },
+            PdfPageEdit {
+                page_num: 1,
+                kind: "redact".to_string(),
+                x_norm: 0.1,
+                y_norm: 0.25,
+                w_norm: 0.25,
+                h_norm: 0.06,
+                image_data_url: None,
+            },
+        ];
+        let edited = pdf_apply_edits(&src, &edits, &edit_out).unwrap();
+        assert_eq!(edited.page_count, 3);
     }
 }

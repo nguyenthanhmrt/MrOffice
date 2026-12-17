@@ -1,4 +1,4 @@
-use crate::core::pdf::{self, PdfCompressResult, PdfInfo};
+use crate::core::pdf::{self, PdfCompressResult, PdfInfo, PdfPageEdit};
 
 #[tauri::command]
 pub fn pdf_info(path: String) -> Result<PdfInfo, String> {
@@ -74,4 +74,30 @@ pub fn pdf_add_page_numbers(input_path: String, output_path: String) -> Result<P
 #[tauri::command]
 pub fn pdf_compress(input_path: String, output_path: String) -> Result<PdfCompressResult, String> {
     pdf::pdf_compress(&input_path, &output_path)
+}
+
+#[tauri::command]
+pub fn pdf_unlock(input_path: String, password: String, output_path: String) -> Result<PdfInfo, String> {
+    pdf::pdf_unlock(&input_path, &password, &output_path)
+}
+
+#[tauri::command]
+pub fn pdf_edit_metadata(
+    input_path: String,
+    title: String,
+    author: String,
+    subject: String,
+    keywords: String,
+    output_path: String,
+) -> Result<PdfInfo, String> {
+    pdf::pdf_edit_metadata(&input_path, &title, &author, &subject, &keywords, &output_path)
+}
+
+#[tauri::command]
+pub fn pdf_apply_edits(
+    input_path: String,
+    edits: Vec<PdfPageEdit>,
+    output_path: String,
+) -> Result<PdfInfo, String> {
+    pdf::pdf_apply_edits(&input_path, &edits, &output_path)
 }

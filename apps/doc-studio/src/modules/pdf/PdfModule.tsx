@@ -5,6 +5,7 @@ import {
   Camera,
   ChevronLeft,
   ChevronRight,
+  FilePenLine,
   FileText,
   FolderOpen,
   PanelLeft,
@@ -17,6 +18,7 @@ import { PdfInfo, tauriApi } from "../../lib/tauriApi";
 import { formatBytes } from "../../lib/storage";
 import { PdfViewer } from "./PdfViewer";
 import { PdfToolsPanel } from "./PdfToolsPanel";
+import { PdfDirectEditorModal } from "./PdfDirectEditorModal";
 
 interface PdfModuleProps {
   externalFilePath: string | null;
@@ -36,6 +38,7 @@ export function PdfModule({
   const [scale, setScale] = useState(1.2);
   const [showThumbnails, setShowThumbnails] = useState(true);
   const [showTools, setShowTools] = useState(true);
+  const [directEditorOpen, setDirectEditorOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchMatches, setSearchMatches] = useState<number[]>([]);
 
@@ -231,6 +234,15 @@ export function PdfModule({
 
         <button
           type="button"
+          className="btn btn-primary"
+          disabled={!pdfBytes || !pdfInfo}
+          onClick={() => setDirectEditorOpen(true)}
+          title="Sửa chữ trực tiếp trên trang PDF, tẩy trắng, che đen bảo mật và ký tên/đóng dấu"
+        >
+          <FilePenLine size={13} /> Chỉnh sửa PDF
+        </button>
+        <button
+          type="button"
           className="btn"
           disabled={!pdfBytes}
           onClick={handleExportCurrentPagePng}
@@ -279,6 +291,15 @@ export function PdfModule({
           />
         )}
       </div>
+
+      <PdfDirectEditorModal
+        open={directEditorOpen}
+        pdfPath={pdfInfo?.path ?? null}
+        pdfBytes={pdfBytes}
+        initialPage={pageNum}
+        onClose={() => setDirectEditorOpen(false)}
+        onSaved={loadPdfFromPath}
+      />
 
       <footer className="status-bar">
         <span>{pdfInfo ? pdfInfo.path : "Chưa mở file PDF"}</span>

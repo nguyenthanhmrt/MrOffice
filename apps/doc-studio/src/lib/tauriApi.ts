@@ -104,6 +104,16 @@ export interface PdfCompressResult {
   compressed_bytes: number;
 }
 
+export interface PdfPageEdit {
+  page_num: number;
+  kind: "whiteout" | "redact" | "highlight" | "image";
+  x_norm: number;
+  y_norm: number;
+  w_norm: number;
+  h_norm: number;
+  image_data_url?: string | null;
+}
+
 export interface ImageInfo {
   path: string | null;
   width: number;
@@ -213,6 +223,26 @@ export const tauriApi = {
     invoke<PdfInfo>("pdf_add_page_numbers", { inputPath, outputPath }),
   pdfCompress: (inputPath: string, outputPath: string) =>
     invoke<PdfCompressResult>("pdf_compress", { inputPath, outputPath }),
+  pdfUnlock: (inputPath: string, password: string, outputPath: string) =>
+    invoke<PdfInfo>("pdf_unlock", { inputPath, password, outputPath }),
+  pdfEditMetadata: (
+    inputPath: string,
+    title: string,
+    author: string,
+    subject: string,
+    keywords: string,
+    outputPath: string
+  ) =>
+    invoke<PdfInfo>("pdf_edit_metadata", {
+      inputPath,
+      title,
+      author,
+      subject,
+      keywords,
+      outputPath,
+    }),
+  pdfApplyEdits: (inputPath: string, edits: PdfPageEdit[], outputPath: string) =>
+    invoke<PdfInfo>("pdf_apply_edits", { inputPath, edits, outputPath }),
 
   imageInspect: (path: string) => invoke<ImageInfo>("image_inspect", { path }),
   imageTransform: (dataUrl: string, ops: ImageTransformOps) =>
