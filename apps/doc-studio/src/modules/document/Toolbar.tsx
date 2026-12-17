@@ -16,11 +16,13 @@ import {
   IndentDecrease,
   IndentIncrease,
   Italic,
+  LayoutTemplate,
   Link2,
   List,
   ListOrdered,
   ListTree,
   Minus,
+  Omega,
   Paintbrush,
   Printer,
   Quote,
@@ -51,6 +53,12 @@ const FONTS = [
 
 const FONT_SIZES = ["8pt", "9pt", "10pt", "11pt", "12pt", "13pt", "14pt", "16pt", "18pt", "20pt", "24pt", "28pt", "36pt", "48pt"];
 
+const SPECIAL_CHARS = [
+  "±", "×", "÷", "≤", "≥", "≠", "≈", "°",
+  "→", "←", "↔", "✓", "✗", "☐", "☑", "★",
+  "©", "®", "™", "§", "•", "…", "₫", "€",
+];
+
 interface ToolbarProps {
   editor: Editor | null;
   pageSetup: PageSetup;
@@ -59,6 +67,7 @@ interface ToolbarProps {
   onToggleFormatPainter: () => void;
   outlineOpen: boolean;
   onToggleOutline: () => void;
+  onOpenTemplates: () => void;
   onNew: () => void;
   onOpen: () => void;
   onSave: () => void;
@@ -77,6 +86,7 @@ export function Toolbar({
   onToggleFormatPainter,
   outlineOpen,
   onToggleOutline,
+  onOpenTemplates,
   onNew,
   onOpen,
   onSave,
@@ -87,6 +97,7 @@ export function Toolbar({
   onToggleFind,
 }: ToolbarProps) {
   const [tab, setTab] = useState<RibbonTab>("home");
+  const [symbolsOpen, setSymbolsOpen] = useState(false);
 
   if (!editor) return null;
 
@@ -163,8 +174,11 @@ export function Toolbar({
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 4, paddingBottom: 4, flexWrap: "wrap" }}>
-          <button type="button" className="btn" onClick={onNew} title="Tài liệu mới (Ctrl+N)">
+          <button type="button" className="btn" onClick={onNew} title="Tab tài liệu mới (Ctrl+N)">
             <FilePlus2 size={13} /> Mới
+          </button>
+          <button type="button" className="btn" onClick={onOpenTemplates} title="Tạo từ mẫu văn bản Việt Nam có sẵn">
+            <LayoutTemplate size={13} /> Mẫu văn bản
           </button>
           <button type="button" className="btn" onClick={onOpen} title="Mở tài liệu (Ctrl+O)">
             <FolderOpen size={13} /> Mở
@@ -408,6 +422,49 @@ export function Toolbar({
           >
             Ngắt trang (Page Break)
           </button>
+          <div style={{ position: "relative" }}>
+            <button
+              type="button"
+              className={`btn ${symbolsOpen ? "active" : ""}`}
+              onClick={() => setSymbolsOpen((v) => !v)}
+            >
+              <Omega size={14} /> Ký tự đặc biệt
+            </button>
+            {symbolsOpen && (
+              <div
+                style={{
+                  position: "absolute",
+                  top: "100%",
+                  left: 0,
+                  marginTop: 6,
+                  padding: 8,
+                  background: "var(--bg-surface)",
+                  border: "1px solid var(--border)",
+                  borderRadius: 8,
+                  boxShadow: "0 10px 26px rgba(0,0,0,0.2)",
+                  display: "grid",
+                  gridTemplateColumns: "repeat(8, 30px)",
+                  gap: 4,
+                  zIndex: 50,
+                }}
+              >
+                {SPECIAL_CHARS.map((sym) => (
+                  <button
+                    key={sym}
+                    type="button"
+                    className="btn btn-icon"
+                    style={{ width: 30, height: 30, minWidth: 30, fontSize: 15 }}
+                    onClick={() => {
+                      editor.chain().focus().insertContent(sym).run();
+                      setSymbolsOpen(false);
+                    }}
+                  >
+                    {sym}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 

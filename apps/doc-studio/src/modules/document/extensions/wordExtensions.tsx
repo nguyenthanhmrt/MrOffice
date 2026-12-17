@@ -1,5 +1,7 @@
 import { Extension } from "@tiptap/core";
 import Image from "@tiptap/extension-image";
+import TableCell from "@tiptap/extension-table-cell";
+import TableHeader from "@tiptap/extension-table-header";
 import { NodeViewWrapper, ReactNodeViewRenderer, NodeViewProps } from "@tiptap/react";
 import React, { useRef } from "react";
 
@@ -290,5 +292,34 @@ export const ResizableImage = Image.extend({
   },
   addNodeView() {
     return ReactNodeViewRenderer(ResizableImageView);
+  },
+});
+
+const cellBackgroundAttr = {
+  backgroundColor: {
+    default: null,
+    parseHTML: (element: HTMLElement) => element.style.backgroundColor || null,
+    renderHTML: (attributes: Record<string, unknown>) => {
+      if (!attributes.backgroundColor) return {};
+      return { style: `background-color: ${attributes.backgroundColor}` };
+    },
+  },
+};
+
+export const ColoredTableCell = TableCell.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      ...cellBackgroundAttr,
+    };
+  },
+});
+
+export const ColoredTableHeader = TableHeader.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      ...cellBackgroundAttr,
+    };
   },
 });

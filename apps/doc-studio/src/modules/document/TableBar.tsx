@@ -11,6 +11,15 @@ import {
   Trash2,
 } from "lucide-react";
 
+const CELL_COLORS: Array<{ label: string; value: string | null; swatch: string }> = [
+  { label: "Không màu", value: null, swatch: "transparent" },
+  { label: "Xám nhạt", value: "#f1f5f9", swatch: "#f1f5f9" },
+  { label: "Xanh nhạt", value: "#dbeafe", swatch: "#dbeafe" },
+  { label: "Vàng nhạt", value: "#fef9c3", swatch: "#fef9c3" },
+  { label: "Xanh lá nhạt", value: "#dcfce7", swatch: "#dcfce7" },
+  { label: "Hồng nhạt", value: "#fee2e2", swatch: "#fee2e2" },
+];
+
 interface TableBarProps {
   editor: Editor | null;
 }
@@ -49,6 +58,32 @@ export function TableBar({ editor }: TableBarProps) {
       <button type="button" className="btn" onClick={() => editor.chain().focus().splitCell().run()}>
         <Split size={13} /> Tách ô
       </button>
+      <span className="toolbar-sep" />
+      <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>Nền ô:</span>
+      <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+        {CELL_COLORS.map((c) => (
+          <button
+            key={c.label}
+            type="button"
+            title={c.label}
+            onClick={() => editor.chain().focus().setCellAttribute("backgroundColor", c.value).run()}
+            style={{
+              width: 20,
+              height: 20,
+              borderRadius: 4,
+              border: "1px solid var(--border)",
+              background: c.swatch === "transparent" ? "var(--bg-surface)" : c.swatch,
+              cursor: "pointer",
+              fontSize: 10,
+              lineHeight: 1,
+              padding: 0,
+            }}
+          >
+            {c.value === null ? "×" : ""}
+          </button>
+        ))}
+      </div>
+      <span className="toolbar-sep" />
       <button
         type="button"
         className="btn"
