@@ -41,6 +41,23 @@ impl Default for PageSetup {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DocComment {
+    pub id: String,
+    pub quote: String,
+    pub text: String,
+    pub created_at: String,
+    pub resolved: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DocVersion {
+    pub id: String,
+    pub label: String,
+    pub saved_at: String,
+    pub html: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DocumentPayload {
     pub path: String,
     pub title: String,
@@ -49,6 +66,10 @@ pub struct DocumentPayload {
     pub is_imported_docx: bool,
     #[serde(default)]
     pub page_setup: PageSetup,
+    #[serde(default)]
+    pub comments: Vec<DocComment>,
+    #[serde(default)]
+    pub versions: Vec<DocVersion>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -59,6 +80,10 @@ struct RodocFile {
     updated_at: String,
     #[serde(default)]
     page_setup: PageSetup,
+    #[serde(default)]
+    comments: Vec<DocComment>,
+    #[serde(default)]
+    versions: Vec<DocVersion>,
 }
 
 fn file_stem_title(path: &str) -> String {
@@ -110,6 +135,8 @@ pub fn open_document(path: &str) -> Result<DocumentPayload, String> {
                 html: parsed.html,
                 is_imported_docx: false,
                 page_setup: parsed.page_setup,
+                comments: parsed.comments,
+                versions: parsed.versions,
             })
         }
         "docx" => {
@@ -121,6 +148,8 @@ pub fn open_document(path: &str) -> Result<DocumentPayload, String> {
                 html,
                 is_imported_docx: true,
                 page_setup,
+                comments: Vec::new(),
+                versions: Vec::new(),
             })
         }
         "md" | "markdown" => {
@@ -139,6 +168,8 @@ pub fn open_document(path: &str) -> Result<DocumentPayload, String> {
                 html,
                 is_imported_docx: false,
                 page_setup: PageSetup::default(),
+                comments: Vec::new(),
+                versions: Vec::new(),
             })
         }
         "txt" => {
@@ -162,6 +193,8 @@ pub fn open_document(path: &str) -> Result<DocumentPayload, String> {
                 html,
                 is_imported_docx: false,
                 page_setup: PageSetup::default(),
+                comments: Vec::new(),
+                versions: Vec::new(),
             })
         }
         "html" | "htm" => {
@@ -175,6 +208,8 @@ pub fn open_document(path: &str) -> Result<DocumentPayload, String> {
                 html,
                 is_imported_docx: false,
                 page_setup: PageSetup::default(),
+                comments: Vec::new(),
+                versions: Vec::new(),
             })
         }
         other => Err(format!("Định dạng .{} chưa được hỗ trợ.", other)),
@@ -197,16 +232,30 @@ pub fn save_document_with_setup(
     format: &str,
     page_setup: Option<PageSetup>,
 ) -> Result<String, String> {
+    save_document_full(path, title, html, format, page_setup, Vec::new(), Vec::new())
+}
+
+pub fn save_document_full(
+    path: &str,
+    title: &str,
+    html: &str,
+    format: &str,
+    page_setup: Option<PageSetup>,
+    comments: Vec<DocComment>,
+    versions: Vec<DocVersion>,
+) -> Result<String, String> {
     let setup = page_setup.unwrap_or_default();
     let fmt = format.to_lowercase();
     match fmt.as_str() {
         "rodoc" => {
             let doc = RodocFile {
-                version: 2,
+                version: 3,
                 title: title.to_string(),
                 html: html.to_string(),
                 updated_at: Utc::now().to_rfc3339(),
                 page_setup: setup,
+                comments,
+                versions,
             };
             let json = serde_json::to_string_pretty(&doc)
                 .map_err(|e| format!("Lỗi tuần tự hóa .rodoc: {}", e))?;

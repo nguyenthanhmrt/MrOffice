@@ -33,6 +33,7 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .invoke_handler(tauri::generate_handler![
             get_initial_file,
+            commands::ai::ai_chat,
             commands::document::doc_open,
             commands::document::doc_save,
             commands::pdf::pdf_info,

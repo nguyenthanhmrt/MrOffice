@@ -26,6 +26,29 @@ export const DEFAULT_PAGE_SETUP: PageSetup = {
   show_page_numbers: true,
 };
 
+export interface DocComment {
+  id: string;
+  quote: string;
+  text: string;
+  created_at: string;
+  resolved: boolean;
+}
+
+export interface DocVersion {
+  id: string;
+  label: string;
+  saved_at: string;
+  html: string;
+}
+
+export interface AiRequest {
+  base_url: string;
+  api_key: string;
+  model: string;
+  system_prompt: string;
+  user_prompt: string;
+}
+
 export interface DocumentPayload {
   path: string;
   title: string;
@@ -33,6 +56,8 @@ export interface DocumentPayload {
   html: string;
   is_imported_docx: boolean;
   page_setup?: PageSetup;
+  comments?: DocComment[];
+  versions?: DocVersion[];
 }
 
 export interface PdfInfo {
@@ -72,14 +97,27 @@ export interface ImageTransformOps {
 export const tauriApi = {
   getInitialFile: () => invoke<string | null>("get_initial_file"),
 
+  aiChat: (request: AiRequest) => invoke<string>("ai_chat", { request }),
+
   docOpen: (path: string) => invoke<DocumentPayload>("doc_open", { path }),
   docSave: (
     path: string,
     title: string,
     html: string,
     format: string,
-    pageSetup?: PageSetup
-  ) => invoke<string>("doc_save", { path, title, html, format, pageSetup }),
+    pageSetup?: PageSetup,
+    comments?: DocComment[],
+    versions?: DocVersion[]
+  ) =>
+    invoke<string>("doc_save", {
+      path,
+      title,
+      html,
+      format,
+      pageSetup,
+      comments,
+      versions,
+    }),
 
   pdfInfo: (path: string) => invoke<PdfInfo>("pdf_info", { path }),
   pdfReadBytes: (path: string) => invoke<number[]>("pdf_read_bytes", { path }),

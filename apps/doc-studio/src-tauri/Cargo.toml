@@ -25,6 +25,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 base64 = "0.22"
 pulldown-cmark = "0.12"
 chrono = { version = "0.4", features = ["clock"] }
+ureq = { version = "2", features = ["json"] }
 
 [dev-dependencies]
 tempfile = "3"

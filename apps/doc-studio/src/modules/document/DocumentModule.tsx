@@ -17,7 +17,7 @@ import TableRow from "@tiptap/extension-table-row";
 import CharacterCount from "@tiptap/extension-character-count";
 import { ask, message, open, save } from "@tauri-apps/plugin-dialog";
 import { Plus, X } from "lucide-react";
-import { DEFAULT_PAGE_SETUP, PageSetup, tauriApi } from "../../lib/tauriApi";
+import { DEFAULT_PAGE_SETUP, DocComment, DocVersion, PageSetup, tauriApi } from "../../lib/tauriApi";
 import {
   ColoredTableCell,
   ColoredTableHeader,
@@ -32,6 +32,11 @@ import { TableBar } from "./TableBar";
 import { HeadingItem, OutlineSidebar } from "./OutlineSidebar";
 import { TemplateModal } from "./TemplateModal";
 import { DocTemplate } from "./templates";
+import { AiPanel } from "./AiPanel";
+import { ScriptPanel } from "./ScriptPanel";
+import { SlashMenu } from "./SlashMenu";
+import { CommentsVersionsPanel } from "./CommentsVersionsPanel";
+import { transformVietnameseWord, VnImeMode } from "./vietnameseIme";
 import "./print.css";
 
 const DRAFT_KEY = "doc_studio_autosave_draft_v1";
@@ -54,6 +59,8 @@ interface DocTab {
   isImportedDocx: boolean;
   pageSetup: PageSetup;
   html: string;
+  comments: DocComment[];
+  versions: DocVersion[];
   dirty: boolean;
 }
 
@@ -80,6 +87,8 @@ function makeBlankTab(
     isImportedDocx: false,
     pageSetup: { ...DEFAULT_PAGE_SETUP },
     html,
+    comments: [],
+    versions: [],
     dirty: false,
   };
 }
@@ -118,6 +127,18 @@ export function DocumentModule({
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
+  const [rightPanel, setRightPanel] = useState<"none" | "ai" | "script" | "comments">("none");
+  const [slashOpen, setSlashOpen] = useState(false);
+  const [vnImeMode, setVnImeMode] = useState<VnImeMode>("off");
+  const vnImeRef = useRef<VnImeMode>("off");
+  useEffect(() => {
+    vnImeRef.current = vnImeMode;
+  }, [vnImeMode]);
+
+  const [voiceListening, setVoiceListening] = useState(false);
+  const [voiceInterim, setVoiceInterim] = useState("");
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+
   const [headings, setHeadings] = useState<HeadingItem[]>([]);
   const [zoom, setZoom] = useState(100);
   const [statusMsg, setStatusMsg] = useState("Sẵn sàng");
@@ -175,6 +196,35 @@ export function DocumentModule({
       CharacterCount,
     ],
     content: activeTab.html,
+    editorProps: {
+      handleTextInput(view, from, to, text) {
+        // Trigger Slash Command menu when typing '/' at start of line or after space
+        if (text === "/") {
+          const before = from > 1 ? view.state.doc.textBetween(from - 1, from) : "";
+          if (!before || /\s/.test(before)) {
+            setTimeout(() => setSlashOpen(true), 0);
+          }
+          return false;
+        }
+        // Built-in Vietnamese IME (Telex / VNI)
+        const mode = vnImeRef.current;
+        if (mode !== "off" && text.length === 1 && from === to) {
+          const scanStart = Math.max(1, from - 16);
+          const beforeText = view.state.doc.textBetween(scanStart, from, "\n");
+          const match = beforeText.match(/[\p{L}]+$/u);
+          if (match) {
+            const word = match[0];
+            const transformed = transformVietnameseWord(word, text, mode);
+            if (transformed && transformed !== word) {
+              const tr = view.state.tr.insertText(transformed, from - word.length, from);
+              view.dispatch(tr);
+              return true;
+            }
+          }
+        }
+        return false;
+      },
+    },
     onUpdate: ({ editor: ed }) => {
       const html = ed.getHTML();
       const curId = activeTabIdRef.current;
@@ -302,6 +352,8 @@ export function DocumentModule({
           isImportedDocx: payload.is_imported_docx,
           pageSetup: payload.page_setup ?? { ...DEFAULT_PAGE_SETUP },
           html: payload.html || "<p></p>",
+          comments: payload.comments ?? [],
+          versions: payload.versions ?? [],
           dirty: false,
         };
         openTabWithData(tab);
@@ -430,7 +482,15 @@ export function DocumentModule({
       }
       try {
         const newTitle = target.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") || activeTab.title;
-        await tauriApi.docSave(target, newTitle, html, ext, activeTab.pageSetup);
+        await tauriApi.docSave(
+          target,
+          newTitle,
+          html,
+          ext,
+          activeTab.pageSetup,
+          activeTab.comments,
+          activeTab.versions
+        );
         updateActiveTab({
           filePath: target,
           title: newTitle,
@@ -467,7 +527,9 @@ export function DocumentModule({
         activeTab.title,
         html,
         activeTab.fileFormat,
-        activeTab.pageSetup
+        activeTab.pageSetup,
+        activeTab.comments,
+        activeTab.versions
       );
       updateActiveTab({ html, dirty: false });
       clearDraft();
@@ -511,10 +573,99 @@ export function DocumentModule({
     window.print();
   }, []);
 
+  const handleToggleVoice = useCallback(() => {
+    if (voiceListening) {
+      recognitionRef.current?.stop();
+      recognitionRef.current = null;
+      setVoiceListening(false);
+      setVoiceInterim("");
+      setStatusMsg("Đã dừng nhập giọng nói");
+      return;
+    }
+
+    const SpeechRec =
+      (window as unknown as Record<string, unknown>).SpeechRecognition ||
+      (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
+
+    if (typeof SpeechRec !== "function") {
+      message(
+        "WebView hiện tại chưa bật dịch vụ nhận diện giọng nói trực tuyến.\n\nMẹo: Bạn có thể nhấn phím tắt Windows + H bất cứ lúc nào để dùng bộ nhập giọng nói Tiếng Việt có sẵn của Windows!",
+        { title: "Nhập liệu giọng nói", kind: "info" }
+      );
+      return;
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const rec = new (SpeechRec as any)();
+    rec.lang = "vi-VN";
+    rec.continuous = true;
+    rec.interimResults = true;
+
+    rec.onresult = (event: {
+      resultIndex: number;
+      results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>;
+    }) => {
+      let interim = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const transcript = event.results[i][0].transcript;
+        if (event.results[i].isFinal) {
+          if (editor) {
+            const clean = transcript
+              .trim()
+              .replace(/\bxuống dòng\b/gi, "\n")
+              .replace(/\bchấm\b/gi, ".")
+              .replace(/\bphẩy\b/gi, ",");
+            if (clean.includes("\n")) {
+              const parts = clean.split("\n");
+              parts.forEach((p, idx) => {
+                if (p.trim()) editor.chain().focus().insertContent(`${p.trim()} `).run();
+                if (idx < parts.length - 1) editor.chain().focus().setHardBreak().run();
+              });
+            } else if (clean) {
+              editor.chain().focus().insertContent(`${clean} `).run();
+            }
+          }
+        } else {
+          interim += transcript;
+        }
+      }
+      setVoiceInterim(interim);
+    };
+
+    rec.onerror = (ev: { error?: string }) => {
+      setVoiceListening(false);
+      setVoiceInterim("");
+      setStatusMsg(
+        `Giọng nói dừng (${ev.error || "lỗi kết nối"}). Mẹo: dùng Win + H để nhập giọng nói Windows.`
+      );
+    };
+
+    rec.onend = () => {
+      setVoiceListening(false);
+      setVoiceInterim("");
+    };
+
+    try {
+      rec.start();
+      recognitionRef.current = rec;
+      setVoiceListening(true);
+      setStatusMsg("Đang nghe Tiếng Việt (vi-VN)...");
+    } catch {
+      setVoiceListening(false);
+    }
+  }, [voiceListening, editor]);
+
   useEffect(() => {
     if (!active) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key.toLowerCase() === "s") {
+      if (e.key === "Escape" && slashOpen) {
+        setSlashOpen(false);
+        return;
+      }
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        handleToggleVoice();
+      } else if (e.ctrlKey && e.key.toLowerCase() === "s") {
         e.preventDefault();
         handleSave();
       } else if (e.ctrlKey && e.key.toLowerCase() === "o") {
@@ -533,7 +684,7 @@ export function DocumentModule({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [active, handleSave, handleOpen, handleNewTab, handleExportPdf]);
+  }, [active, slashOpen, handleToggleVoice, handleSave, handleOpen, handleNewTab, handleExportPdf]);
 
   const handleDropImage = (e: React.DragEvent) => {
     const file = e.dataTransfer.files?.[0];
@@ -638,6 +789,10 @@ export function DocumentModule({
         onToggleFormatPainter={handleToggleFormatPainter}
         outlineOpen={outlineOpen}
         onToggleOutline={() => setOutlineOpen((v) => !v)}
+        rightPanel={rightPanel}
+        onToggleRightPanel={(p) => setRightPanel((cur) => (cur === p ? "none" : p))}
+        voiceListening={voiceListening}
+        onToggleVoice={handleToggleVoice}
         onOpenTemplates={() => setTemplateModalOpen(true)}
         onNew={handleNewTab}
         onOpen={handleOpen}
@@ -648,6 +803,18 @@ export function DocumentModule({
         onInsertImage={handleInsertImage}
         onToggleFind={() => setFindOpen((v) => !v)}
       />
+
+      {voiceListening && (
+        <div className="banner-warn no-print" style={{ background: "#fee2e2", color: "#991b1b" }}>
+          <span>
+            🎙️ <strong>Đang nghe Tiếng Việt (vi-VN)</strong> — Nói tự nhiên (hỗ trợ lệnh: "xuống dòng", "chấm", "phẩy").{" "}
+            {voiceInterim && <em>Đang nhận: “{voiceInterim}”</em>}
+          </span>
+          <button type="button" className="btn" onClick={handleToggleVoice}>
+            Dừng
+          </button>
+        </div>
+      )}
 
       {draftOffer && (
         <div className="banner-warn no-print">
@@ -725,7 +892,75 @@ export function DocumentModule({
             )}
           </div>
         </div>
+
+        <AiPanel
+          open={rightPanel === "ai"}
+          editor={editor}
+          onClose={() => setRightPanel("none")}
+        />
+
+        <ScriptPanel
+          open={rightPanel === "script"}
+          editor={editor}
+          onClose={() => setRightPanel("none")}
+        />
+
+        <CommentsVersionsPanel
+          open={rightPanel === "comments"}
+          editor={editor}
+          comments={activeTab.comments}
+          versions={activeTab.versions}
+          onAddComment={(quote, text) => {
+            const item: DocComment = {
+              id: `c-${Date.now()}`,
+              quote,
+              text,
+              created_at: new Date().toLocaleString("vi-VN"),
+              resolved: false,
+            };
+            updateActiveTab({ comments: [item, ...activeTab.comments], dirty: true });
+          }}
+          onToggleResolveComment={(id) => {
+            updateActiveTab({
+              comments: activeTab.comments.map((c) =>
+                c.id === id ? { ...c, resolved: !c.resolved } : c
+              ),
+              dirty: true,
+            });
+          }}
+          onDeleteComment={(id) => {
+            updateActiveTab({
+              comments: activeTab.comments.filter((c) => c.id !== id),
+              dirty: true,
+            });
+          }}
+          onSaveVersion={(label) => {
+            if (!editor) return;
+            const snap: DocVersion = {
+              id: `v-${Date.now()}`,
+              label,
+              saved_at: new Date().toLocaleString("vi-VN"),
+              html: editor.getHTML(),
+            };
+            updateActiveTab({ versions: [snap, ...activeTab.versions], dirty: true });
+            setStatusMsg(`Đã lưu mốc phiên bản: ${label}`);
+          }}
+          onRestoreVersion={(ver) => {
+            if (!editor) return;
+            editor.commands.setContent(ver.html, true);
+            updateActiveTab({ html: ver.html, dirty: true });
+            setStatusMsg(`Đã khôi phục phiên bản: ${ver.label}`);
+          }}
+          onClose={() => setRightPanel("none")}
+        />
       </div>
+
+      <SlashMenu
+        open={slashOpen}
+        editor={editor}
+        onClose={() => setSlashOpen(false)}
+        onOpenAi={() => setRightPanel("ai")}
+      />
 
       <TemplateModal
         open={templateModalOpen}
@@ -782,6 +1017,19 @@ export function DocumentModule({
           <span>
             {words} từ • {chars} ký tự • {statusMsg}
           </span>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }} title="Bộ gõ Tiếng Việt tích hợp (tắt nếu đang dùng UniKey)">
+            Bộ gõ:
+            <select
+              className="input-field"
+              style={{ padding: "1px 4px", height: 22, fontSize: 11.5 }}
+              value={vnImeMode}
+              onChange={(e) => setVnImeMode(e.target.value as VnImeMode)}
+            >
+              <option value="off">Tắt (UniKey)</option>
+              <option value="telex">VN: Telex</option>
+              <option value="vni">VN: VNI</option>
+            </select>
+          </label>
           <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
             Zoom:
             <input

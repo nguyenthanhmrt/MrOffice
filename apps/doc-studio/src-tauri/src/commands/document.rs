@@ -1,4 +1,4 @@
-use crate::core::document::{self, DocumentPayload, PageSetup};
+use crate::core::document::{self, DocComment, DocVersion, DocumentPayload, PageSetup};
 
 #[tauri::command]
 pub fn doc_open(path: String) -> Result<DocumentPayload, String> {
@@ -12,6 +12,16 @@ pub fn doc_save(
     html: String,
     format: String,
     page_setup: Option<PageSetup>,
+    comments: Option<Vec<DocComment>>,
+    versions: Option<Vec<DocVersion>>,
 ) -> Result<String, String> {
-    document::save_document_with_setup(&path, &title, &html, &format, page_setup)
+    document::save_document_full(
+        &path,
+        &title,
+        &html,
+        &format,
+        page_setup,
+        comments.unwrap_or_default(),
+        versions.unwrap_or_default(),
+    )
 }

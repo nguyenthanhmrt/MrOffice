@@ -7,6 +7,7 @@ import {
   AlignRight,
   Bold,
   CheckSquare,
+  Code2,
   Eraser,
   FileDown,
   FilePlus2,
@@ -21,6 +22,9 @@ import {
   List,
   ListOrdered,
   ListTree,
+  MessageSquare,
+  Mic,
+  MicOff,
   Minus,
   Omega,
   Paintbrush,
@@ -29,6 +33,7 @@ import {
   Redo2,
   Save,
   Search,
+  Sparkles,
   Strikethrough,
   Subscript as SubIcon,
   Superscript as SupIcon,
@@ -67,6 +72,10 @@ interface ToolbarProps {
   onToggleFormatPainter: () => void;
   outlineOpen: boolean;
   onToggleOutline: () => void;
+  rightPanel: "none" | "ai" | "script" | "comments";
+  onToggleRightPanel: (panel: "ai" | "script" | "comments") => void;
+  voiceListening: boolean;
+  onToggleVoice: () => void;
   onOpenTemplates: () => void;
   onNew: () => void;
   onOpen: () => void;
@@ -86,6 +95,10 @@ export function Toolbar({
   onToggleFormatPainter,
   outlineOpen,
   onToggleOutline,
+  rightPanel,
+  onToggleRightPanel,
+  voiceListening,
+  onToggleVoice,
   onOpenTemplates,
   onNew,
   onOpen,
@@ -196,6 +209,40 @@ export function Toolbar({
             <Printer size={13} /> Xuất PDF
           </button>
           <span className="toolbar-sep" />
+          <button
+            type="button"
+            className={`btn ${voiceListening ? "btn-primary" : ""}`}
+            style={voiceListening ? { background: "var(--danger)", borderColor: "var(--danger)" } : undefined}
+            onClick={onToggleVoice}
+            title="Nhập liệu giọng nói Tiếng Việt (Ctrl+Shift+S)"
+          >
+            {voiceListening ? <MicOff size={13} /> : <Mic size={13} />}
+            {voiceListening ? "Đang nghe..." : "Giọng nói"}
+          </button>
+          <button
+            type="button"
+            className={`btn ${rightPanel === "ai" ? "btn-primary" : ""}`}
+            onClick={() => onToggleRightPanel("ai")}
+            title="Trợ lý AI (Help me write)"
+          >
+            <Sparkles size={13} /> AI
+          </button>
+          <button
+            type="button"
+            className={`btn ${rightPanel === "script" ? "btn-primary" : ""}`}
+            onClick={() => onToggleRightPanel("script")}
+            title="Chạy Script / Macro tự động"
+          >
+            <Code2 size={13} /> Script
+          </button>
+          <button
+            type="button"
+            className={`btn btn-icon ${rightPanel === "comments" ? "active" : ""}`}
+            onClick={() => onToggleRightPanel("comments")}
+            title="Bình luận & Lịch sử phiên bản"
+          >
+            <MessageSquare size={15} />
+          </button>
           <button
             type="button"
             className={`btn btn-icon ${outlineOpen ? "active" : ""}`}
