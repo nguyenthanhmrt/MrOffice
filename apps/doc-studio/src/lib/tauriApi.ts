@@ -42,11 +42,21 @@ export interface DocVersion {
 }
 
 export interface AiRequest {
+  provider: string;
   base_url: string;
   api_key: string;
   model: string;
   system_prompt: string;
   user_prompt: string;
+}
+
+export interface AudioTranscribeRequest {
+  provider: string;
+  base_url: string;
+  api_key: string;
+  model: string;
+  audio_base64: string;
+  mime_type: string;
 }
 
 export interface DocumentPayload {
@@ -98,6 +108,8 @@ export const tauriApi = {
   getInitialFile: () => invoke<string | null>("get_initial_file"),
 
   aiChat: (request: AiRequest) => invoke<string>("ai_chat", { request }),
+  aiTranscribeAudio: (request: AudioTranscribeRequest) =>
+    invoke<string>("ai_transcribe_audio", { request }),
 
   docOpen: (path: string, password?: string) =>
     invoke<DocumentPayload>("doc_open", { path, password }),

@@ -1,64 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Editor } from "@tiptap/react";
-import { Check, Copy, Loader2, Sparkles, Settings2, X } from "lucide-react";
+import { Check, Copy, Loader2, Settings2, Sparkles, X } from "lucide-react";
 import { tauriApi } from "../../lib/tauriApi";
-
-interface AiConfig {
-  provider: string;
-  baseUrl: string;
-  model: string;
-  apiKey: string;
-}
-
-const AI_CONFIG_KEY = "doc_studio_ai_config_v1";
-
-const PRESETS: Record<string, { label: string; baseUrl: string; model: string }> = {
-  ollama: {
-    label: "Ollama (Offline trên máy)",
-    baseUrl: "http://localhost:11434/v1",
-    model: "qwen2.5:7b",
-  },
-  gemini: {
-    label: "Google Gemini (OpenAI API)",
-    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-    model: "gemini-2.5-flash",
-  },
-  openai: {
-    label: "OpenAI",
-    baseUrl: "https://api.openai.com/v1",
-    model: "gpt-4o-mini",
-  },
-  kira: {
-    label: "Kira AI",
-    baseUrl: "https://kiraai.vn/api/v1",
-    model: "gpt-4o-mini",
-  },
-  groq: {
-    label: "Groq (Siêu nhanh)",
-    baseUrl: "https://api.groq.com/openai/v1",
-    model: "llama-3.3-70b-versatile",
-  },
-  custom: {
-    label: "Tùy chỉnh (OpenAI-compatible)",
-    baseUrl: "",
-    model: "",
-  },
-};
-
-function loadConfig(): AiConfig {
-  try {
-    const raw = localStorage.getItem(AI_CONFIG_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch {
-    // ignore
-  }
-  return {
-    provider: "ollama",
-    baseUrl: PRESETS.ollama.baseUrl,
-    model: PRESETS.ollama.model,
-    apiKey: "",
-  };
-}
+import {
+  AI_PROVIDERS,
+  AiProviderId,
+  getActiveAiCredentials,
+  loadAiConfig,
+  saveAiConfig,
+  UnifiedAiConfig,
+} from "../../lib/aiConfig";
 
 interface AiPanelProps {
   open: boolean;
@@ -67,23 +18,27 @@ interface AiPanelProps {
 }
 
 export function AiPanel({ open, editor, onClose }: AiPanelProps) {
-  const [config, setConfig] = useState<AiConfig>(() => loadConfig());
-  const [showSettings, setShowSettings] = useState(false);
+  const [config, setConfig] = useState<UnifiedAiConfig>(() => loadAiConfig());
+  const creds = getActiveAiCredentials(config);
+  const needsKeyNow = AI_PROVIDERS[creds.provider].needsKey && !creds.apiKey;
+  const [showSettings, setShowSettings] = useState<boolean>(needsKeyNow);
   const [prompt, setPrompt] = useState("");
   const [result, setResult] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  useEffect(() => {
+    const onSync = () => setConfig(loadAiConfig());
+    window.addEventListener("doc-studio-ai-config-changed", onSync);
+    return () => window.removeEventListener("doc-studio-ai-config-changed", onSync);
+  }, []);
+
   if (!open) return null;
 
-  const updateConfig = (next: AiConfig) => {
+  const updateConfig = (next: UnifiedAiConfig) => {
     setConfig(next);
-    try {
-      localStorage.setItem(AI_CONFIG_KEY, JSON.stringify(next));
-    } catch {
-      // ignore
-    }
+    saveAiConfig(next);
   };
 
   const getSelectedOrAllText = () => {
@@ -96,14 +51,16 @@ export function AiPanel({ open, editor, onClose }: AiPanelProps) {
   };
 
   const runAi = async (systemPrompt: string, userPrompt: string) => {
+    const active = getActiveAiCredentials(config);
     setLoading(true);
     setError("");
     setResult("");
     try {
       const reply = await tauriApi.aiChat({
-        base_url: config.baseUrl,
-        api_key: config.apiKey,
-        model: config.model,
+        provider: active.provider,
+        base_url: active.baseUrl,
+        api_key: active.apiKey,
+        model: active.model,
         system_prompt: systemPrompt,
         user_prompt: userPrompt,
       });
@@ -142,11 +99,13 @@ export function AiPanel({ open, editor, onClose }: AiPanelProps) {
     }
   };
 
+  const preset = AI_PROVIDERS[config.provider];
+
   return (
     <aside
       className="no-print"
       style={{
-        width: 310,
+        width: 320,
         borderLeft: "1px solid var(--border)",
         background: "var(--bg-surface)",
         display: "flex",
@@ -167,17 +126,17 @@ export function AiPanel({ open, editor, onClose }: AiPanelProps) {
         }}
       >
         <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-          <Sparkles size={15} color="var(--accent)" /> Trợ lý AI (Help me write)
+          <Sparkles size={15} color="var(--accent)" /> Trợ lý AI
         </span>
         <div style={{ display: "flex", gap: 4 }}>
           <button
             type="button"
-            className={`btn btn-icon ${showSettings ? "active" : ""}`}
+            className={`btn ${showSettings ? "btn-primary" : ""}`}
             onClick={() => setShowSettings((v) => !v)}
-            title="Cài đặt API AI"
-            style={{ width: 26, height: 26, minWidth: 26 }}
+            title="Cài đặt API Key (Gemini, Claude, OpenAI, Groq, Ollama)"
+            style={{ fontSize: 11.5, padding: "3px 8px" }}
           >
-            <Settings2 size={14} />
+            <Settings2 size={13} /> API Key
           </button>
           <button
             type="button"
@@ -191,12 +150,12 @@ export function AiPanel({ open, editor, onClose }: AiPanelProps) {
       </div>
 
       <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
-        {showSettings && (
+        {(showSettings || needsKeyNow) && (
           <div
             style={{
               padding: 10,
               borderRadius: 8,
-              border: "1px solid var(--border)",
+              border: "1px solid var(--accent)",
               background: "var(--bg-surface-2)",
               display: "flex",
               flexDirection: "column",
@@ -204,65 +163,73 @@ export function AiPanel({ open, editor, onClose }: AiPanelProps) {
             }}
           >
             <label style={{ fontSize: 12, fontWeight: 600 }}>
-              Nhà cung cấp AI:
+              Chọn AI (Gemini, Claude, OpenAI, Groq, Ollama):
               <select
                 className="input-field"
                 style={{ width: "100%", marginTop: 4 }}
                 value={config.provider}
-                onChange={(e) => {
-                  const p = e.target.value;
-                  const preset = PRESETS[p];
-                  updateConfig({
-                    ...config,
-                    provider: p,
-                    baseUrl: preset.baseUrl || config.baseUrl,
-                    model: preset.model || config.model,
-                  });
-                }}
+                onChange={(e) =>
+                  updateConfig({ ...config, provider: e.target.value as AiProviderId })
+                }
               >
-                {Object.entries(PRESETS).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v.label}
+                {Object.values(AI_PROVIDERS).map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
                   </option>
                 ))}
               </select>
             </label>
+
+            {config.provider === "custom" && (
+              <label style={{ fontSize: 12, fontWeight: 600 }}>
+                Base URL:
+                <input
+                  className="input-field"
+                  style={{ width: "100%", marginTop: 4 }}
+                  value={config.customBaseUrl}
+                  onChange={(e) => updateConfig({ ...config, customBaseUrl: e.target.value })}
+                  placeholder="https://.../v1"
+                />
+              </label>
+            )}
+
             <label style={{ fontSize: 12, fontWeight: 600 }}>
-              Base URL:
+              API Key ({preset.label}):
               <input
+                type="password"
                 className="input-field"
                 style={{ width: "100%", marginTop: 4 }}
-                value={config.baseUrl}
-                onChange={(e) => updateConfig({ ...config, baseUrl: e.target.value })}
-                placeholder="http://localhost:11434/v1"
+                value={config.keys[config.provider] || ""}
+                onChange={(e) =>
+                  updateConfig({
+                    ...config,
+                    keys: { ...config.keys, [config.provider]: e.target.value },
+                  })
+                }
+                placeholder={preset.keyPlaceholder}
               />
             </label>
+
             <label style={{ fontSize: 12, fontWeight: 600 }}>
               Model:
               <input
                 className="input-field"
                 style={{ width: "100%", marginTop: 4 }}
-                value={config.model}
-                onChange={(e) => updateConfig({ ...config, model: e.target.value })}
-                placeholder="gemini-2.5-flash"
-              />
-            </label>
-            <label style={{ fontSize: 12, fontWeight: 600 }}>
-              API Key (để trống nếu dùng Ollama):
-              <input
-                type="password"
-                className="input-field"
-                style={{ width: "100%", marginTop: 4 }}
-                value={config.apiKey}
-                onChange={(e) => updateConfig({ ...config, apiKey: e.target.value })}
-                placeholder="sk-... hoặc AIza..."
+                value={config.models[config.provider] ?? preset.defaultModel}
+                onChange={(e) =>
+                  updateConfig({
+                    ...config,
+                    models: { ...config.models, [config.provider]: e.target.value },
+                  })
+                }
+                placeholder={preset.defaultModel}
               />
             </label>
           </div>
         )}
 
         <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
-          Đang dùng: <strong>{config.model || "(chưa chọn model)"}</strong> • Áp dụng cho đoạn đang bôi đen hoặc cả bài.
+          Đang dùng: <strong>{preset.label}</strong> ({creds.model})
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
@@ -304,7 +271,7 @@ export function AiPanel({ open, editor, onClose }: AiPanelProps) {
             )
           }
         >
-          {loading ? <Loader2 size={14} className="spin" /> : <Sparkles size={14} />}
+          {loading ? <Loader2 size={14} /> : <Sparkles size={14} />}
           {loading ? "Đang xử lý AI..." : "Gửi yêu cầu AI"}
         </button>
 

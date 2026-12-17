@@ -18,6 +18,7 @@ import CharacterCount from "@tiptap/extension-character-count";
 import { ask, message, open, save } from "@tauri-apps/plugin-dialog";
 import { Plus, X } from "lucide-react";
 import { DEFAULT_PAGE_SETUP, DocComment, DocVersion, PageSetup, tauriApi } from "../../lib/tauriApi";
+import { getAudioAiCredentials, loadAiConfig } from "../../lib/aiConfig";
 import {
   ColoredTableCell,
   ColoredTableHeader,
@@ -160,8 +161,10 @@ export function DocumentModule({
   }, [vnImeMode]);
 
   const [voiceListening, setVoiceListening] = useState(false);
+  const [voiceProcessing, setVoiceProcessing] = useState(false);
   const [voiceInterim, setVoiceInterim] = useState("");
-  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
 
   const [headings, setHeadings] = useState<HeadingItem[]>([]);
   const [zoom, setZoom] = useState(100);
@@ -219,6 +222,7 @@ export function DocumentModule({
       ColoredTableCell,
       CharacterCount,
     ],
+    editable: true,
     content: activeTab.html,
     editorProps: {
       handleTextInput(view, from, to, text) {
@@ -289,6 +293,16 @@ export function DocumentModule({
     },
     [editor, refreshHeadings]
   );
+
+  // Auto-focus editor whenever entering Document workspace so user can type immediately
+  useEffect(() => {
+    if (active && editor) {
+      const id = window.requestAnimationFrame(() => {
+        editor.commands.focus("end");
+      });
+      return () => window.cancelAnimationFrame(id);
+    }
+  }, [active, editor]);
 
   // Report dirty if ANY open tab has unsaved changes
   const anyDirty = tabs.some((t) => t.dirty);
@@ -757,87 +771,103 @@ export function DocumentModule({
     }
   }, [activeTab.password, updateActiveTab]);
 
-  const handleToggleVoice = useCallback(() => {
-    if (voiceListening) {
-      recognitionRef.current?.stop();
-      recognitionRef.current = null;
+  const handleToggleVoice = useCallback(async () => {
+    if (voiceProcessing) return;
+
+    // If currently recording -> stop & send audio to Rust AI transcription
+    if (voiceListening && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
       setVoiceListening(false);
-      setVoiceInterim("");
-      setStatusMsg("Đã dừng nhập giọng nói");
       return;
     }
 
-    const SpeechRec =
-      (window as unknown as Record<string, unknown>).SpeechRecognition ||
-      (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
-
-    if (typeof SpeechRec !== "function") {
-      message(
-        "WebView hiện tại chưa bật dịch vụ nhận diện giọng nói trực tuyến.\n\nMẹo: Bạn có thể nhấn phím tắt Windows + H bất cứ lúc nào để dùng bộ nhập giọng nói Tiếng Việt có sẵn của Windows!",
-        { title: "Nhập liệu giọng nói", kind: "info" }
+    const aiCreds = getAudioAiCredentials(loadAiConfig());
+    if (!aiCreds) {
+      setRightPanel("ai");
+      await message(
+        "Để dùng Nhập giọng nói AI Tiếng Việt chính xác ngay trong app, vui lòng nhập API Key của Google Gemini (AIza...), Groq (gsk_...) hoặc OpenAI (sk-...) ở bảng Trợ lý AI bên phải (hoặc trong Cài đặt).\n\nMẹo miễn phí không cần API: nhấn phím tắt Windows + H để dùng bộ gõ giọng nói Tiếng Việt có sẵn của Windows.",
+        { title: "Cần API Key cho Giọng nói AI", kind: "info" }
       );
       return;
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const rec = new (SpeechRec as any)();
-    rec.lang = "vi-VN";
-    rec.continuous = true;
-    rec.interimResults = true;
-
-    rec.onresult = (event: {
-      resultIndex: number;
-      results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>;
-    }) => {
-      let interim = "";
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const transcript = event.results[i][0].transcript;
-        if (event.results[i].isFinal) {
-          if (editor) {
-            const clean = transcript
-              .trim()
-              .replace(/\bxuống dòng\b/gi, "\n")
-              .replace(/\bchấm\b/gi, ".")
-              .replace(/\bphẩy\b/gi, ",");
-            if (clean.includes("\n")) {
-              const parts = clean.split("\n");
-              parts.forEach((p, idx) => {
-                if (p.trim()) editor.chain().focus().insertContent(`${p.trim()} `).run();
-                if (idx < parts.length - 1) editor.chain().focus().setHardBreak().run();
-              });
-            } else if (clean) {
-              editor.chain().focus().insertContent(`${clean} `).run();
-            }
-          }
-        } else {
-          interim += transcript;
-        }
-      }
-      setVoiceInterim(interim);
-    };
-
-    rec.onerror = (ev: { error?: string }) => {
-      setVoiceListening(false);
-      setVoiceInterim("");
-      setStatusMsg(
-        `Giọng nói dừng (${ev.error || "lỗi kết nối"}). Mẹo: dùng Win + H để nhập giọng nói Windows.`
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      await message(
+        "Không tìm thấy thiết bị Micro trong WebView. Vui lòng kiểm tra quyền Micro của Windows hoặc dùng Windows + H.",
+        { title: "Không truy cập được Micro", kind: "warning" }
       );
-    };
-
-    rec.onend = () => {
-      setVoiceListening(false);
-      setVoiceInterim("");
-    };
+      return;
+    }
 
     try {
-      rec.start();
-      recognitionRef.current = rec;
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+        ? "audio/webm;codecs=opus"
+        : "audio/webm";
+      const recorder = new MediaRecorder(stream, { mimeType });
+      audioChunksRef.current = [];
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          audioChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        mediaRecorderRef.current = null;
+        const blob = new Blob(audioChunksRef.current, { type: mimeType });
+        if (blob.size < 200) {
+          setStatusMsg("Đoạn ghi âm quá ngắn.");
+          return;
+        }
+        setVoiceProcessing(true);
+        setVoiceInterim("Đang chuyển giọng nói thành chữ bằng AI...");
+        try {
+          const base64Audio = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onloadend = () => {
+              const str = String(reader.result || "");
+              const idx = str.indexOf(",");
+              resolve(idx >= 0 ? str.slice(idx + 1) : str);
+            };
+            reader.onerror = () => reject("Lỗi đọc dữ liệu ghi âm");
+            reader.readAsDataURL(blob);
+          });
+
+          const transcript = await tauriApi.aiTranscribeAudio({
+            provider: aiCreds.provider,
+            base_url: aiCreds.baseUrl,
+            api_key: aiCreds.apiKey,
+            model: aiCreds.model,
+            audio_base64: base64Audio,
+            mime_type: mimeType,
+          });
+
+          if (transcript && editor) {
+            editor.chain().focus().insertContent(`${transcript} `).run();
+            setStatusMsg("Đã chèn văn bản từ giọng nói AI");
+          }
+        } catch (err) {
+          await message(String(err), { title: "Lỗi chuyển giọng nói thành chữ", kind: "error" });
+        } finally {
+          setVoiceProcessing(false);
+          setVoiceInterim("");
+        }
+      };
+
+      recorder.start();
+      mediaRecorderRef.current = recorder;
       setVoiceListening(true);
-      setStatusMsg("Đang nghe Tiếng Việt (vi-VN)...");
-    } catch {
-      setVoiceListening(false);
+      setVoiceInterim("Đang ghi âm Tiếng Việt — nói xong bấm Dừng & Chuyển chữ");
+      setStatusMsg("Đang ghi âm giọng nói Tiếng Việt...");
+    } catch (err) {
+      await message(
+        `Không mở được Micro (${String(err)}). Vui lòng cấp quyền Micro trong Windows Settings > Privacy > Microphone.`,
+        { title: "Lỗi Micro", kind: "error" }
+      );
     }
-  }, [voiceListening, editor]);
+  }, [voiceListening, voiceProcessing, editor]);
 
   useEffect(() => {
     if (!active) return;
@@ -1028,15 +1058,17 @@ export function DocumentModule({
       />
       )}
 
-      {voiceListening && (
+      {(voiceListening || voiceProcessing) && (
         <div className="banner-warn no-print" style={{ background: "#fee2e2", color: "#991b1b" }}>
           <span>
-            🎙️ <strong>Đang nghe Tiếng Việt (vi-VN)</strong> — Nói tự nhiên (hỗ trợ lệnh: "xuống dòng", "chấm", "phẩy").{" "}
-            {voiceInterim && <em>Đang nhận: “{voiceInterim}”</em>}
+            🎙️ <strong>{voiceProcessing ? "Đang chuyển giọng nói thành chữ bằng AI..." : "Đang ghi âm Tiếng Việt"}</strong>{" "}
+            {voiceInterim && <em>— {voiceInterim}</em>}
           </span>
-          <button type="button" className="btn" onClick={handleToggleVoice}>
-            Dừng
-          </button>
+          {voiceListening && (
+            <button type="button" className="btn btn-primary" onClick={handleToggleVoice}>
+              Dừng &amp; Chuyển thành chữ
+            </button>
+          )}
         </div>
       )}
 
@@ -1114,6 +1146,11 @@ export function DocumentModule({
 
           <div
             className="doc-paper"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && editor) {
+                editor.commands.focus("end");
+              }
+            }}
             style={{
               width: dims.width,
               minHeight: dims.minHeight,

@@ -34,6 +34,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_initial_file,
             commands::ai::ai_chat,
+            commands::ai::ai_transcribe_audio,
             commands::document::doc_open,
             commands::document::doc_save,
             commands::document::doc_mail_merge,
