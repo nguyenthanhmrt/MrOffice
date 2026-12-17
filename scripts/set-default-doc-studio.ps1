@@ -9,7 +9,7 @@ if (-not (Test-Path $ExePath)) {
 
 $progId = "DocStudio.Document"
 $friendlyName = "Doc Studio (Rust Office)"
-$extensions = @(".docx", ".doc", ".md", ".markdown", ".rodoc")
+$extensions = @(".docx", ".doc", ".md", ".markdown", ".rodoc", ".pdf")
 
 # 1. Register ProgID in HKCU\Software\Classes (no Admin required)
 $progKey = "HKCU:\Software\Classes\$progId"
