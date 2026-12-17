@@ -123,11 +123,11 @@ export function StartScreen({
       >
         <div style={{ padding: "0 8px 14px", borderBottom: "1px solid var(--border)", marginBottom: 6 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 800, fontSize: 16 }}>
-            <span className="brand-badge">D</span>
-            <span>Doc Studio</span>
+            <span className="brand-badge">M</span>
+            <span>MrOffice</span>
           </div>
           <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 4 }}>
-            {t("Rust Office • Văn bản, PDF & Ảnh", "Rust Office • Docs, PDF & Images")}
+            {t("MrOffice • Văn bản, PDF & Ảnh", "MrOffice • Docs, PDF & Images")}
           </div>
         </div>
 
@@ -411,7 +411,7 @@ export function StartScreen({
 
         {nav === "settings" && (
           <div style={{ maxWidth: 640, margin: "0 auto", display: "flex", flexDirection: "column", gap: 16 }}>
-            <h2 style={{ margin: 0, fontSize: 19 }}>{t("Cài đặt Doc Studio", "Doc Studio Settings")}</h2>
+            <h2 style={{ margin: 0, fontSize: 19 }}>{t("Cài đặt MrOffice", "MrOffice Settings")}</h2>
 
             <div
               style={{

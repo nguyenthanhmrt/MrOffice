@@ -40,8 +40,8 @@ export function TopBar({
         >
           <Home size={15} />
         </button>
-        <span className="brand-badge">D</span>
-        <span>Doc Studio</span>
+        <span className="brand-badge">M</span>
+        <span>MrOffice</span>
       </div>
 
       <nav className="mode-switcher" aria-label="Module switcher">

@@ -1,5 +1,5 @@
 param(
-    [string]$ExePath = "E:\TEmp\rust-office\apps\doc-studio\src-tauri\target\release\doc-studio.exe"
+    [string]$ExePath = "E:\TEmp\rust-office\MrOffice.exe"
 )
 
 if (-not (Test-Path $ExePath)) {
@@ -7,8 +7,8 @@ if (-not (Test-Path $ExePath)) {
     exit 1
 }
 
-$progId = "DocStudio.Document"
-$friendlyName = "Doc Studio (Rust Office)"
+$progId = "MrOffice.Document"
+$friendlyName = "MrOffice"
 $extensions = @(".docx", ".doc", ".md", ".markdown", ".rodoc", ".pdf")
 
 # 1. Register ProgID in HKCU\Software\Classes (no Admin required)
@@ -21,7 +21,7 @@ Set-ItemProperty -Path "$progKey\DefaultIcon" -Name "(Default)" -Value "`"$ExePa
 Set-ItemProperty -Path "$progKey\shell\open\command" -Name "(Default)" -Value "`"$ExePath`" `"%1`""
 
 # 2. Register Applications entry for Windows "Open with" & Default Apps
-$appKey = "HKCU:\Software\Classes\Applications\doc-studio.exe"
+$appKey = "HKCU:\Software\Classes\Applications\MrOffice.exe"
 New-Item -Path "$appKey\shell\open\command" -Force | Out-Null
 New-Item -Path "$appKey\SupportedTypes" -Force | Out-Null
 Set-ItemProperty -Path $appKey -Name "FriendlyAppName" -Value $friendlyName
