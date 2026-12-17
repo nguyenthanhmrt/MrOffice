@@ -56,14 +56,14 @@ export function ImageCanvas({
     img.src = dataUrl;
   }, [dataUrl]);
 
-  // Draw crop rectangle on overlay whenever cropRect changes
+  // Draw crop rectangle on overlay whenever cropRect changes, and clear when leaving crop tool
   useEffect(() => {
     const overlay = overlayCanvasRef.current;
-    if (!overlay || tool !== "crop") return;
+    if (!overlay) return;
     const ctx = overlay.getContext("2d");
     if (!ctx) return;
     ctx.clearRect(0, 0, overlay.width, overlay.height);
-    if (!cropRect) return;
+    if (tool !== "crop" || !cropRect) return;
     ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
     ctx.fillRect(0, 0, overlay.width, overlay.height);
     ctx.clearRect(cropRect.x, cropRect.y, cropRect.width, cropRect.height);

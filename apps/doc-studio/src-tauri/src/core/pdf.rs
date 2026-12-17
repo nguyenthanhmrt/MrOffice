@@ -15,6 +15,9 @@ pub struct PdfInfo {
 
 pub fn pdf_info(path: &str) -> Result<PdfInfo, String> {
     let doc = Document::load(path).map_err(|e| format!("Không thể đọc file PDF: {}", e))?;
+    if doc.is_encrypted() {
+        return Err("File PDF có mật khẩu bảo vệ, chưa hỗ trợ xử lý trực tiếp.".to_string());
+    }
     let meta = fs::metadata(path).map_err(|e| format!("Không thể đọc thông tin file PDF: {}", e))?;
     let page_count = doc.get_pages().len() as u32;
     Ok(PdfInfo {
@@ -145,6 +148,9 @@ pub fn pdf_merge(input_paths: &[String], output_path: &str) -> Result<PdfInfo, S
     for p in input_paths {
         let d = Document::load(p)
             .map_err(|e| format!("Không thể mở file PDF '{}': {}", p, e))?;
+        if d.is_encrypted() {
+            return Err(format!("File PDF '{}' có mật khẩu bảo vệ, không thể ghép.", p));
+        }
         documents.push(d);
     }
 
@@ -298,6 +304,9 @@ pub fn pdf_split(
 ) -> Result<PdfInfo, String> {
     let mut doc = Document::load(input_path)
         .map_err(|e| format!("Không thể mở file PDF nguồn: {}", e))?;
+    if doc.is_encrypted() {
+        return Err("File PDF có mật khẩu bảo vệ, không thể tách trang.".to_string());
+    }
     let total_pages = doc.get_pages().len() as u32;
     let keep = parse_page_ranges(page_ranges, total_pages)?;
 

@@ -71,35 +71,44 @@ export function PdfViewer({
     let cancelled = false;
     let renderTask: pdfjsLib.RenderTask | null = null;
 
-    pdfDoc.getPage(pageNum).then(async (page) => {
-      if (cancelled || !canvasRef.current) return;
-      const viewport = page.getViewport({ scale });
-      const canvas = canvasRef.current;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
+    pdfDoc
+      .getPage(pageNum)
+      .then(async (page) => {
+        if (cancelled || !canvasRef.current) return;
+        const viewport = page.getViewport({ scale });
+        const canvas = canvasRef.current;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
 
-      const dpr = window.devicePixelRatio || 1;
-      canvas.width = Math.floor(viewport.width * dpr);
-      canvas.height = Math.floor(viewport.height * dpr);
-      canvas.style.width = `${Math.floor(viewport.width)}px`;
-      canvas.style.height = `${Math.floor(viewport.height)}px`;
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.floor(viewport.width * dpr);
+        canvas.height = Math.floor(viewport.height * dpr);
+        canvas.style.width = `${Math.floor(viewport.width)}px`;
+        canvas.style.height = `${Math.floor(viewport.height)}px`;
 
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      renderTask = page.render({ canvasContext: ctx, viewport });
-      try {
-        await renderTask.promise;
-      } catch {
-        // Cancelled render task
-      }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        renderTask = page.render({ canvasContext: ctx, viewport });
+        try {
+          await renderTask.promise;
+        } catch {
+          // Cancelled render task
+        }
 
-      if (!cancelled) {
-        const tc = await page.getTextContent();
-        const extracted = tc.items
-          .map((item) => ("str" in item ? item.str : ""))
-          .join(" ");
-        setPageText(extracted);
-      }
-    });
+        if (!cancelled) {
+          try {
+            const tc = await page.getTextContent();
+            const extracted = tc.items
+              .map((item) => ("str" in item ? item.str : ""))
+              .join(" ");
+            if (!cancelled) setPageText(extracted);
+          } catch {
+            // Ignored if document was destroyed mid-read
+          }
+        }
+      })
+      .catch(() => {
+        // Ignored if previous PDFDocumentProxy was destroyed while switching files
+      });
 
     return () => {
       cancelled = true;
@@ -116,18 +125,22 @@ export function PdfViewer({
     let cancelled = false;
     const q = searchQuery.trim().toLowerCase();
     (async () => {
-      const matched: number[] = [];
-      for (let i = 1; i <= pdfDoc.numPages; i++) {
-        if (cancelled) return;
-        const page = await pdfDoc.getPage(i);
-        const tc = await page.getTextContent();
-        const txt = tc.items
-          .map((item) => ("str" in item ? item.str : ""))
-          .join(" ")
-          .toLowerCase();
-        if (txt.includes(q)) matched.push(i);
+      try {
+        const matched: number[] = [];
+        for (let i = 1; i <= pdfDoc.numPages; i++) {
+          if (cancelled) return;
+          const page = await pdfDoc.getPage(i);
+          const tc = await page.getTextContent();
+          const txt = tc.items
+            .map((item) => ("str" in item ? item.str : ""))
+            .join(" ")
+            .toLowerCase();
+          if (txt.includes(q)) matched.push(i);
+        }
+        if (!cancelled) onSearchMatches(matched);
+      } catch {
+        // Ignored if document was destroyed mid-search
       }
-      if (!cancelled) onSearchMatches(matched);
     })();
     return () => {
       cancelled = true;

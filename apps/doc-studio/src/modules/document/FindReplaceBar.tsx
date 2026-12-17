@@ -25,19 +25,35 @@ export function FindReplaceBar({ editor, open, onClose }: FindReplaceBarProps) {
     setStatus(matches > 0 ? `Tìm thấy ${matches} kết quả` : "Không tìm thấy");
   };
 
+  const decodeHtml = (s: string) =>
+    s
+      .replace(/&nbsp;/g, " ")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&amp;/g, "&");
+
+  const encodeHtml = (s: string) =>
+    s
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+
   const handleReplaceAll = () => {
     if (!query) return;
     const html = editor.getHTML();
-    // Replace only in text segments outside HTML tags
     const parts = html.split(/(<[^>]+>)/g);
     let count = 0;
     const updated = parts
       .map((part) => {
         if (part.startsWith("<")) return part;
-        const pieces = part.split(query);
+        const decoded = decodeHtml(part);
+        const pieces = decoded.split(query);
         if (pieces.length > 1) {
           count += pieces.length - 1;
-          return pieces.join(replacement);
+          return encodeHtml(pieces.join(replacement));
         }
         return part;
       })

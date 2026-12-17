@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { message, open, save } from "@tauri-apps/plugin-dialog";
+import { ask, message, open, save } from "@tauri-apps/plugin-dialog";
 import { CropRect, ImageInfo, ImageTransformOps, tauriApi } from "../../lib/tauriApi";
 import { formatBytes } from "../../lib/storage";
 import { ImageCanvas, ImageTool } from "./ImageCanvas";
@@ -87,13 +87,29 @@ export function ImageModule({
   );
 
   useEffect(() => {
-    if (externalFilePath) {
-      loadImageFromPath(externalFilePath);
-      onExternalFileConsumed();
-    }
-  }, [externalFilePath, loadImageFromPath, onExternalFileConsumed]);
+    if (!externalFilePath) return;
+    const pathToOpen = externalFilePath;
+    onExternalFileConsumed();
+    (async () => {
+      if (dirty) {
+        const ok = await ask(
+          "Hình ảnh hiện tại có chỉnh sửa chưa lưu. Bạn có chắc muốn mở ảnh khác?",
+          { title: "Xác nhận", kind: "warning" }
+        );
+        if (!ok) return;
+      }
+      await loadImageFromPath(pathToOpen);
+    })();
+  }, [externalFilePath, dirty, loadImageFromPath, onExternalFileConsumed]);
 
   const handleOpen = async () => {
+    if (dirty) {
+      const ok = await ask(
+        "Hình ảnh hiện tại có chỉnh sửa chưa lưu. Bạn có chắc muốn mở ảnh khác?",
+        { title: "Xác nhận", kind: "warning" }
+      );
+      if (!ok) return;
+    }
     const selected = await open({
       multiple: false,
       filters: [{ name: "Hình ảnh", extensions: ["png", "jpg", "jpeg", "webp", "bmp", "gif"] }],

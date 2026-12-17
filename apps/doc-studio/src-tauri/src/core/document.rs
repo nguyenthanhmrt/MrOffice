@@ -190,13 +190,32 @@ pub fn save_document(
     }
 }
 
+fn find_ascii_ci(haystack: &str, needle: &str) -> Option<usize> {
+    let h = haystack.as_bytes();
+    let n = needle.as_bytes();
+    if n.is_empty() || n.len() > h.len() {
+        return None;
+    }
+    h.windows(n.len()).position(|w| w.eq_ignore_ascii_case(n))
+}
+
+fn rfind_ascii_ci(haystack: &str, needle: &str) -> Option<usize> {
+    let h = haystack.as_bytes();
+    let n = needle.as_bytes();
+    if n.is_empty() || n.len() > h.len() {
+        return None;
+    }
+    h.windows(n.len()).rposition(|w| w.eq_ignore_ascii_case(n))
+}
+
 fn extract_html_body(raw: &str) -> String {
-    let lower = raw.to_lowercase();
-    if let Some(body_start) = lower.find("<body") {
-        if let Some(gt_offset) = lower[body_start..].find('>') {
+    if let Some(body_start) = find_ascii_ci(raw, "<body") {
+        if let Some(gt_offset) = raw[body_start..].find('>') {
             let content_start = body_start + gt_offset + 1;
-            if let Some(body_end) = lower[content_start..].rfind("</body>") {
-                return raw[content_start..content_start + body_end].trim().to_string();
+            if let Some(body_end) = rfind_ascii_ci(&raw[content_start..], "</body>") {
+                return raw[content_start..content_start + body_end]
+                    .trim()
+                    .to_string();
             }
         }
     }
@@ -483,9 +502,9 @@ fn read_docx_to_html(path: &str) -> Result<String, String> {
                         r_underline = false;
                         r_text.clear();
                     }
-                    b"b" if in_r => r_bold = true,
-                    b"i" if in_r => r_italic = true,
-                    b"u" if in_r => r_underline = true,
+                    b"b" if in_r => r_bold = ooxml_flag_enabled(&e),
+                    b"i" if in_r => r_italic = ooxml_flag_enabled(&e),
+                    b"u" if in_r => r_underline = ooxml_flag_enabled(&e),
                     b"t" if in_r => in_t = true,
                     b"blip" if in_p => {
                         for attr in e.attributes().flatten() {
@@ -518,9 +537,9 @@ fn read_docx_to_html(path: &str) -> Result<String, String> {
                             }
                         }
                     }
-                    b"b" if in_r => r_bold = true,
-                    b"i" if in_r => r_italic = true,
-                    b"u" if in_r => r_underline = true,
+                    b"b" if in_r => r_bold = ooxml_flag_enabled(&e),
+                    b"i" if in_r => r_italic = ooxml_flag_enabled(&e),
+                    b"u" if in_r => r_underline = ooxml_flag_enabled(&e),
                     b"br" if in_r => p_content.push_str("<br />"),
                     b"blip" if in_p => {
                         for attr in e.attributes().flatten() {
@@ -605,6 +624,18 @@ fn local_name(raw: &[u8]) -> &[u8] {
         Some(idx) => &raw[idx + 1..],
         None => raw,
     }
+}
+
+fn ooxml_flag_enabled(e: &quick_xml::events::BytesStart<'_>) -> bool {
+    for attr in e.attributes().flatten() {
+        if local_name(attr.key.as_ref()) == b"val" {
+            let v = attr.unescape_value().unwrap_or_default().to_lowercase();
+            if v == "0" || v == "false" || v == "none" {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 fn parse_html_blocks(html: &str) -> Vec<DocBlock> {
@@ -700,7 +731,20 @@ fn parse_html_blocks(html: &str) -> Vec<DocBlock> {
                         current_row.push(std::mem::take(&mut cell_runs));
                         in_cell = false;
                     }
-                    (false, "img") => {
+                    (false, "br") => {
+                        let br_run = InlineRun {
+                            text: "\n".to_string(),
+                            bold: false,
+                            italic: false,
+                            underline: false,
+                        };
+                        if in_cell {
+                            cell_runs.push(br_run);
+                        } else {
+                            cur_runs.push(br_run);
+                        }
+                    }
+                    (false, "img") if !in_cell => {
                         if let Some(src) = extract_attr(trimmed, "src") {
                             if !cur_runs.is_empty() {
                                 blocks.push(DocBlock::Paragraph(std::mem::take(&mut cur_runs)));
@@ -734,9 +778,7 @@ fn parse_html_blocks(html: &str) -> Vec<DocBlock> {
                     }
                     (true, "p") if !in_cell => {
                         if cur_tag.as_deref() != Some("li") {
-                            if !cur_runs.is_empty() {
-                                blocks.push(DocBlock::Paragraph(std::mem::take(&mut cur_runs)));
-                            }
+                            blocks.push(DocBlock::Paragraph(std::mem::take(&mut cur_runs)));
                             cur_tag = None;
                         }
                     }
@@ -787,6 +829,10 @@ fn extract_attr(tag_body: &str, attr_name: &str) -> Option<String> {
 fn runs_to_ooxml(runs: &[InlineRun]) -> String {
     let mut out = String::new();
     for run in runs {
+        if run.text == "\n" {
+            out.push_str("<w:r><w:br/></w:r>");
+            continue;
+        }
         let mut rpr = String::new();
         if run.bold {
             rpr.push_str("<w:b/>");
@@ -816,7 +862,7 @@ fn write_html_to_docx(path: &str, html: &str) -> Result<(), String> {
     let mut body_xml = String::new();
     let mut rels_xml = String::new();
     let mut media_files: Vec<(String, Vec<u8>)> = Vec::new();
-    let mut next_rel_id = 2usize;
+    let mut next_rel_id = 3usize;
 
     for block in blocks {
         match block {
@@ -885,6 +931,7 @@ fn write_html_to_docx(path: &str, html: &str) -> Result<(), String> {
   <Default Extension="webp" ContentType="image/webp"/>
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
   <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+  <Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>
 </Types>"#;
 
         let root_rels = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -893,9 +940,24 @@ fn write_html_to_docx(path: &str, html: &str) -> Result<(), String> {
 </Relationships>"#;
 
         let doc_rels = format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>{}</Relationships>",
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/><Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/>{}</Relationships>",
             rels_xml
         );
+
+        let numbering_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:abstractNum w:abstractNumId="0">
+    <w:lvl w:ilvl="0">
+      <w:start w:val="1"/>
+      <w:numFmt w:val="bullet"/>
+      <w:lvlText w:val="•"/>
+      <w:lvlJc w:val="left"/>
+    </w:lvl>
+  </w:abstractNum>
+  <w:num w:numId="1">
+    <w:abstractNumId w:val="0"/>
+  </w:num>
+</w:numbering>"#;
 
         let styles_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
@@ -923,6 +985,7 @@ fn write_html_to_docx(path: &str, html: &str) -> Result<(), String> {
         write_entry(&mut zip, "_rels/.rels", root_rels.as_bytes())?;
         write_entry(&mut zip, "word/_rels/document.xml.rels", doc_rels.as_bytes())?;
         write_entry(&mut zip, "word/styles.xml", styles_xml.as_bytes())?;
+        write_entry(&mut zip, "word/numbering.xml", numbering_xml.as_bytes())?;
         write_entry(&mut zip, "word/document.xml", document_xml.as_bytes())?;
         for (media_path, bytes) in media_files {
             write_entry(&mut zip, &media_path, &bytes)?;
@@ -1048,5 +1111,28 @@ mod tests {
         let bad_rodoc = dir.path().join("corrupt.rodoc");
         std::fs::write(&bad_rodoc, b"{invalid json").unwrap();
         assert!(open_document(&bad_rodoc.to_string_lossy()).is_err());
+    }
+
+    #[test]
+    fn test_html_body_utf8_case_folding_no_panic() {
+        let dir = tempfile::tempdir().unwrap();
+        let html_file = dir.path().join("unicode.html");
+        std::fs::write(
+            &html_file,
+            "<html><head><title>İstanbul Kelvin</title></head><BODY><p>Xin chào Tiếng Việt</p></BODY></html>",
+        )
+        .unwrap();
+        let loaded = open_document(&html_file.to_string_lossy()).unwrap();
+        assert_eq!(loaded.html, "<p>Xin chào Tiếng Việt</p>");
+    }
+
+    #[test]
+    fn test_docx_line_breaks_preserved() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("breaks.docx");
+        let path_str = file.to_string_lossy().to_string();
+        save_document(&path_str, "Breaks", "<p>Dòng 1<br />Dòng 2</p>", "docx").unwrap();
+        let loaded = open_document(&path_str).unwrap();
+        assert!(loaded.html.contains("<br />"), "html was: {}", loaded.html);
     }
 }

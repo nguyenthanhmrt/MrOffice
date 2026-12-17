@@ -41,6 +41,7 @@ export function DocumentModule({
   const [fileFormat, setFileFormat] = useState<string>("rodoc");
   const [title, setTitle] = useState<string>("Tài liệu mới");
   const [isImportedDocx, setIsImportedDocx] = useState(false);
+  const [docxSavePromptOpen, setDocxSavePromptOpen] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const [statusMsg, setStatusMsg] = useState("Sẵn sàng");
@@ -91,11 +92,20 @@ export function DocumentModule({
   );
 
   useEffect(() => {
-    if (externalFilePath && editor) {
-      loadDocumentFromPath(externalFilePath);
-      onExternalFileConsumed();
-    }
-  }, [externalFilePath, editor, loadDocumentFromPath, onExternalFileConsumed]);
+    if (!externalFilePath || !editor) return;
+    const pathToOpen = externalFilePath;
+    onExternalFileConsumed();
+    (async () => {
+      if (dirty) {
+        const ok = await ask(
+          "Tài liệu hiện tại có thay đổi chưa lưu. Bạn có chắc muốn mở file khác và bỏ thay đổi?",
+          { title: "Xác nhận", kind: "warning" }
+        );
+        if (!ok) return;
+      }
+      await loadDocumentFromPath(pathToOpen);
+    })();
+  }, [externalFilePath, editor, dirty, loadDocumentFromPath, onExternalFileConsumed]);
 
   useEffect(() => {
     if (pendingInsertImage && editor) {
@@ -186,22 +196,8 @@ export function DocumentModule({
     [editor, title, onRecordRecent]
   );
 
-  const handleSave = useCallback(async () => {
-    if (!editor) return;
-    if (!filePath) {
-      await handleSaveAs("rodoc");
-      return;
-    }
-    if (isImportedDocx) {
-      const saveAsRodoc = await ask(
-        "File này được nhập từ Word (.docx). Chọn YES để lưu thành .rodoc (giữ trọn định dạng), hoặc NO để ghi đè trực tiếp lên file .docx.",
-        { title: "Lưu file Word đã nhập", kind: "warning" }
-      );
-      if (saveAsRodoc) {
-        await handleSaveAs("rodoc");
-        return;
-      }
-    }
+  const saveDirectlyToCurrentPath = useCallback(async () => {
+    if (!editor || !filePath) return;
     if (fileFormat === "txt") {
       const html = editor.getHTML();
       if (html.includes("<img") || html.includes("<strong>") || html.includes("<table")) {
@@ -219,7 +215,20 @@ export function DocumentModule({
     } catch (err) {
       await message(String(err), { title: "Lỗi lưu tài liệu", kind: "error" });
     }
-  }, [editor, filePath, fileFormat, title, isImportedDocx, handleSaveAs]);
+  }, [editor, filePath, fileFormat, title]);
+
+  const handleSave = useCallback(async () => {
+    if (!editor) return;
+    if (!filePath) {
+      await handleSaveAs("rodoc");
+      return;
+    }
+    if (isImportedDocx) {
+      setDocxSavePromptOpen(true);
+      return;
+    }
+    await saveDirectlyToCurrentPath();
+  }, [editor, filePath, isImportedDocx, handleSaveAs, saveDirectlyToCurrentPath]);
 
   const handleInsertImage = useCallback(async () => {
     if (!editor) return;
@@ -318,6 +327,46 @@ export function DocumentModule({
           <EditorContent editor={editor} />
         </div>
       </div>
+
+      {docxSavePromptOpen && (
+        <div className="modal-backdrop no-print" onClick={() => setDocxSavePromptOpen(false)}>
+          <div className="modal-card" style={{ width: 440 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">Lưu file Word (.docx) đã nhập</div>
+            <div className="modal-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <p style={{ margin: 0, lineHeight: 1.5 }}>
+                File này được nhập từ Microsoft Word (<strong>.docx</strong>). Bạn nên lưu sang{" "}
+                <code>.rodoc</code> để giữ trọn vẹn mọi định dạng, hoặc xác nhận ghi đè lên file{" "}
+                <code>.docx</code> gốc.
+              </p>
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
+                <button type="button" className="btn" onClick={() => setDocxSavePromptOpen(false)}>
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={async () => {
+                    setDocxSavePromptOpen(false);
+                    await saveDirectlyToCurrentPath();
+                  }}
+                >
+                  Ghi đè .docx
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={async () => {
+                    setDocxSavePromptOpen(false);
+                    await handleSaveAs("rodoc");
+                  }}
+                >
+                  Lưu thành .rodoc
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <footer className="status-bar no-print">
         <span>
