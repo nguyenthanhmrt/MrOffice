@@ -16,6 +16,7 @@ import { TopBar } from "./components/TopBar";
 import { RecentFilesModal } from "./components/RecentFilesModal";
 import { DocumentModule } from "./modules/document/DocumentModule";
 import { PdfModule } from "./modules/pdf/PdfModule";
+import { ImageModule } from "./modules/image/ImageModule";
 
 export default function App() {
   const [mode, setMode] = useState<AppMode>("document");
@@ -131,9 +132,20 @@ export default function App() {
         </section>
 
         <section className={`module-pane ${mode === "image" ? "" : "hidden"}`}>
-          <div style={{ padding: 24, color: "var(--text-muted)" }}>
-            Phân hệ Hình ảnh (đang gắn kết... {pendingImagePath ?? ""})
-          </div>
+          <ImageModule
+            externalFilePath={pendingImagePath}
+            onExternalFileConsumed={() => setPendingImagePath(null)}
+            onDirtyChange={setDirtyImage}
+            onRecordRecent={(p) => handleRecordRecent(p, "image")}
+            onInsertImageToDoc={(dataUrl) => {
+              setPendingInsertImage(dataUrl);
+              setMode("document");
+            }}
+            onOpenPdfPath={(pdfPath) => {
+              setPendingPdfPath(pdfPath);
+              setMode("pdf");
+            }}
+          />
         </section>
       </main>
 
@@ -141,11 +153,7 @@ export default function App() {
         open={recentOpen}
         files={recentFiles}
         onClose={() => setRecentOpen(false)}
-        onSelect={(file) => {
-          openPathInModule(file.path);
-          void setDirtyImage;
-          void setPendingInsertImage;
-        }}
+        onSelect={(file) => openPathInModule(file.path)}
         onClear={() => setRecentFiles(clearRecentFiles())}
       />
     </div>
