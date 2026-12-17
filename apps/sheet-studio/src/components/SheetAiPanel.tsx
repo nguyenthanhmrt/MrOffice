@@ -13,7 +13,7 @@ const KEY = "sheet_studio_ai_config_v1";
 
 const PRESETS: Record<string, { label: string; baseUrl: string; model: string }> = {
   ollama: { label: "Ollama (Offline)", baseUrl: "http://localhost:11434/v1", model: "qwen2.5:7b" },
-  gemini: { label: "Google Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash" },
+  gemini: { label: "Google Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-3.5-flash-lite" },
   openai: { label: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
   kira: { label: "Kira AI", baseUrl: "https://kiraai.vn/api/v1", model: "gpt-4o-mini" },
 };

@@ -184,7 +184,7 @@ pub fn call_ai_chat(req: &AiRequest) -> Result<String, String> {
             return Err("Vui lòng nhập Gemini API Key (AIza...) trong phần Cài đặt AI.".to_string());
         }
         let model = if req.model.trim().is_empty() {
-            "gemini-2.5-flash"
+            "gemini-3.5-flash-lite"
         } else {
             req.model.trim()
         };
@@ -276,7 +276,7 @@ pub fn transcribe_audio(req: &AudioTranscribeRequest) -> Result<String, String> 
     // Native Gemini audio transcription (best Vietnamese accuracy!)
     if provider == "gemini" {
         let model = if req.model.trim().is_empty() {
-            "gemini-2.5-flash"
+            "gemini-3.5-flash-lite"
         } else {
             req.model.trim()
         };
@@ -438,7 +438,7 @@ pub fn check_ai_status(req: &AiStatusRequest) -> Result<AiStatusInfo, String> {
                 Ok(AiStatusInfo {
                     ok: true,
                     summary: format!("Key Gemini hợp lệ • Tìm thấy {} model Gemini khả dụng.", models.len()),
-                    quota_info: "Gói miễn phí Google AI Studio: hỗ trợ gemini-2.5-flash / gemini-2.0-flash (giới hạn theo phút & ngày từ Google).".to_string(),
+                    quota_info: "Gói miễn phí Google AI Studio: khuyên dùng gemini-3.5-flash-lite (hỗ trợ cả viết bài & giọng nói Tiếng Việt).".to_string(),
                     models,
                 })
             }

@@ -32,18 +32,17 @@ export const AI_PROVIDERS: Record<AiProviderId, ProviderPreset> = {
     id: "gemini",
     label: "Google Gemini (Có gói Miễn phí)",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta",
-    defaultModel: "gemini-2.5-flash",
+    defaultModel: "gemini-3.5-flash-lite",
     keyPlaceholder: "AIzaSy...",
     supportsAudio: true,
     needsKey: true,
     hasFreeTier: true,
-    freeNote: "Miễn phí trên Google AI Studio (aistudio.google.com) — hỗ trợ cả Giọng nói Tiếng Việt!",
+    freeNote: "Miễn phí trên Google AI Studio (aistudio.google.com) — mặc định gemini-3.5-flash-lite, hỗ trợ cả Giọng nói Tiếng Việt!",
     suggestedModels: [
-      { id: "gemini-4-neon", label: "gemini-4-neon (Gemini 4 Neon • Mới nhất)", free: true },
-      { id: "gemini-3-flash-preview", label: "gemini-3-flash-preview (Gemini 3 Flash • Mới)", free: true },
-      { id: "gemini-2.5-flash", label: "gemini-2.5-flash (Miễn phí • Ổn định, hỗ trợ Giọng nói)", free: true },
-      { id: "gemini-2.5-flash-lite", label: "gemini-2.5-flash-lite (Siêu nhẹ, hạn mức cao)", free: true },
-      { id: "gemini-2.5-pro", label: "gemini-2.5-pro (Mạnh cho văn bản dài)", free: true },
+      { id: "gemini-3.5-flash-lite", label: "gemini-3.5-flash-lite (Mặc định • Miễn phí • Mới nhất)", free: true },
+      { id: "gemini-3.5-flash", label: "gemini-3.5-flash (Mới • Nhanh & thông minh)", free: true },
+      { id: "gemini-3.5-pro", label: "gemini-3.5-pro (Mạnh cho văn bản dài)", free: true },
+      { id: "gemini-4-neon", label: "gemini-4-neon (Gemini 4 Neon)", free: true },
     ],
   },
   groq: {
@@ -175,10 +174,19 @@ export function loadAiConfig(): UnifiedAiConfig {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
+      const models: Partial<Record<AiProviderId, string>> = parsed.models || {};
+      // Auto-migrate deprecated Gemini 2.x model IDs to gemini-3.5-flash-lite
+      if (
+        models.gemini === "gemini-2.5-flash" ||
+        models.gemini === "gemini-2.0-flash" ||
+        models.gemini === "gemini-1.5-flash"
+      ) {
+        models.gemini = "gemini-3.5-flash-lite";
+      }
       return {
         provider: parsed.provider || "gemini",
         keys: parsed.keys || {},
-        models: parsed.models || {},
+        models,
         fetchedModels: parsed.fetchedModels || {},
         customBaseUrl: parsed.customBaseUrl || "",
       };

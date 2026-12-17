@@ -54,8 +54,14 @@ export function AiSettingsEditor({ compact = false, onSaved }: AiSettingsEditorP
       });
       setStatusInfo(info);
       if (info.ok && info.models.length > 0) {
+        const curModel = draft.models[draft.provider] ?? preset.defaultModel;
+        const nextModel = info.models.includes(curModel) ? curModel : info.models[0];
         const updated: UnifiedAiConfig = {
           ...draft,
+          models: {
+            ...draft.models,
+            [draft.provider]: nextModel,
+          },
           fetchedModels: {
             ...draft.fetchedModels,
             [draft.provider]: info.models,
