@@ -187,6 +187,19 @@ pub fn open_document_with_password(
                 versions: Vec::new(),
             })
         }
+        "doc" => {
+            let (html, page_setup) = read_legacy_doc_to_html(path)?;
+            Ok(DocumentPayload {
+                path: path.to_string(),
+                title: file_stem_title(path),
+                format: "docx".to_string(),
+                html,
+                is_imported_docx: true,
+                page_setup,
+                comments: Vec::new(),
+                versions: Vec::new(),
+            })
+        }
         "md" | "markdown" => {
             let raw = fs::read_to_string(path)
                 .map_err(|e| format!("Không thể đọc file Markdown: {}", e))?;
@@ -1508,6 +1521,73 @@ fn image_emu_dimensions(bytes: &[u8]) -> (u64, u64) {
     } else {
         (2_857_500, 1_905_000)
     }
+}
+
+fn read_legacy_doc_to_html(path: &str) -> Result<(String, PageSetup), String> {
+    let bytes = fs::read(path).map_err(|e| format!("Không thể đọc file .doc: {}", e))?;
+    // Case 1: Actually a modern .docx (ZIP header PK\x03\x04) renamed to .doc
+    if bytes.starts_with(b"PK\x03\x04") {
+        return read_docx_to_html(path);
+    }
+    // Case 2: HTML / MHTML saved with .doc extension
+    if let Ok(text) = std::str::from_utf8(&bytes) {
+        let lower = text.trim_start().to_ascii_lowercase();
+        if lower.starts_with("<!doctype") || lower.starts_with("<html") || lower.contains("<body") {
+            return Ok((extract_html_body(text), PageSetup::default()));
+        }
+        // Plain UTF-8 text saved as .doc
+        if !lower.starts_with("{\\rtf") {
+            let html = text
+                .lines()
+                .map(|l| {
+                    if l.trim().is_empty() {
+                        "<p></p>".to_string()
+                    } else {
+                        format!("<p>{}</p>", escape_xml(l))
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("");
+            return Ok((html, PageSetup::default()));
+        }
+    }
+    // Case 3: Legacy binary Word 97-2003 (.doc OLE2) — extract readable UTF-16LE / ASCII paragraphs
+    let mut extracted = Vec::<String>::new();
+    let mut cur = String::new();
+    let mut i = 0usize;
+    while i + 1 < bytes.len() {
+        let code = u16::from_le_bytes([bytes[i], bytes[i + 1]]);
+        if let Some(ch) = char::from_u32(code as u32) {
+            if ch == '\r' || ch == '\n' {
+                let trimmed = cur.trim();
+                if trimmed.chars().count() >= 4 {
+                    extracted.push(trimmed.to_string());
+                }
+                cur.clear();
+            } else if !ch.is_control() && code < 0xE000 {
+                cur.push(ch);
+            } else {
+                let trimmed = cur.trim();
+                if trimmed.chars().count() >= 8 {
+                    extracted.push(trimmed.to_string());
+                }
+                cur.clear();
+            }
+        }
+        i += 2;
+    }
+    if extracted.is_empty() {
+        return Err(
+            "File .doc nhị phân cũ (Word 97-2003) không chứa văn bản thuần đọc được. Hãy lưu sang .docx rồi mở lại.".to_string()
+        );
+    }
+    let body = extracted
+        .into_iter()
+        .take(400)
+        .map(|p| format!("<p>{}</p>", escape_xml(&p)))
+        .collect::<Vec<_>>()
+        .join("");
+    Ok((body, PageSetup::default()))
 }
 
 #[cfg(test)]
