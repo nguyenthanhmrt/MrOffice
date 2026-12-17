@@ -15,6 +15,7 @@ import {
 import { TopBar } from "./components/TopBar";
 import { RecentFilesModal } from "./components/RecentFilesModal";
 import { DocumentModule } from "./modules/document/DocumentModule";
+import { PdfModule } from "./modules/pdf/PdfModule";
 
 export default function App() {
   const [mode, setMode] = useState<AppMode>("document");
@@ -122,9 +123,11 @@ export default function App() {
         </section>
 
         <section className={`module-pane ${mode === "pdf" ? "" : "hidden"}`}>
-          <div style={{ padding: 24, color: "var(--text-muted)" }}>
-            Phân hệ PDF (đang gắn kết... {pendingPdfPath ?? ""})
-          </div>
+          <PdfModule
+            externalFilePath={pendingPdfPath}
+            onExternalFileConsumed={() => setPendingPdfPath(null)}
+            onRecordRecent={(p) => handleRecordRecent(p, "pdf")}
+          />
         </section>
 
         <section className={`module-pane ${mode === "image" ? "" : "hidden"}`}>
