@@ -1,0 +1,75 @@
+pub mod commands;
+pub mod core;
+
+use std::path::Path;
+
+pub fn parse_initial_file_arg<I, S>(args: I) -> Option<String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    for arg in args.into_iter().skip(1) {
+        let s = arg.as_ref();
+        if s.starts_with('-') {
+            continue;
+        }
+        let p = Path::new(s);
+        if p.exists() && p.is_file() {
+            return Some(s.to_string());
+        }
+    }
+    None
+}
+
+#[tauri::command]
+fn get_initial_file() -> Option<String> {
+    parse_initial_file_arg(std::env::args())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
+        .invoke_handler(tauri::generate_handler![
+            get_initial_file,
+            commands::ai::ai_chat,
+            commands::document::doc_open,
+            commands::document::doc_save,
+            commands::document::doc_mail_merge,
+            commands::pdf::pdf_info,
+            commands::pdf::pdf_read_bytes,
+            commands::pdf::images_to_pdf,
+            commands::pdf::pdf_merge,
+            commands::pdf::pdf_split,
+            commands::image::image_inspect,
+            commands::image::image_transform,
+            commands::image::image_save,
+            commands::image::image_data_url_to_pdf,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Doc Studio");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn test_parse_initial_file_arg() {
+        let mut tmp = tempfile::NamedTempFile::new().unwrap();
+        writeln!(tmp, "hello").unwrap();
+        let path_str = tmp.path().to_string_lossy().to_string();
+
+        assert_eq!(
+            parse_initial_file_arg(["doc-studio.exe", "--flag", &path_str]),
+            Some(path_str)
+        );
+        assert_eq!(
+            parse_initial_file_arg(["doc-studio.exe", "--flag", "Z:\\definitely_missing_12345.docx"]),
+            None
+        );
+        assert_eq!(parse_initial_file_arg(["doc-studio.exe"]), None);
+    }
+}

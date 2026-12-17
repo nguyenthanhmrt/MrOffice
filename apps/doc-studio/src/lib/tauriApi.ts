@@ -1,0 +1,166 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type AppMode = "document" | "pdf" | "image";
+
+export interface PageSetup {
+  paper_size: "A4" | "A5" | "Letter";
+  orientation: "portrait" | "landscape";
+  margin_top_mm: number;
+  margin_right_mm: number;
+  margin_bottom_mm: number;
+  margin_left_mm: number;
+  header_text: string;
+  footer_text: string;
+  show_page_numbers: boolean;
+}
+
+export const DEFAULT_PAGE_SETUP: PageSetup = {
+  paper_size: "A4",
+  orientation: "portrait",
+  margin_top_mm: 20,
+  margin_right_mm: 20,
+  margin_bottom_mm: 20,
+  margin_left_mm: 20,
+  header_text: "",
+  footer_text: "",
+  show_page_numbers: true,
+};
+
+export interface DocComment {
+  id: string;
+  quote: string;
+  text: string;
+  created_at: string;
+  resolved: boolean;
+}
+
+export interface DocVersion {
+  id: string;
+  label: string;
+  saved_at: string;
+  html: string;
+}
+
+export interface AiRequest {
+  base_url: string;
+  api_key: string;
+  model: string;
+  system_prompt: string;
+  user_prompt: string;
+}
+
+export interface DocumentPayload {
+  path: string;
+  title: string;
+  format: string;
+  html: string;
+  is_imported_docx: boolean;
+  page_setup?: PageSetup;
+  comments?: DocComment[];
+  versions?: DocVersion[];
+}
+
+export interface PdfInfo {
+  path: string;
+  page_count: number;
+  file_size_bytes: number;
+}
+
+export interface ImageInfo {
+  path: string | null;
+  width: number;
+  height: number;
+  format: string;
+  file_size_bytes: number;
+  data_url: string;
+}
+
+export interface CropRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ImageTransformOps {
+  crop?: CropRect | null;
+  rotate_deg?: number | null;
+  flip_h: boolean;
+  flip_v: boolean;
+  resize_width?: number | null;
+  resize_height?: number | null;
+  brightness?: number | null;
+  contrast?: number | null;
+  grayscale: boolean;
+}
+
+export const tauriApi = {
+  getInitialFile: () => invoke<string | null>("get_initial_file"),
+
+  aiChat: (request: AiRequest) => invoke<string>("ai_chat", { request }),
+
+  docOpen: (path: string, password?: string) =>
+    invoke<DocumentPayload>("doc_open", { path, password }),
+  docSave: (
+    path: string,
+    title: string,
+    html: string,
+    format: string,
+    pageSetup?: PageSetup,
+    comments?: DocComment[],
+    versions?: DocVersion[],
+    password?: string
+  ) =>
+    invoke<string>("doc_save", {
+      path,
+      title,
+      html,
+      format,
+      pageSetup,
+      comments,
+      versions,
+      password,
+    }),
+  docMailMerge: (
+    templateHtml: string,
+    csvPath: string,
+    outputDir: string,
+    namePrefix: string,
+    pageSetup?: PageSetup
+  ) =>
+    invoke<string[]>("doc_mail_merge", {
+      templateHtml,
+      csvPath,
+      outputDir,
+      namePrefix,
+      pageSetup,
+    }),
+
+  pdfInfo: (path: string) => invoke<PdfInfo>("pdf_info", { path }),
+  pdfReadBytes: (path: string) => invoke<number[]>("pdf_read_bytes", { path }),
+  imagesToPdf: (imagePaths: string[], outputPath: string) =>
+    invoke<PdfInfo>("images_to_pdf", { imagePaths, outputPath }),
+  pdfMerge: (inputPaths: string[], outputPath: string) =>
+    invoke<PdfInfo>("pdf_merge", { inputPaths, outputPath }),
+  pdfSplit: (inputPath: string, pageRanges: string, outputPath: string) =>
+    invoke<PdfInfo>("pdf_split", { inputPath, pageRanges, outputPath }),
+
+  imageInspect: (path: string) => invoke<ImageInfo>("image_inspect", { path }),
+  imageTransform: (dataUrl: string, ops: ImageTransformOps) =>
+    invoke<ImageInfo>("image_transform", { dataUrl, ops }),
+  imageSave: (
+    dataUrl: string,
+    outputPath: string,
+    format: string,
+    quality?: number
+  ) => invoke<ImageInfo>("image_save", { dataUrl, outputPath, format, quality }),
+  imageDataUrlToPdf: (dataUrl: string, outputPath: string) =>
+    invoke<PdfInfo>("image_data_url_to_pdf", { dataUrl, outputPath }),
+};
+
+export function detectModeFromPath(path: string): AppMode {
+  const ext = path.split(".").pop()?.toLowerCase() ?? "";
+  if (ext === "pdf") return "pdf";
+  if (["png", "jpg", "jpeg", "webp", "bmp", "gif"].includes(ext)) return "image";
+  return "document";
+}

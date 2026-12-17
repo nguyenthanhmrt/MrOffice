@@ -1,0 +1,202 @@
+import { useCallback, useEffect, useState } from "react";
+import { message, open } from "@tauri-apps/plugin-dialog";
+import {
+  ChevronLeft,
+  ChevronRight,
+  FolderOpen,
+  PanelLeft,
+  PanelRight,
+  Search,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import { PdfInfo, tauriApi } from "../../lib/tauriApi";
+import { formatBytes } from "../../lib/storage";
+import { PdfViewer } from "./PdfViewer";
+import { PdfToolsPanel } from "./PdfToolsPanel";
+
+interface PdfModuleProps {
+  externalFilePath: string | null;
+  onExternalFileConsumed: () => void;
+  onRecordRecent: (path: string) => void;
+}
+
+export function PdfModule({
+  externalFilePath,
+  onExternalFileConsumed,
+  onRecordRecent,
+}: PdfModuleProps) {
+  const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
+  const [pdfInfo, setPdfInfo] = useState<PdfInfo | null>(null);
+  const [pageNum, setPageNum] = useState(1);
+  const [pageCount, setPageCount] = useState(0);
+  const [scale, setScale] = useState(1.2);
+  const [showThumbnails, setShowThumbnails] = useState(true);
+  const [showTools, setShowTools] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchMatches, setSearchMatches] = useState<number[]>([]);
+
+  const loadPdfFromPath = useCallback(
+    async (path: string) => {
+      try {
+        const [info, rawBytes] = await Promise.all([
+          tauriApi.pdfInfo(path),
+          tauriApi.pdfReadBytes(path),
+        ]);
+        setPdfInfo(info);
+        setPdfBytes(new Uint8Array(rawBytes));
+        setPageNum(1);
+        onRecordRecent(path);
+      } catch (err) {
+        await message(String(err), { title: "Lỗi mở PDF", kind: "error" });
+      }
+    },
+    [onRecordRecent]
+  );
+
+  useEffect(() => {
+    if (externalFilePath) {
+      loadPdfFromPath(externalFilePath);
+      onExternalFileConsumed();
+    }
+  }, [externalFilePath, loadPdfFromPath, onExternalFileConsumed]);
+
+  const handleOpenPdf = async () => {
+    const selected = await open({
+      multiple: false,
+      filters: [{ name: "File PDF", extensions: ["pdf"] }],
+    });
+    if (typeof selected === "string") {
+      await loadPdfFromPath(selected);
+    }
+  };
+
+  return (
+    <div className="module-pane" style={{ height: "100%" }}>
+      <div className="sub-toolbar">
+        <button type="button" className="btn btn-primary" onClick={handleOpenPdf}>
+          <FolderOpen size={14} /> Mở PDF
+        </button>
+
+        <span className="toolbar-sep" />
+
+        <button
+          type="button"
+          className={`btn btn-icon ${showThumbnails ? "active" : ""}`}
+          onClick={() => setShowThumbnails((v) => !v)}
+          title="Ẩn/hiện danh sách trang"
+        >
+          <PanelLeft size={15} />
+        </button>
+
+        <button
+          type="button"
+          className="btn btn-icon"
+          disabled={pageNum <= 1}
+          onClick={() => setPageNum((p) => Math.max(1, p - 1))}
+          title="Trang trước"
+        >
+          <ChevronLeft size={15} />
+        </button>
+        <span style={{ fontSize: 13, minWidth: 74, textAlign: "center" }}>
+          {pageCount > 0 ? `${pageNum} / ${pageCount}` : "0 / 0"}
+        </span>
+        <button
+          type="button"
+          className="btn btn-icon"
+          disabled={pageNum >= pageCount}
+          onClick={() => setPageNum((p) => Math.min(pageCount, p + 1))}
+          title="Trang sau"
+        >
+          <ChevronRight size={15} />
+        </button>
+
+        <span className="toolbar-sep" />
+
+        <button
+          type="button"
+          className="btn btn-icon"
+          onClick={() => setScale((s) => Math.max(0.5, +(s - 0.15).toFixed(2)))}
+          title="Thu nhỏ"
+        >
+          <ZoomOut size={15} />
+        </button>
+        <span style={{ fontSize: 12.5, minWidth: 46, textAlign: "center" }}>
+          {Math.round(scale * 100)}%
+        </span>
+        <button
+          type="button"
+          className="btn btn-icon"
+          onClick={() => setScale((s) => Math.min(2.5, +(s + 0.15).toFixed(2)))}
+          title="Phóng to"
+        >
+          <ZoomIn size={15} />
+        </button>
+
+        <span className="toolbar-sep" />
+
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <Search size={14} />
+          <input
+            className="input-field"
+            style={{ width: 170 }}
+            placeholder="Tìm trong PDF..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+          {searchMatches.length > 0 && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                const next = searchMatches.find((p) => p > pageNum) ?? searchMatches[0];
+                setPageNum(next);
+              }}
+              style={{ fontSize: 12 }}
+            >
+              {searchMatches.length} trang khớp
+            </button>
+          )}
+        </div>
+
+        <button
+          type="button"
+          className={`btn btn-icon ${showTools ? "active" : ""}`}
+          onClick={() => setShowTools((v) => !v)}
+          title="Ẩn/hiện bảng Công cụ PDF"
+          style={{ marginLeft: "auto" }}
+        >
+          <PanelRight size={15} />
+        </button>
+      </div>
+
+      <div style={{ flex: 1, minHeight: 0, display: "flex", overflow: "hidden" }}>
+        <PdfViewer
+          bytes={pdfBytes}
+          pageNum={pageNum}
+          scale={scale}
+          showThumbnails={showThumbnails}
+          searchQuery={searchQuery}
+          onPageCount={setPageCount}
+          onPageChange={setPageNum}
+          onSearchMatches={setSearchMatches}
+        />
+
+        {showTools && (
+          <PdfToolsPanel
+            currentPdfPath={pdfInfo?.path ?? null}
+            pageCount={pageCount}
+            onPdfCreated={loadPdfFromPath}
+          />
+        )}
+      </div>
+
+      <footer className="status-bar">
+        <span>{pdfInfo ? pdfInfo.path : "Chưa mở file PDF"}</span>
+        <span>
+          {pdfInfo ? `${pdfInfo.page_count} trang • ${formatBytes(pdfInfo.file_size_bytes)}` : ""}
+        </span>
+      </footer>
+    </div>
+  );
+}
