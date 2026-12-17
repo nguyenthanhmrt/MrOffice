@@ -136,11 +136,11 @@ export function StartScreen({
       filters: [
         {
           name: "Tất cả tệp MrOffice",
-          extensions: ["rodoc", "docx", "doc", "md", "txt", "html", "xlsx", "xls", "ods", "csv", "rosheet", "roslide", "pdf", "png", "jpg", "jpeg", "webp", "bmp", "gif"],
+          extensions: ["rodoc", "docx", "doc", "md", "txt", "html", "xlsx", "xls", "ods", "csv", "rosheet", "pptx", "roslide", "pdf", "png", "jpg", "jpeg", "webp", "bmp", "gif"],
         },
         { name: "Văn bản (Word)", extensions: ["rodoc", "docx", "doc", "md", "txt", "html"] },
         { name: "Bảng tính (Excel)", extensions: ["xlsx", "xls", "ods", "csv", "rosheet"] },
-        { name: "Trình chiếu (PowerPoint)", extensions: ["roslide"] },
+        { name: "Trình chiếu (PowerPoint)", extensions: ["pptx", "roslide"] },
         { name: "PDF", extensions: ["pdf"] },
         { name: "Hình ảnh", extensions: ["png", "jpg", "jpeg", "webp", "bmp", "gif"] },
       ],
@@ -636,7 +636,7 @@ export function StartScreen({
                     {t("Cập nhật tự động qua GitHub Releases", "Auto-Update via GitHub Releases")}
                   </div>
                   <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                    {t("Phiên bản hiện tại: v2.0.0 • Kho: nguyenthanhmrt/MrOffice", "Current version: v2.0.0 • Repo: nguyenthanhmrt/MrOffice")}
+                    {t("Phiên bản hiện tại: v3.0.0 Pro • Kho: nguyenthanhmrt/MrOffice", "Current version: v3.0.0 Pro • Repo: nguyenthanhmrt/MrOffice")}
                   </div>
                 </div>
                 <div style={{ display: "flex", gap: 6 }}>
@@ -653,6 +653,11 @@ export function StartScreen({
               {updateMsg && (
                 <div style={{ fontSize: 12, color: "var(--accent)", paddingTop: 2 }}>
                   {updateMsg}
+                </div>
+              )}
+              {updateInfo?.has_update && updateInfo.release_notes && (
+                <div style={{ fontSize: 11.5, color: "var(--text-secondary)", background: "var(--bg-surface-2)", border: "1px solid var(--border)", borderRadius: 6, padding: 8, whiteSpace: "pre-wrap", maxHeight: 120, overflowY: "auto" }}>
+                  <strong>Changelog v{updateInfo.latest_version}:</strong>{"\n"}{updateInfo.release_notes}
                 </div>
               )}
             </div>

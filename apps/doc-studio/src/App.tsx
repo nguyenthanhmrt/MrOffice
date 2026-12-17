@@ -4,7 +4,7 @@ import { ask } from "@tauri-apps/plugin-dialog";
 import "./styles/theme.css";
 import "./styles/office-modules.css";
 import { AppMode, detectModeFromPath, tauriApi, UpdateInfo } from "./lib/tauriApi";
-import { useT } from "./lib/i18n";
+import { useAppLang, useT } from "./lib/i18n";
 import {
   clearRecentFiles,
   loadRecentFiles,
@@ -16,6 +16,7 @@ import {
 } from "./lib/storage";
 import { TopBar } from "./components/TopBar";
 import { RecentFilesModal } from "./components/RecentFilesModal";
+import { CommandPaletteModal } from "./components/CommandPaletteModal";
 import {
   AppSettings,
   loadAppSettings,
@@ -26,6 +27,8 @@ import { DocumentModule } from "./modules/document/DocumentModule";
 import { DocTemplate } from "./modules/document/templates";
 import { SheetModule } from "./modules/sheet/SheetModule";
 import { SlideModule } from "./modules/slide/SlideModule";
+import { DeckData, nextId, SlideData } from "./modules/slide/slideApi";
+import { SlideTemplateMeta } from "./modules/slide/slideTemplates";
 import { PdfModule } from "./modules/pdf/PdfModule";
 import { ImageModule } from "./modules/image/ImageModule";
 
@@ -38,6 +41,7 @@ export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
   const [recentFiles, setRecentFiles] = useState<RecentFile[]>(() => loadRecentFiles());
   const [recentOpen, setRecentOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const [dirtyDoc, setDirtyDoc] = useState(false);
   const [dirtySheet, setDirtySheet] = useState(false);
@@ -51,11 +55,117 @@ export default function App() {
   const [pendingPdfPath, setPendingPdfPath] = useState<string | null>(null);
   const [pendingImagePath, setPendingImagePath] = useState<string | null>(null);
   const [pendingInsertImage, setPendingInsertImage] = useState<string | null>(null);
+  const [pendingInsertHtml, setPendingInsertHtml] = useState<string | null>(null);
   const [pendingTemplate, setPendingTemplate] = useState<DocTemplate | null>(null);
+  const [pendingSlideTemplate, setPendingSlideTemplate] = useState<SlideTemplateMeta | null>(null);
+  const [pendingIncomingDeck, setPendingIncomingDeck] = useState<DeckData | null>(null);
+  const [pendingExcelSlide, setPendingExcelSlide] = useState<{ title: string; rows: string[][] } | null>(null);
   const [pendingNewBlank, setPendingNewBlank] = useState(0);
   const [updateBanner, setUpdateBanner] = useState<UpdateInfo | null>(null);
   const [updatingNow, setUpdatingNow] = useState(false);
+  const [lang, setLang] = useAppLang();
   const t = useT();
+
+  // Global Ctrl+K Command Palette shortcut
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const convertWordHtmlToDeck = useCallback((docTitle: string, html: string) => {
+    const container = document.createElement("div");
+    container.innerHTML = html;
+    const sections: Array<{ title: string; body: string[] }> = [];
+    let cur: { title: string; body: string[] } | null = null;
+    for (const node of Array.from(container.children)) {
+      const tag = node.tagName.toUpperCase();
+      const txt = (node.textContent || "").trim();
+      if (!txt) continue;
+      if (tag === "H1" || tag === "H2" || tag === "H3") {
+        cur = { title: txt, body: [] };
+        sections.push(cur);
+      } else {
+        if (!cur) {
+          cur = { title: docTitle || "Slide", body: [] };
+          sections.push(cur);
+        }
+        cur.body.push(txt);
+      }
+    }
+    if (sections.length === 0) {
+      sections.push({ title: docTitle || "MrOffice Slide", body: ["Nội dung được chuyển từ tài liệu Word."] });
+    }
+    const slides: SlideData[] = sections.slice(0, 14).map((sec, idx) => {
+      const isCover = idx === 0;
+      return {
+        id: nextId("s"),
+        background: isCover ? "linear-gradient(135deg,#0f172a 0%,#1e3a8a 100%)" : "#f8fafc",
+        transition: isCover ? "zoomIn" : "slideLeft",
+        transition_duration: 0.45,
+        notes: sec.body.join(" "),
+        elements: [
+          {
+            id: nextId("el"),
+            type: "text",
+            x: 7,
+            y: isCover ? 26 : 8,
+            w: 86,
+            h: isCover ? 24 : 14,
+            text: sec.title,
+            src: null,
+            shape: "rect",
+            font_size: isCover ? 40 : 30,
+            bold: true,
+            italic: false,
+            underline: false,
+            align: isCover ? "center" : "left",
+            color: isCover ? "#ffffff" : "#0f172a",
+            bg: null,
+            border_color: null,
+            border_radius: 10,
+            opacity: 1,
+            animation: "flyUp",
+            anim_delay: 0.08,
+            anim_duration: 0.55,
+          },
+          {
+            id: nextId("el"),
+            type: "shape",
+            x: 7,
+            y: isCover ? 54 : 26,
+            w: 86,
+            h: isCover ? 28 : 60,
+            text: sec.body.slice(0, 6).map((b) => `• ${b}`).join("\n\n"),
+            src: null,
+            shape: "rounded",
+            font_size: 19,
+            bold: false,
+            italic: false,
+            underline: false,
+            align: isCover ? "center" : "left",
+            color: isCover ? "rgba(255,255,255,0.9)" : "#1e293b",
+            bg: isCover ? "rgba(255,255,255,0.12)" : "#ffffff",
+            border_color: isCover ? null : "#2563eb",
+            border_radius: 14,
+            opacity: 1,
+            animation: "fadeIn",
+            anim_delay: 0.22,
+            anim_duration: 0.55,
+          },
+        ],
+      };
+    });
+    setPendingIncomingDeck({ path: null, title: docTitle || "From Word", format: "roslide", slides });
+    setMode("slide");
+    setShowStartScreen(false);
+    setHasEnteredWorkspace(true);
+  }, []);
 
   // Silent auto-check GitHub Releases on launch
   useEffect(() => {
@@ -174,6 +284,7 @@ export default function App() {
         theme={theme}
         onChangeTheme={setTheme}
         onOpenRecent={() => setRecentOpen(true)}
+        onOpenCommandPalette={() => setPaletteOpen(true)}
       />
 
       {updateBanner && (
@@ -255,6 +366,9 @@ export default function App() {
             autoSaveEnabled={settings.autoSaveDraft}
             pendingInsertImage={pendingInsertImage}
             onPendingImageConsumed={() => setPendingInsertImage(null)}
+            pendingInsertHtml={pendingInsertHtml}
+            onPendingHtmlConsumed={() => setPendingInsertHtml(null)}
+            onConvertToSlides={convertWordHtmlToDeck}
             onDirtyChange={setDirtyDoc}
             onRecordRecent={(p) => handleRecordRecent(p, "document")}
           />
@@ -267,6 +381,14 @@ export default function App() {
             onExternalFileConsumed={() => setPendingSheetPath(null)}
             onDirtyChange={setDirtySheet}
             onRecordRecent={(p) => handleRecordRecent(p, "sheet")}
+            onSendTableToWord={(htmlTable) => {
+              setPendingInsertHtml(htmlTable);
+              enterWorkspace("document");
+            }}
+            onSendTableToSlide={(title, rows) => {
+              setPendingExcelSlide({ title, rows });
+              enterWorkspace("slide");
+            }}
           />
         </section>
 
@@ -275,6 +397,12 @@ export default function App() {
             active={!showStartScreen && mode === "slide"}
             externalFilePath={pendingSlidePath}
             onExternalFileConsumed={() => setPendingSlidePath(null)}
+            pendingTemplate={pendingSlideTemplate}
+            onPendingTemplateConsumed={() => setPendingSlideTemplate(null)}
+            pendingIncomingDeck={pendingIncomingDeck}
+            onPendingIncomingDeckConsumed={() => setPendingIncomingDeck(null)}
+            pendingExcelSlide={pendingExcelSlide}
+            onPendingExcelSlideConsumed={() => setPendingExcelSlide(null)}
             onDirtyChange={setDirtySlide}
             onRecordRecent={(p) => handleRecordRecent(p, "slide")}
           />
@@ -312,6 +440,17 @@ export default function App() {
         onClose={() => setRecentOpen(false)}
         onSelect={(file) => openPathInModule(file.path)}
         onClear={() => setRecentFiles(clearRecentFiles())}
+      />
+      <CommandPaletteModal
+        open={paletteOpen}
+        recentFiles={recentFiles}
+        onClose={() => setPaletteOpen(false)}
+        onSwitchMode={(m) => enterWorkspace(m)}
+        onToggleStart={() => setShowStartScreen((v) => !v)}
+        onOpenRecentPath={openPathInModule}
+        onSelectDocTemplate={(tpl) => { setPendingTemplate(tpl); enterWorkspace("document"); }}
+        onSelectSlideTemplate={(tpl) => { setPendingSlideTemplate(tpl); enterWorkspace("slide"); }}
+        onToggleLang={() => setLang(lang === "vi" ? "en" : "vi")}
       />
     </div>
   );

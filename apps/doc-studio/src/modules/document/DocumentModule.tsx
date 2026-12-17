@@ -48,6 +48,7 @@ import { SignatureModal } from "./SignatureModal";
 import { TextBubbleMenu } from "./TextBubbleMenu";
 import { MathDiagramModal } from "./MathDiagramModal";
 import { MailMergeModal } from "./MailMergeModal";
+import { DiffCompareModal } from "./DiffCompareModal";
 import { transformVietnameseWord, VnImeMode } from "./vietnameseIme";
 import { useT } from "../../lib/i18n";
 import "./print.css";
@@ -89,6 +90,9 @@ interface DocumentModuleProps {
   autoSaveEnabled: boolean;
   pendingInsertImage: string | null;
   onPendingImageConsumed: () => void;
+  pendingInsertHtml?: string | null;
+  onPendingHtmlConsumed?: () => void;
+  onConvertToSlides?: (title: string, html: string) => void;
   onDirtyChange: (dirty: boolean) => void;
   onRecordRecent: (path: string) => void;
 }
@@ -164,6 +168,9 @@ export function DocumentModule({
   autoSaveEnabled,
   pendingInsertImage,
   onPendingImageConsumed,
+  pendingInsertHtml,
+  onPendingHtmlConsumed,
+  onConvertToSlides,
   onDirtyChange,
   onRecordRecent,
 }: DocumentModuleProps) {
@@ -183,6 +190,7 @@ export function DocumentModule({
   const [signatureOpen, setSignatureOpen] = useState(false);
   const [mathDiagramOpen, setMathDiagramOpen] = useState(false);
   const [mailMergeOpen, setMailMergeOpen] = useState(false);
+  const [diffOpen, setDiffOpen] = useState(false);
   const [showRuler, setShowRuler] = useState(true);
   const [focusMode, setFocusMode] = useState(false);
   const [readingAloud, setReadingAloud] = useState(false);
@@ -708,6 +716,16 @@ export function DocumentModule({
     }
   }, [editor, activeTab, updateActiveTab]);
 
+  // Insert HTML table from Excel module
+  useEffect(() => {
+    if (pendingInsertHtml && editor) {
+      editor.chain().focus().insertContent(pendingInsertHtml).run();
+      updateActiveTab({ html: editor.getHTML(), dirty: true });
+      setStatusMsg(t("Đã chèn bảng dữ liệu từ Excel!", "Inserted table from Excel!"));
+      onPendingHtmlConsumed?.();
+    }
+  }, [pendingInsertHtml, editor, updateActiveTab, onPendingHtmlConsumed, t]);
+
   const handleSave = useCallback(async () => {
     if (!editor) return;
     if (!activeTab.filePath) {
@@ -1110,6 +1128,22 @@ export function DocumentModule({
         >
           <Plus size={14} />
         </button>
+        <div style={{ marginLeft: "auto", display: "flex", gap: 5, paddingBottom: 3 }}>
+          <button type="button" className="btn" style={{ padding: "2px 8px", fontSize: 11.5 }} onClick={() => setDiffOpen(true)}>
+            {t("So sánh (Diff)", "Compare (Diff)")}
+          </button>
+          {onConvertToSlides && (
+            <button
+              type="button"
+              className="btn"
+              style={{ padding: "2px 8px", fontSize: 11.5 }}
+              onClick={() => onConvertToSlides(activeTab.title, editor?.getHTML() || activeTab.html)}
+              title={t("Tự động chuyển tài liệu Word này thành bộ Slide PowerPoint", "Convert this Word document into a PowerPoint deck")}
+            >
+              → PowerPoint
+            </button>
+          )}
+        </div>
       </div>
       )}
 
@@ -1482,6 +1516,16 @@ export function DocumentModule({
         </div>
       )}
 
+      <DiffCompareModal
+        open={diffOpen}
+        currentText={editor?.getText() || ""}
+        versions={activeTab.versions}
+        onRestoreHtml={(html) => {
+          editor?.commands.setContent(html, false);
+          updateActiveTab({ html, dirty: true });
+        }}
+        onClose={() => setDiffOpen(false)}
+      />
       <footer className="status-bar no-print">
         <span>
           {activeTab.filePath ? activeTab.filePath : `${activeTab.title} (${t("chưa lưu", "unsaved")})`}{" "}

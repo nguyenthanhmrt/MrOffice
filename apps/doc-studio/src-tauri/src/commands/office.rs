@@ -1,5 +1,5 @@
 use crate::core::sheet::ai::{self as sheet_ai, AiRequest as SheetAiRequest};
-use crate::core::sheet::formula::recalculate_sheet;
+use crate::core::sheet::formula::{recalculate_sheet, recalculate_workbook};
 use crate::core::sheet::io as sheet_io;
 use crate::core::sheet::model::{SheetData, WorkbookData};
 use crate::core::slide::ai::{self as slide_ai, AiRequest as SlideAiRequest};
@@ -20,6 +20,12 @@ pub fn sheet_save(path: String, mut workbook: WorkbookData, format: String) -> R
 pub fn sheet_recalc(mut sheet: SheetData) -> SheetData {
     recalculate_sheet(&mut sheet);
     sheet
+}
+
+#[tauri::command]
+pub fn sheet_recalc_workbook(mut workbook: WorkbookData) -> WorkbookData {
+    recalculate_workbook(&mut workbook);
+    workbook
 }
 
 #[tauri::command]

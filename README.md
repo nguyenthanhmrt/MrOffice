@@ -2,16 +2,16 @@
 
 > **Phát triển bởi Nguyễn Thanh** • 100% Offline-First • Nhẹ, Nhanh, Bảo mật • Đa ngôn ngữ **Tiếng Việt / English** • **6 Theme màu sắc**
 
-**MrOffice v2.0.0 (All-in-One)** là nền tảng văn phòng Windows viết bằng **Rust + Tauri v2 + React + TypeScript**, hợp nhất trọn bộ **Word + Excel + PowerPoint + PDF Pro + Image Studio** vào **DUY NHẤT 1 file thực thi `MrOffice.exe`** — mở, tạo mới và chỉnh sửa mọi định dạng (`.docx`, `.xlsx`, `.csv`, `.roslide`, `.pptx`, `.pdf`, ảnh) trong cùng một giao diện thống nhất!
+**MrOffice Pro v3.0.0 (Commercial All-in-One)** là nền tảng văn phòng Windows viết bằng **Rust + Tauri v2 + React + TypeScript**, hợp nhất trọn bộ **Word + Excel + PowerPoint + PDF Pro + Image Studio** vào **DUY NHẤT 1 file thực thi `MrOffice.exe`** (kèm bộ cài đặt Windows **`MrOffice-Setup-v3.0.0.exe`**) — mở, tạo mới và chỉnh sửa mọi định dạng (`.docx`, `.xlsx`, `.csv`, `.pptx`, `.roslide`, `.pdf`, ảnh) trong cùng một giao diện thống nhất!
 
 | Chế độ trong `MrOffice.exe` | Định dạng hỗ trợ | Tính năng nổi bật |
 | :--- | :--- | :--- |
-| **Văn bản (Word)** | `.docx`, `.doc`, `.md`, `.txt`, `.rodoc` | Ribbon Office 365, **40 mẫu VN**, **120 Script**, KaTeX, AES-256, AI |
-| **Bảng tính (Excel)** | `.xlsx`, `.xls`, `.ods`, `.csv`, `.rosheet` | **58 hàm Rust** + thư viện `fx`, **30 Macro**, Biểu đồ, **AI Excel** |
-| **Trình chiếu (PowerPoint)** | `.roslide`, xuất `.pptx` & `.html` | **100 Mẫu có hiệu ứng**, **30 Script**, Trình chiếu `F5`, **AI Slide** |
+| **Văn bản (Word)** | `.docx`, `.doc`, `.md`, `.txt`, `.rodoc` | Ribbon Office 365, **40 mẫu VN**, **120 Script**, **So sánh Diff**, **→ PowerPoint 1 chạm**, KaTeX, AES-256, AI |
+| **Bảng tính (Excel)** | `.xlsx`, `.xls`, `.ods`, `.csv`, `.rosheet` | **58 hàm Rust** + **Công thức liên Sheet**, **Undo/Redo**, **Copy/Paste dịch công thức**, **Auto-Fill**, **Pivot Table**, **Data Bars**, **30 Macro**, **→ Word/Slide**, AI |
+| **Trình chiếu (PowerPoint)** | **Mở & Xuất `.pptx`**, `.roslide`, `.html` | **100 Mẫu có hiệu ứng**, **Smart Snap Guides**, **Undo/Redo**, **Icon**, **Click-to-Reveal (`F5`)**, **30 Script**, AI |
 | **PDF Pro & Ảnh** | `.pdf`, `.png`, `.jpg`, `.webp`... | Sửa PDF trực tiếp, Mở khóa, PDF→Word, Cắt/tách nền, Chữ ký số |
 
-📥 **Tải 1 file duy nhất `MrOffice.exe` (v2.0.0):** [GitHub Releases](https://github.com/nguyenthanhmrt/MrOffice/releases/latest)
+📥 **Tải bản thương mại v3.0.0 (`MrOffice.exe` chạy ngay hoặc `MrOffice-Setup-v3.0.0.exe` cài đặt Windows):** [GitHub Releases](https://github.com/nguyenthanhmrt/MrOffice/releases/latest)
 
 ---
 
@@ -130,6 +130,7 @@ Các file thực thi sau khi build nằm tại `apps/<app-name>/src-tauri/target
 
 ## Lịch sử phiên bản
 
+- **v3.0.0 Pro (Commercial Edition)** — Nâng cấp toàn diện & đóng gói thương mại (NSIS Windows Installer + Portable `.exe`): Thanh lệnh nhanh **`Ctrl+K`**, Liên thông 1 chạm **Excel → Word / Slide** & **Word → PowerPoint**, **Import `.pptx`** trực tiếp, **Công thức liên Sheet**, **Undo/Redo + Copy/Paste dịch công thức + Auto-Fill + Pivot Table + Data Bars** cho Excel, **Smart Snap Guides + Icon + Click-to-Reveal (`F5`)** cho PowerPoint, **So sánh Diff View** cho Word, **Khôi phục tự động (Crash Recovery)** toàn bộ ứng dụng, Changelog Auto-Update (29/29 unit test Rust PASS).
 - **v2.0.0** — **Hợp nhất All-in-One vào duy nhất 1 file `MrOffice.exe`:** tích hợp trọn bộ **Word + Excel (58 hàm, 30 Macro, AI) + PowerPoint (100 Mẫu có hiệu ứng, 30 Script, F5, PPTX, AI) + PDF Pro + Image Studio** với tự động nhận diện định dạng khi mở file, đồng bộ ngôn ngữ Việt/Anh & 6 Theme, và Auto-Update qua GitHub Releases (28/28 unit test Rust PASS).
 - **v1.2.0** — Ra mắt **MrOffice Slide (PowerPoint)** với 100 mẫu có sẵn kèm hiệu ứng, 30 Script/Macro, xuất `.pptx` / `.html` và Trợ lý AI tạo cả bộ slide.
 - **v1.1.0** — Nâng cấp **MrOffice Sheet (Excel)** với 58 hàm Rust Engine + thư viện `fx`, 30 Macro tự động và Trợ lý AI đa nhà cung cấp (4 chế độ).

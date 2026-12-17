@@ -64,6 +64,7 @@ pub fn run() {
             commands::office::sheet_open,
             commands::office::sheet_save,
             commands::office::sheet_recalc,
+            commands::office::sheet_recalc_workbook,
             commands::office::sheet_ai_chat,
             commands::office::slide_open,
             commands::office::slide_save,

@@ -46,6 +46,7 @@ export const sheetApi = {
   save: (path: string, workbook: WorkbookData, format: string) =>
     invoke<string>("sheet_save", { path, workbook, format }),
   recalc: (sheet: SheetData) => invoke<SheetData>("sheet_recalc", { sheet }),
+  recalcWorkbook: (workbook: WorkbookData) => invoke<WorkbookData>("sheet_recalc_workbook", { workbook }),
   aiChat: (request: AiRequest) => invoke<string>("sheet_ai_chat", { request }),
 };
 

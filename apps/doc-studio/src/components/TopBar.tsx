@@ -1,4 +1,4 @@
-import { FileSpreadsheet, FileText, FileType2, Globe, History, Home, Image as ImageIcon, Palette, Presentation } from "lucide-react";
+import { Command, FileSpreadsheet, FileText, FileType2, Globe, History, Home, Image as ImageIcon, Palette, Presentation } from "lucide-react";
 import { AppMode } from "../lib/tauriApi";
 import { THEME_OPTIONS, ThemeMode } from "../lib/storage";
 import { UI_TEXT, useAppLang } from "../lib/i18n";
@@ -15,6 +15,7 @@ interface TopBarProps {
   theme: ThemeMode;
   onChangeTheme: (next: ThemeMode) => void;
   onOpenRecent: () => void;
+  onOpenCommandPalette?: () => void;
 }
 
 export function TopBar({
@@ -29,6 +30,7 @@ export function TopBar({
   theme,
   onChangeTheme,
   onOpenRecent,
+  onOpenCommandPalette,
 }: TopBarProps) {
   const [lang, setLang] = useAppLang();
   const t = UI_TEXT[lang];
@@ -100,6 +102,11 @@ export function TopBar({
       </nav>
 
       <div className="topbar-actions">
+        {onOpenCommandPalette && (
+          <button type="button" className="btn" onClick={onOpenCommandPalette} title="Ctrl+K" style={{ fontSize: 12 }}>
+            <Command size={13} /> Ctrl+K
+          </button>
+        )}
         <button type="button" className="btn" onClick={onOpenRecent} title={t.recent}>
           <History size={15} />
           <span>{t.recent}</span>

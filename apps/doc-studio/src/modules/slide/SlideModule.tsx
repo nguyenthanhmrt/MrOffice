@@ -15,15 +15,20 @@ import {
   FolderOpen,
   ImagePlus,
   Italic,
+  Layers,
   LayoutTemplate,
   Play,
   Plus,
+  Printer,
+  Redo2,
   Save,
+  Smile,
   Sparkles,
   Square,
   Trash2,
   Type,
   Underline,
+  Undo2,
 } from "lucide-react";
 import { useAppLang, useT } from "../../lib/i18n";
 import {
@@ -46,10 +51,18 @@ import { SlideMacroPanel } from "./SlideMacroPanel";
 import { SlideAiPanel } from "./SlideAiPanel";
 import { PresenterOverlay } from "./PresenterOverlay";
 
+const QUICK_ICONS = ["🚀", "🎯", "📊", "💡", "✅", "⭐", "🔥", "📈", "🛡️", "⚡", "🏆", "📌", "💼", "🤖", "🌐", "❤️", "➡️", "⬇️", "✔️", "⚠️"];
+
 interface SlideModuleProps {
   active: boolean;
   externalFilePath: string | null;
   onExternalFileConsumed: () => void;
+  pendingTemplate?: SlideTemplateMeta | null;
+  onPendingTemplateConsumed?: () => void;
+  pendingIncomingDeck?: DeckData | null;
+  onPendingIncomingDeckConsumed?: () => void;
+  pendingExcelSlide?: { title: string; rows: string[][] } | null;
+  onPendingExcelSlideConsumed?: () => void;
   onDirtyChange: (dirty: boolean) => void;
   onRecordRecent: (path: string) => void;
 }
@@ -58,26 +71,41 @@ export function SlideModule({
   active,
   externalFilePath,
   onExternalFileConsumed,
+  pendingTemplate,
+  onPendingTemplateConsumed,
+  pendingIncomingDeck,
+  onPendingIncomingDeckConsumed,
+  pendingExcelSlide,
+  onPendingExcelSlideConsumed,
   onDirtyChange,
   onRecordRecent,
 }: SlideModuleProps) {
   const [lang] = useAppLang();
   const t = useT();
 
-  const [deck, setDeck] = useState<DeckData>(() => createBlankDeck("vi"));
+  const [deck, setDeck] = useState<DeckData>(() => {
+    try {
+      const saved = localStorage.getItem("mroffice_slide_autosave_v3");
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return createBlankDeck("vi");
+  });
   const [slideIdx, setSlideIdx] = useState(0);
   const [selectedElId, setSelectedElId] = useState<string | null>(null);
   const [editingElId, setEditingElId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
 
   const [tplOpen, setTplOpen] = useState(false);
+  const [iconMenuOpen, setIconMenuOpen] = useState(false);
   const [macroOpen, setMacroOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [presenting, setPresenting] = useState(false);
   const [animNonce, setAnimNonce] = useState(0);
-  const [undoDeck, setUndoDeck] = useState<DeckData | null>(null);
+  const [undoStack, setUndoStack] = useState<DeckData[]>([]);
+  const [redoStack, setRedoStack] = useState<DeckData[]>([]);
+  const [snapGuide, setSnapGuide] = useState<{ x?: boolean; y?: boolean }>({});
   const [statusMsg, setStatusMsg] = useState(() =>
-    lang === "en" ? "Ready â€” 100 Templates & Full Animations" : "Sáºµn sÃ ng â€” 100 Máº«u & Hiá»‡u á»©ng Ä‘áº§y Ä‘á»§"
+    lang === "en" ? "Ready — 100 Templates, PPTX Import/Export & Animations" : "Sẵn sàng — 100 Mẫu, Đọc/Xuất PPTX & Hiệu ứng đầy đủ"
   );
 
   const canvasRef = useRef<HTMLDivElement | null>(null);
@@ -85,6 +113,45 @@ export function SlideModule({
   useEffect(() => {
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
+
+  // Crash recovery auto-save
+  useEffect(() => {
+    if (!dirty) return;
+    const id = window.setTimeout(() => {
+      try { localStorage.setItem("mroffice_slide_autosave_v3", JSON.stringify(deck)); } catch {}
+    }, 3500);
+    return () => window.clearTimeout(id);
+  }, [deck, dirty]);
+
+  const commitDeck = useCallback((next: DeckData, msg?: string) => {
+    setUndoStack((st) => [...st.slice(-24), JSON.parse(JSON.stringify(deck))]);
+    setRedoStack([]);
+    setDeck(next);
+    setDirty(true);
+    if (msg) setStatusMsg(msg);
+  }, [deck]);
+
+  const handleUndo = useCallback(() => {
+    setUndoStack((st) => {
+      if (st.length === 0) return st;
+      const prev = st[st.length - 1];
+      setRedoStack((r) => [...r.slice(-24), deck]);
+      setDeck(prev);
+      setStatusMsg(t("Đã hoàn tác (Ctrl+Z)", "Undid (Ctrl+Z)"));
+      return st.slice(0, -1);
+    });
+  }, [deck, t]);
+
+  const handleRedo = useCallback(() => {
+    setRedoStack((st) => {
+      if (st.length === 0) return st;
+      const next = st[st.length - 1];
+      setUndoStack((u) => [...u.slice(-24), deck]);
+      setDeck(next);
+      setStatusMsg(t("Đã làm lại (Ctrl+Y)", "Redid (Ctrl+Y)"));
+      return st.slice(0, -1);
+    });
+  }, [deck, t]);
 
   const slide: SlideData = deck.slides[slideIdx] ?? deck.slides[0];
   const selectedEl = slide?.elements.find((e) => e.id === selectedElId) ?? null;
@@ -97,10 +164,12 @@ export function SlideModule({
         setSlideIdx(0);
         setSelectedElId(null);
         setDirty(false);
+        setUndoStack([]);
+        setRedoStack([]);
         onRecordRecent(filePath);
-        setStatusMsg(t(`ÄÃ£ má»Ÿ: ${loaded.title}`, `Opened: ${loaded.title}`));
+        setStatusMsg(t(`Đã mở: ${loaded.title}`, `Opened: ${loaded.title}`));
       } catch (err) {
-        await message(String(err), { title: t("Lá»—i má»Ÿ bÃ i trÃ¬nh chiáº¿u", "Open Error"), kind: "error" });
+        await message(String(err), { title: t("Lỗi mở bài trình chiếu", "Open Error"), kind: "error" });
       }
     },
     [onRecordRecent, t]
@@ -111,6 +180,47 @@ export function SlideModule({
       openDeckFromPath(externalFilePath).finally(() => onExternalFileConsumed());
     }
   }, [externalFilePath, openDeckFromPath, onExternalFileConsumed]);
+
+  useEffect(() => {
+    if (pendingTemplate) {
+      setDeck(buildDeckFromTemplate(pendingTemplate, lang));
+      setSlideIdx(0);
+      setSelectedElId(null);
+      setDirty(false);
+      setAnimNonce((n) => n + 1);
+      onPendingTemplateConsumed?.();
+    }
+  }, [pendingTemplate, lang, onPendingTemplateConsumed]);
+
+  useEffect(() => {
+    if (pendingIncomingDeck) {
+      commitDeck(pendingIncomingDeck, t(`Đã chuyển từ Word sang ${pendingIncomingDeck.slides.length} Slide!`, `Converted from Word to ${pendingIncomingDeck.slides.length} slides!`));
+      setSlideIdx(0);
+      setAnimNonce((n) => n + 1);
+      onPendingIncomingDeckConsumed?.();
+    }
+  }, [pendingIncomingDeck, commitDeck, t, onPendingIncomingDeckConsumed]);
+
+  useEffect(() => {
+    if (pendingExcelSlide) {
+      const tableText = pendingExcelSlide.rows.map((r) => r.join("  |  ")).join("\n");
+      const newSlide: SlideData = {
+        id: nextId("s"),
+        background: "#f8fafc",
+        transition: "slideLeft",
+        transition_duration: 0.45,
+        notes: `Dữ liệu chèn từ Excel: ${pendingExcelSlide.title}`,
+        elements: [
+          { id: nextId("el"), type: "text", x: 6, y: 7, w: 88, h: 13, text: pendingExcelSlide.title, src: null, shape: "rect", font_size: 28, bold: true, italic: false, underline: false, align: "left", color: "#0f172a", bg: null, border_color: null, border_radius: 8, opacity: 1, animation: "flyLeft", anim_delay: 0.05, anim_duration: 0.5 },
+          { id: nextId("el"), type: "shape", x: 6, y: 24, w: 88, h: 64, text: tableText, src: null, shape: "rounded", font_size: 16, bold: false, italic: false, underline: false, align: "left", color: "#1e293b", bg: "#ffffff", border_color: "#16a34a", border_radius: 12, opacity: 1, animation: "flyUp", anim_delay: 0.15, anim_duration: 0.5 },
+        ],
+      };
+      commitDeck({ ...deck, slides: [...deck.slides, newSlide] }, t("Đã chèn bảng dữ liệu từ Excel sang Slide mới!", "Inserted Excel table as a new Slide!"));
+      setSlideIdx(deck.slides.length);
+      setAnimNonce((n) => n + 1);
+      onPendingExcelSlideConsumed?.();
+    }
+  }, [pendingExcelSlide, deck, commitDeck, t, onPendingExcelSlideConsumed]);
 
   const updateCurrentSlide = useCallback(
     (mutator: (s: SlideData) => SlideData) => {
@@ -146,60 +256,58 @@ export function SlideModule({
         onRecordRecent(target);
         setDirty(false);
       }
-      setStatusMsg(t(`ÄÃ£ lÆ°u/xuáº¥t: ${target}`, `Saved/Exported: ${target}`));
+      setStatusMsg(t(`Đã lưu/xuất: ${target}`, `Saved/Exported: ${target}`));
     } catch (err) {
-      await message(String(err), { title: t("Lá»—i lÆ°u tá»‡p", "Save Error"), kind: "error" });
+      await message(String(err), { title: t("Lỗi lưu tệp", "Save Error"), kind: "error" });
     }
   };
 
   const handleSave = useCallback(async () => {
-    if (!deck.path) {
+    if (!deck.path || deck.format !== "roslide") {
       await handleSaveAs("roslide");
       return;
     }
     try {
       await slideApi.save(deck.path, deck, "roslide");
       setDirty(false);
-      setStatusMsg(t("ÄÃ£ lÆ°u bÃ i trÃ¬nh chiáº¿u", "Presentation saved"));
+      setStatusMsg(t("Đã lưu bài trình chiếu", "Presentation saved"));
     } catch (err) {
-      await message(String(err), { title: t("Lá»—i lÆ°u tá»‡p", "Save Error"), kind: "error" });
+      await message(String(err), { title: t("Lỗi lưu tệp", "Save Error"), kind: "error" });
     }
   }, [deck, t]);
 
   const handleOpen = async () => {
     const selected = await open({
       multiple: false,
-      filters: [{ name: "MrOffice Slide (.roslide)", extensions: ["roslide"] }],
+      filters: [{ name: "PowerPoint & MrOffice Slide", extensions: ["pptx", "roslide"] }],
     });
     if (typeof selected === "string") await openDeckFromPath(selected);
   };
 
   const applyTemplate = (tpl: SlideTemplateMeta) => {
-    setDeck(buildDeckFromTemplate(tpl, lang));
+    commitDeck(buildDeckFromTemplate(tpl, lang), t(`Đã áp dụng mẫu: ${tpl.nameVi}`, `Applied template: ${tpl.nameEn}`));
     setSlideIdx(0);
     setSelectedElId(null);
-    setDirty(false);
     setAnimNonce((n) => n + 1);
-    setStatusMsg(t(`ÄÃ£ Ã¡p dá»¥ng máº«u: ${tpl.nameVi}`, `Applied template: ${tpl.nameEn}`));
   };
 
-  const addElement = (kind: "text" | "shape" | "stat", shape: ShapeKind = "rounded") => {
+  const addElement = (kind: "text" | "shape" | "stat", shape: ShapeKind = "rounded", customText?: string, customSize?: number) => {
     const id = nextId("el");
     const el: SlideElement = {
       id,
       type: kind,
-      x: 15,
+      x: 18,
       y: 25,
-      w: kind === "stat" ? 28 : 44,
-      h: kind === "stat" ? 36 : 18,
-      text: kind === "stat" ? "99%\nChá»‰ sá»‘ má»›i" : kind === "shape" ? t("Khung ná»™i dung", "Shape Box") : t("Nháº¥p Ä‘Ãºp Ä‘á»ƒ nháº­p chá»¯", "Double-click to edit"),
+      w: customText ? 14 : kind === "stat" ? 28 : 44,
+      h: customText ? 18 : kind === "stat" ? 36 : 18,
+      text: customText ?? (kind === "stat" ? "99%\nChỉ số mới" : kind === "shape" ? t("Khung nội dung", "Shape Box") : t("Nhấp đúp để nhập chữ", "Double-click to edit")),
       src: null,
       shape,
-      font_size: kind === "stat" ? 26 : 22,
+      font_size: customSize ?? (kind === "stat" ? 26 : 22),
       bold: kind === "stat",
       italic: false,
       underline: false,
-      align: kind === "text" ? "left" : "center",
+      align: kind === "text" && !customText ? "left" : "center",
       color: kind === "text" ? "#111827" : "#ffffff",
       bg: kind === "text" ? null : kind === "stat" ? "#ea580c" : "#2563eb",
       border_color: null,
@@ -209,6 +317,7 @@ export function SlideModule({
       anim_delay: 0.1,
       anim_duration: 0.55,
     };
+    setUndoStack((st) => [...st.slice(-24), JSON.parse(JSON.stringify(deck))]);
     updateCurrentSlide((s) => ({ ...s, elements: [...s.elements, el] }));
     setSelectedElId(id);
   };
@@ -224,38 +333,24 @@ export function SlideModule({
       const id = nextId("img");
       updateCurrentSlide((s) => ({
         ...s,
-        elements: [
-          ...s.elements,
-          {
-            id,
-            type: "image",
-            x: 20,
-            y: 18,
-            w: 50,
-            h: 55,
-            text: "",
-            src: dataUrl,
-            shape: "rect",
-            font_size: 16,
-            bold: false,
-            italic: false,
-            underline: false,
-            align: "center",
-            color: "#111827",
-            bg: null,
-            border_color: null,
-            border_radius: 8,
-            opacity: 1,
-            animation: "zoomPop",
-            anim_delay: 0.1,
-            anim_duration: 0.55,
-          },
-        ],
+        elements: [...s.elements, { id, type: "image", x: 20, y: 18, w: 50, h: 55, text: "", src: dataUrl, shape: "rect", font_size: 16, bold: false, italic: false, underline: false, align: "center", color: "#111827", bg: null, border_color: null, border_radius: 8, opacity: 1, animation: "zoomPop", anim_delay: 0.1, anim_duration: 0.55 }],
       }));
       setSelectedElId(id);
     } catch (err) {
-      await message(String(err), { title: t("Lá»—i chÃ¨n áº£nh", "Image Error"), kind: "error" });
+      await message(String(err), { title: t("Lỗi chèn ảnh", "Image Error"), kind: "error" });
     }
+  };
+
+  const bringLayer = (dir: 1 | -1) => {
+    if (!selectedElId) return;
+    updateCurrentSlide((s) => {
+      const idx = s.elements.findIndex((e) => e.id === selectedElId);
+      const target = idx + dir;
+      if (idx < 0 || target < 0 || target >= s.elements.length) return s;
+      const els = [...s.elements];
+      [els[idx], els[target]] = [els[target], els[idx]];
+      return { ...s, elements: els };
+    });
   };
 
   const startDrag = (el: SlideElement, mode: "move" | "resize") => (e: React.MouseEvent) => {
@@ -272,10 +367,17 @@ export function SlideModule({
       const dxPct = ((mv.clientX - startX) / rect.width) * 100;
       const dyPct = ((mv.clientY - startY) / rect.height) * 100;
       if (mode === "move") {
-        updateElement(el.id, {
-          x: Math.max(-10, Math.min(95, Number((orig.x + dxPct).toFixed(1)))),
-          y: Math.max(-10, Math.min(95, Number((orig.y + dyPct).toFixed(1)))),
-        });
+        let nx = Math.max(-10, Math.min(95, Number((orig.x + dxPct).toFixed(1))));
+        let ny = Math.max(-10, Math.min(95, Number((orig.y + dyPct).toFixed(1))));
+        // Smart magnetic center snap guides
+        let snapX = false;
+        let snapY = false;
+        const centerX = nx + orig.w / 2;
+        const centerY = ny + orig.h / 2;
+        if (Math.abs(centerX - 50) < 1.8) { nx = Number((50 - orig.w / 2).toFixed(1)); snapX = true; }
+        if (Math.abs(centerY - 50) < 1.8) { ny = Number((50 - orig.h / 2).toFixed(1)); snapY = true; }
+        setSnapGuide({ x: snapX, y: snapY });
+        updateElement(el.id, { x: nx, y: ny });
       } else {
         updateElement(el.id, {
           w: Math.max(8, Math.min(100, Number((orig.w + dxPct).toFixed(1)))),
@@ -284,6 +386,7 @@ export function SlideModule({
       }
     };
     const onUp = () => {
+      setSnapGuide({});
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
     };
@@ -293,31 +396,25 @@ export function SlideModule({
 
   const handleRunMacro = useCallback(
     (code: string) => {
-      const snap: DeckData = JSON.parse(JSON.stringify(deck));
       const res = runSlideMacro(deck, slideIdx, code);
       if (!res.error) {
-        setUndoDeck(snap);
-        setDeck(res.deck);
+        commitDeck(res.deck, res.logs[res.logs.length - 1] || "OK");
         setSlideIdx((i) => Math.min(i, Math.max(0, res.deck.slides.length - 1)));
-        setDirty(true);
         setAnimNonce((n) => n + 1);
-        setStatusMsg(res.logs[res.logs.length - 1] || "OK");
       }
       return { logs: res.logs, error: res.error };
     },
-    [deck, slideIdx]
+    [deck, slideIdx, commitDeck]
   );
 
   useEffect(() => {
     if (!active || presenting) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key.toLowerCase() === "s") {
-        e.preventDefault();
-        handleSave();
-      } else if (e.key === "F5") {
-        e.preventDefault();
-        setPresenting(true);
-      } else if (
+      if (e.ctrlKey && e.key.toLowerCase() === "s") { e.preventDefault(); handleSave(); }
+      else if (e.ctrlKey && e.key.toLowerCase() === "z" && !editingElId) { e.preventDefault(); handleUndo(); }
+      else if (e.ctrlKey && e.key.toLowerCase() === "y" && !editingElId) { e.preventDefault(); handleRedo(); }
+      else if (e.key === "F5") { e.preventDefault(); setPresenting(true); }
+      else if (
         (e.key === "Delete" || e.key === "Backspace") &&
         selectedElId &&
         !editingElId &&
@@ -331,7 +428,7 @@ export function SlideModule({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [active, presenting, selectedElId, editingElId, handleSave, updateCurrentSlide]);
+  }, [active, presenting, selectedElId, editingElId, handleSave, handleUndo, handleRedo, updateCurrentSlide]);
 
   const addBlankSlide = () => {
     const s: SlideData = {
@@ -341,44 +438,57 @@ export function SlideModule({
       transition_duration: 0.45,
       notes: "",
       elements: [
-        { id: nextId("el"), type: "text", x: 7, y: 10, w: 86, h: 15, text: t("TiÃªu Ä‘á» Slide má»›i", "New Slide Title"), src: null, shape: "rect", font_size: 32, bold: true, italic: false, underline: false, align: "left", color: "#0f172a", bg: null, border_color: null, border_radius: 8, opacity: 1, animation: "flyLeft", anim_delay: 0.05, anim_duration: 0.5 },
-        { id: nextId("el"), type: "text", x: 7, y: 30, w: 86, h: 50, text: t("â€¢ Nháº¥p Ä‘Ãºp Ä‘á»ƒ chá»‰nh sá»­a\nâ€¢ KÃ©o tháº£ Ä‘á»ƒ sáº¯p xáº¿p bá»‘ cá»¥c\nâ€¢ Chá»n hiá»‡u á»©ng á»Ÿ báº£ng bÃªn pháº£i", "â€¢ Double-click to edit\nâ€¢ Drag to reposition\nâ€¢ Pick animations on the right"), src: null, shape: "rect", font_size: 20, bold: false, italic: false, underline: false, align: "left", color: "#334155", bg: null, border_color: null, border_radius: 8, opacity: 1, animation: "flyUp", anim_delay: 0.18, anim_duration: 0.55 },
+        { id: nextId("el"), type: "text", x: 7, y: 10, w: 86, h: 15, text: t("Tiêu đề Slide mới", "New Slide Title"), src: null, shape: "rect", font_size: 32, bold: true, italic: false, underline: false, align: "left", color: "#0f172a", bg: null, border_color: null, border_radius: 8, opacity: 1, animation: "flyLeft", anim_delay: 0.05, anim_duration: 0.5 },
+        { id: nextId("el"), type: "text", x: 7, y: 30, w: 86, h: 50, text: t("• Nhấp đúp để chỉnh sửa\n• Kéo thả với đường gióng căn giữa thông minh\n• Chọn hiệu ứng ở bảng bên phải", "• Double-click to edit\n• Drag with Smart Snap Guides\n• Pick animations on the right"), src: null, shape: "rect", font_size: 20, bold: false, italic: false, underline: false, align: "left", color: "#334155", bg: null, border_color: null, border_radius: 8, opacity: 1, animation: "flyUp", anim_delay: 0.18, anim_duration: 0.55 },
       ],
     };
-    setDeck((prev) => ({ ...prev, slides: [...prev.slides.slice(0, slideIdx + 1), s, ...prev.slides.slice(slideIdx + 1)] }));
+    commitDeck({ ...deck, slides: [...deck.slides.slice(0, slideIdx + 1), s, ...deck.slides.slice(slideIdx + 1)] });
     setSlideIdx(slideIdx + 1);
     setSelectedElId(null);
-    setDirty(true);
   };
 
   return (
     <div className="office-module-root">
       <div className="office-toolbar no-print">
         <button type="button" className="btn" onClick={addBlankSlide}><FilePlus2 size={14} /> + Slide</button>
-        <button type="button" className="btn" onClick={handleOpen}><FolderOpen size={14} /> {t("Má»Ÿ", "Open")}</button>
-        <button type="button" className="btn btn-primary" onClick={handleSave}><Save size={14} /> {t("LÆ°u", "Save")}</button>
+        <button type="button" className="btn" onClick={handleOpen} title={t("Mở PowerPoint (.pptx) hoặc .roslide", "Open PowerPoint (.pptx) or .roslide")}><FolderOpen size={14} /> {t("Mở .pptx", "Open .pptx")}</button>
+        <button type="button" className="btn btn-primary" onClick={handleSave}><Save size={14} /> {t("Lưu", "Save")}</button>
         <button type="button" className="btn" onClick={() => handleSaveAs("pptx")}><FileDown size={14} /> .pptx</button>
         <button type="button" className="btn" onClick={() => handleSaveAs("html")}>HTML</button>
+        <button type="button" className="btn btn-icon" onClick={() => window.print()} title={t("In / Xuất PDF", "Print / Export PDF")}><Printer size={14} /></button>
+        <button type="button" className="btn btn-icon" disabled={undoStack.length === 0} onClick={handleUndo} title="Undo (Ctrl+Z)"><Undo2 size={14} /></button>
+        <button type="button" className="btn btn-icon" disabled={redoStack.length === 0} onClick={handleRedo} title="Redo (Ctrl+Y)"><Redo2 size={14} /></button>
 
         <span className="office-sep" />
 
-        <button type="button" className="btn" onClick={() => addElement("text")}><Type size={14} /> {t("Chá»¯", "Text")}</button>
+        <button type="button" className="btn" onClick={() => addElement("text")}><Type size={14} /> {t("Chữ", "Text")}</button>
         <button type="button" className="btn" onClick={() => addElement("shape", "rounded")}><Square size={14} /> {t("Khung", "Box")}</button>
-        <button type="button" className="btn" onClick={() => addElement("shape", "circle")}><Circle size={14} /> {t("TrÃ²n", "Circle")}</button>
+        <button type="button" className="btn" onClick={() => addElement("shape", "circle")}><Circle size={14} /> {t("Tròn", "Circle")}</button>
         <button type="button" className="btn" onClick={() => addElement("stat", "rounded")}>KPI</button>
-        <button type="button" className="btn" onClick={addImage}><ImagePlus size={14} /> {t("áº¢nh", "Image")}</button>
+        <button type="button" className="btn" onClick={addImage}><ImagePlus size={14} /> {t("Ảnh", "Image")}</button>
+        <div style={{ position: "relative" }}>
+          <button type="button" className={`btn ${iconMenuOpen ? "active" : ""}`} onClick={() => setIconMenuOpen((v) => !v)}><Smile size={14} /> Icon</button>
+          {iconMenuOpen && (
+            <div style={{ position: "absolute", top: "100%", left: 0, zIndex: 50, marginTop: 4, background: "var(--bg-surface)", border: "1px solid var(--border)", borderRadius: 8, padding: 8, display: "grid", gridTemplateColumns: "repeat(5, 34px)", gap: 4, boxShadow: "0 10px 24px rgba(0,0,0,0.2)" }}>
+              {QUICK_ICONS.map((ic) => (
+                <button key={ic} type="button" className="btn btn-icon" style={{ fontSize: 18 }} onClick={() => { addElement("text", "rect", ic, 44); setIconMenuOpen(false); }}>{ic}</button>
+              ))}
+            </div>
+          )}
+        </div>
 
         <span className="office-sep" />
 
-        <button type="button" className="btn" onClick={() => setAnimNonce((n) => n + 1)}><Play size={13} /> {t("Xem FX", "Preview FX")}</button>
-        <button type="button" className="btn" onClick={() => setTplOpen(true)}><LayoutTemplate size={14} /> {t("100 Máº«u", "100 Templates")}</button>
-        <button type="button" className={`btn ${macroOpen ? "btn-primary" : ""}`} onClick={() => { setMacroOpen((v) => !v); setAiOpen(false); }}><Code2 size={14} /> {t("Script (30)", "Scripts (30)")}</button>
-        <button type="button" className={`btn ${aiOpen ? "btn-primary" : ""}`} onClick={() => { setAiOpen((v) => !v); setMacroOpen(false); }}><Sparkles size={14} /> {t("AI Slide", "AI Slide")}</button>
-        <button type="button" className="btn btn-primary" onClick={() => setPresenting(true)} title="F5"><Play size={14} /> {t("TrÃ¬nh chiáº¿u (F5)", "Present (F5)")}</button>
+        <button type="button" className="btn" onClick={() => setAnimNonce((n) => n + 1)}><Play size={13} /> FX</button>
+        <button type="button" className="btn" onClick={() => setTplOpen(true)}><LayoutTemplate size={14} /> {t("100 Mẫu", "100 Tpl")}</button>
+        <button type="button" className={`btn ${macroOpen ? "btn-primary" : ""}`} onClick={() => { setMacroOpen((v) => !v); setAiOpen(false); }}><Code2 size={14} /> Script</button>
+        <button type="button" className={`btn ${aiOpen ? "btn-primary" : ""}`} onClick={() => { setAiOpen((v) => !v); setMacroOpen(false); }}><Sparkles size={14} /> AI</button>
+        <button type="button" className="btn btn-primary" onClick={() => setPresenting(true)} title="F5"><Play size={14} /> F5</button>
         {selectedEl && (
-          <button type="button" className="btn" style={{ color: "var(--danger)" }} onClick={() => { updateCurrentSlide((s) => ({ ...s, elements: s.elements.filter((x) => x.id !== selectedEl.id) })); setSelectedElId(null); }}>
-            <Trash2 size={13} />
-          </button>
+          <>
+            <button type="button" className="btn btn-icon" onClick={() => bringLayer(1)} title={t("Đưa lên trên", "Bring Forward")}><Layers size={13} /></button>
+            <button type="button" className="btn btn-icon" style={{ color: "var(--danger)" }} onClick={() => { updateCurrentSlide((s) => ({ ...s, elements: s.elements.filter((x) => x.id !== selectedEl.id) })); setSelectedElId(null); }}><Trash2 size={13} /></button>
+          </>
         )}
       </div>
 
@@ -401,11 +511,11 @@ export function SlideModule({
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11 }}>
                   <strong>#{idx + 1}</strong>
                   <div style={{ display: "flex", gap: 2 }}>
-                    <button type="button" className="btn btn-icon" style={{ width: 20, height: 20, padding: 0 }} onClick={(e) => { e.stopPropagation(); if (idx > 0) { setDeck((p) => { const a = [...p.slides]; [a[idx - 1], a[idx]] = [a[idx], a[idx - 1]]; return { ...p, slides: a }; }); setSlideIdx(idx - 1); setDirty(true); } }}><ArrowUp size={11} /></button>
-                    <button type="button" className="btn btn-icon" style={{ width: 20, height: 20, padding: 0 }} onClick={(e) => { e.stopPropagation(); if (idx < deck.slides.length - 1) { setDeck((p) => { const a = [...p.slides]; [a[idx + 1], a[idx]] = [a[idx], a[idx + 1]]; return { ...p, slides: a }; }); setSlideIdx(idx + 1); setDirty(true); } }}><ArrowDown size={11} /></button>
-                    <button type="button" className="btn btn-icon" style={{ width: 20, height: 20, padding: 0 }} onClick={(e) => { e.stopPropagation(); const c: SlideData = JSON.parse(JSON.stringify(s)); c.id = nextId("s"); c.elements.forEach((x) => (x.id = nextId("el"))); setDeck((p) => ({ ...p, slides: [...p.slides.slice(0, idx + 1), c, ...p.slides.slice(idx + 1)] })); setSlideIdx(idx + 1); setDirty(true); }}><Copy size={11} /></button>
+                    <button type="button" className="btn btn-icon" style={{ width: 20, height: 20, padding: 0 }} onClick={(e) => { e.stopPropagation(); if (idx > 0) { const a = [...deck.slides]; [a[idx - 1], a[idx]] = [a[idx], a[idx - 1]]; commitDeck({ ...deck, slides: a }); setSlideIdx(idx - 1); } }}><ArrowUp size={11} /></button>
+                    <button type="button" className="btn btn-icon" style={{ width: 20, height: 20, padding: 0 }} onClick={(e) => { e.stopPropagation(); if (idx < deck.slides.length - 1) { const a = [...deck.slides]; [a[idx + 1], a[idx]] = [a[idx], a[idx + 1]]; commitDeck({ ...deck, slides: a }); setSlideIdx(idx + 1); } }}><ArrowDown size={11} /></button>
+                    <button type="button" className="btn btn-icon" style={{ width: 20, height: 20, padding: 0 }} onClick={(e) => { e.stopPropagation(); const c: SlideData = JSON.parse(JSON.stringify(s)); c.id = nextId("s"); c.elements.forEach((x) => (x.id = nextId("el"))); commitDeck({ ...deck, slides: [...deck.slides.slice(0, idx + 1), c, ...deck.slides.slice(idx + 1)] }); setSlideIdx(idx + 1); }}><Copy size={11} /></button>
                     {deck.slides.length > 1 && (
-                      <button type="button" className="btn btn-icon" style={{ width: 20, height: 20, padding: 0, color: "var(--danger)" }} onClick={(e) => { e.stopPropagation(); setDeck((p) => ({ ...p, slides: p.slides.filter((_, i) => i !== idx) })); setSlideIdx(Math.max(0, idx - 1)); setDirty(true); }}><Trash2 size={11} /></button>
+                      <button type="button" className="btn btn-icon" style={{ width: 20, height: 20, padding: 0, color: "var(--danger)" }} onClick={(e) => { e.stopPropagation(); commitDeck({ ...deck, slides: deck.slides.filter((_, i) => i !== idx) }); setSlideIdx(Math.max(0, idx - 1)); }}><Trash2 size={11} /></button>
                     )}
                   </div>
                 </div>
@@ -425,6 +535,10 @@ export function SlideModule({
                 animation: animNonce > 0 && slide.transition !== "none" ? `tr-${slide.transition} ${slide.transition_duration || 0.45}s ease both` : undefined,
               }}
             >
+              {/* Smart Snap Guides */}
+              {snapGuide.x && <div style={{ position: "absolute", left: "50%", top: 0, bottom: 0, width: 1, background: "#ef4444", pointerEvents: "none", zIndex: 99 }} />}
+              {snapGuide.y && <div style={{ position: "absolute", top: "50%", left: 0, right: 0, height: 1, background: "#ef4444", pointerEvents: "none", zIndex: 99 }} />}
+
               {slide.elements.map((el) => {
                 const isSel = el.id === selectedElId;
                 const isEdit = el.id === editingElId;
@@ -462,19 +576,19 @@ export function SlideModule({
           </div>
 
           <div className="notes-bar no-print">
-            <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-muted)" }}>{t("Ghi chÃº diá»…n giáº£ (Speaker Notes)", "Speaker Notes")}</div>
-            <textarea className="input-field" style={{ flex: 1, resize: "none", fontSize: 12 }} placeholder={t("Nháº­p lá»i thuyáº¿t trÃ¬nh cho slide nÃ y...", "Enter speaker notes...")} value={slide.notes} onChange={(e) => updateCurrentSlide((s) => ({ ...s, notes: e.target.value }))} />
+            <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-muted)" }}>{t("Ghi chú diễn giả (Speaker Notes)", "Speaker Notes")}</div>
+            <textarea className="input-field" style={{ flex: 1, resize: "none", fontSize: 12 }} placeholder={t("Nhập lời thuyết trình cho slide này...", "Enter speaker notes...")} value={slide.notes} onChange={(e) => updateCurrentSlide((s) => ({ ...s, notes: e.target.value }))} />
           </div>
         </div>
 
         {macroOpen ? (
-          <SlideMacroPanel open={macroOpen} canUndo={Boolean(undoDeck)} onRunCode={handleRunMacro} onUndo={() => { if (!undoDeck) return; setDeck(undoDeck); setUndoDeck(null); }} onClose={() => setMacroOpen(false)} />
+          <SlideMacroPanel open={macroOpen} canUndo={undoStack.length > 0} onRunCode={handleRunMacro} onUndo={handleUndo} onClose={() => setMacroOpen(false)} />
         ) : aiOpen ? (
           <SlideAiPanel
             open={aiOpen}
             deck={deck}
             activeSlide={slide}
-            onReplaceDeck={(nextDeck) => { setUndoDeck(deck); setDeck(nextDeck); setSlideIdx(0); setSelectedElId(null); setDirty(true); setAnimNonce((n) => n + 1); }}
+            onReplaceDeck={(nextDeck) => { commitDeck(nextDeck); setSlideIdx(0); setSelectedElId(null); setAnimNonce((n) => n + 1); }}
             onUpdateNotes={(notes) => updateCurrentSlide((s) => ({ ...s, notes }))}
             onApplyRewrite={(title, body) => updateCurrentSlide((s) => { const els = [...s.elements]; if (els[0] && title) els[0] = { ...els[0], text: title }; if (els[1] && body) els[1] = { ...els[1], text: body }; return { ...s, elements: els }; })}
             onRunScript={handleRunMacro}
@@ -482,14 +596,14 @@ export function SlideModule({
           />
         ) : (
           <aside className="slide-inspector no-print">
-            <div style={{ fontWeight: 700, fontSize: 13, borderBottom: "1px solid var(--border)", paddingBottom: 6 }}>{t("Hiá»‡u á»©ng & Ná»n Slide", "Slide Background & Transition")}</div>
+            <div style={{ fontWeight: 700, fontSize: 13, borderBottom: "1px solid var(--border)", paddingBottom: 6 }}>{t("Hiệu ứng & Nền Slide", "Slide Background & Transition")}</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 5 }}>
               {BG_PRESETS.map((b) => (
                 <button key={b.label} type="button" title={b.label} onClick={() => updateCurrentSlide((s) => ({ ...s, background: b.value }))} style={{ height: 24, borderRadius: 5, background: b.value, border: "1px solid var(--border)", cursor: "pointer" }} />
               ))}
             </div>
             <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
-              <span>{t("Chuyá»ƒn cáº£nh:", "Transition:")}</span>
+              <span>{t("Chuyển cảnh:", "Transition:")}</span>
               <select className="input-field" value={slide.transition} onChange={(e) => { updateCurrentSlide((s) => ({ ...s, transition: e.target.value as TransitionKind })); setAnimNonce((n) => n + 1); }}>
                 {TRANSITIONS.map((tr) => <option key={tr.id} value={tr.id}>{lang === "en" ? tr.en : tr.vi}</option>)}
               </select>
@@ -497,7 +611,7 @@ export function SlideModule({
 
             {selectedEl ? (
               <>
-                <div style={{ fontWeight: 700, fontSize: 13, borderTop: "1px solid var(--border)", paddingTop: 10 }}>{t("Thuá»™c tÃ­nh & Hiá»‡u á»©ng Khá»‘i", "Element Style & Animation")}</div>
+                <div style={{ fontWeight: 700, fontSize: 13, borderTop: "1px solid var(--border)", paddingTop: 10 }}>{t("Thuộc tính & Hiệu ứng Khối", "Element Style & Animation")}</div>
                 <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
                   <button type="button" className={`btn btn-icon ${selectedEl.bold ? "active" : ""}`} onClick={() => updateElement(selectedEl.id, { bold: !selectedEl.bold })}><Bold size={13} /></button>
                   <button type="button" className={`btn btn-icon ${selectedEl.italic ? "active" : ""}`} onClick={() => updateElement(selectedEl.id, { italic: !selectedEl.italic })}><Italic size={13} /></button>
@@ -507,25 +621,25 @@ export function SlideModule({
                   <button type="button" className={`btn btn-icon ${selectedEl.align === "right" ? "active" : ""}`} onClick={() => updateElement(selectedEl.id, { align: "right" })}><AlignRight size={13} /></button>
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, fontSize: 12 }}>
-                  <label style={{ display: "flex", flexDirection: "column", gap: 3 }}><span>{t("Cá»¡ chá»¯", "Size")}</span><input type="number" min={10} max={84} className="input-field" value={selectedEl.font_size} onChange={(e) => updateElement(selectedEl.id, { font_size: Number(e.target.value) || 18 })} /></label>
-                  <label style={{ display: "flex", flexDirection: "column", gap: 3 }}><span>{t("Bo gÃ³c", "Radius")}</span><input type="number" min={0} max={999} className="input-field" value={selectedEl.border_radius ?? 0} onChange={(e) => updateElement(selectedEl.id, { border_radius: Number(e.target.value) || 0 })} /></label>
-                  <label style={{ display: "flex", flexDirection: "column", gap: 3 }}><span>{t("MÃ u chá»¯", "Color")}</span><input type="color" value={selectedEl.color.startsWith("#") ? selectedEl.color : "#111827"} onChange={(e) => updateElement(selectedEl.id, { color: e.target.value })} style={{ width: "100%", height: 28 }} /></label>
-                  <label style={{ display: "flex", flexDirection: "column", gap: 3 }}><span>{t("MÃ u ná»n", "Fill")}</span><input type="color" value={selectedEl.bg?.startsWith("#") ? selectedEl.bg : "#ffffff"} onChange={(e) => updateElement(selectedEl.id, { bg: e.target.value })} style={{ width: "100%", height: 28 }} /></label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 3 }}><span>{t("Cỡ chữ", "Size")}</span><input type="number" min={10} max={84} className="input-field" value={selectedEl.font_size} onChange={(e) => updateElement(selectedEl.id, { font_size: Number(e.target.value) || 18 })} /></label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 3 }}><span>{t("Bo góc", "Radius")}</span><input type="number" min={0} max={999} className="input-field" value={selectedEl.border_radius ?? 0} onChange={(e) => updateElement(selectedEl.id, { border_radius: Number(e.target.value) || 0 })} /></label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 3 }}><span>{t("Màu chữ", "Color")}</span><input type="color" value={selectedEl.color.startsWith("#") ? selectedEl.color : "#111827"} onChange={(e) => updateElement(selectedEl.id, { color: e.target.value })} style={{ width: "100%", height: 28 }} /></label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 3 }}><span>{t("Màu nền", "Fill")}</span><input type="color" value={selectedEl.bg?.startsWith("#") ? selectedEl.bg : "#ffffff"} onChange={(e) => updateElement(selectedEl.id, { bg: e.target.value })} style={{ width: "100%", height: 28 }} /></label>
                 </div>
                 <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
-                  <span>{t("Hiá»‡u á»©ng xuáº¥t hiá»‡n:", "Animation:")}</span>
+                  <span>{t("Hiệu ứng xuất hiện:", "Animation:")}</span>
                   <select className="input-field" value={selectedEl.animation} onChange={(e) => { updateElement(selectedEl.id, { animation: e.target.value as AnimationKind }); setAnimNonce((n) => n + 1); }}>
                     {ANIMATIONS.map((a) => <option key={a.id} value={a.id}>{lang === "en" ? a.en : a.vi}</option>)}
                   </select>
                 </label>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, fontSize: 12 }}>
-                  <label style={{ display: "flex", flexDirection: "column", gap: 3 }}><span>{t("Trá»… (s)", "Delay")}</span><input type="number" step={0.1} min={0} max={5} className="input-field" value={selectedEl.anim_delay} onChange={(e) => updateElement(selectedEl.id, { anim_delay: Number(e.target.value) || 0 })} /></label>
-                  <label style={{ display: "flex", flexDirection: "column", gap: 3 }}><span>{t("Tá»‘c Ä‘á»™ (s)", "Duration")}</span><input type="number" step={0.1} min={0.1} max={3} className="input-field" value={selectedEl.anim_duration} onChange={(e) => updateElement(selectedEl.id, { anim_duration: Number(e.target.value) || 0.5 })} /></label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 3 }}><span>{t("Trễ (s)", "Delay")}</span><input type="number" step={0.1} min={0} max={5} className="input-field" value={selectedEl.anim_delay} onChange={(e) => updateElement(selectedEl.id, { anim_delay: Number(e.target.value) || 0 })} /></label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 3 }}><span>{t("Tốc độ (s)", "Duration")}</span><input type="number" step={0.1} min={0.1} max={3} className="input-field" value={selectedEl.anim_duration} onChange={(e) => updateElement(selectedEl.id, { anim_duration: Number(e.target.value) || 0.5 })} /></label>
                 </div>
               </>
             ) : (
               <div style={{ fontSize: 12, color: "var(--text-muted)", borderTop: "1px solid var(--border)", paddingTop: 10 }}>
-                {t("Báº¥m chá»n má»™t khá»‘i trÃªn slide Ä‘á»ƒ chá»‰nh phÃ´ng chá»¯, mÃ u sáº¯c vÃ  hiá»‡u á»©ng xuáº¥t hiá»‡n.", "Click an element on the slide to edit typography, colors, and animations.")}
+                {t("Bấm chọn một khối trên slide để chỉnh phông chữ, màu sắc và hiệu ứng xuất hiện.", "Click an element on the slide to edit typography, colors, and animations.")}
               </div>
             )}
           </aside>
@@ -533,7 +647,7 @@ export function SlideModule({
       </div>
 
       <footer className="slide-statusbar no-print">
-        <span>{deck.title} â€¢ {statusMsg}</span>
+        <span>{deck.title} • {statusMsg}</span>
         <span>Slide {slideIdx + 1} / {deck.slides.length}</span>
       </footer>
 
@@ -542,4 +656,3 @@ export function SlideModule({
     </div>
   );
 }
-

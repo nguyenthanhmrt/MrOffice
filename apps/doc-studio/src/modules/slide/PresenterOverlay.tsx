@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, Crosshair, FileText, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Crosshair, FileText, Layers, X } from "lucide-react";
 import { SlideData } from "./slideApi";
 import { useT } from "../../lib/i18n";
 
@@ -12,21 +12,37 @@ interface PresenterOverlayProps {
 export function PresenterOverlay({ slides, startIndex, onExit }: PresenterOverlayProps) {
   const t = useT();
   const [idx, setIdx] = useState(startIndex);
+  const [stepMode, setStepMode] = useState(false);
+  const [revealCount, setRevealCount] = useState(999);
   const [laser, setLaser] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
   const [elapsed, setElapsed] = useState(0);
+
+  const slide = slides[idx] ?? slides[0];
+
+  useEffect(() => {
+    setRevealCount(stepMode ? 1 : 999);
+  }, [idx, stepMode]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setElapsed((s) => s + 1), 1000);
     return () => window.clearInterval(timer);
   }, []);
 
+  const advance = () => {
+    if (stepMode && revealCount < slide.elements.length) {
+      setRevealCount((c) => c + 1);
+    } else {
+      setIdx((i) => Math.min(slides.length - 1, i + 1));
+    }
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onExit();
       else if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") {
         e.preventDefault();
-        setIdx((i) => Math.min(slides.length - 1, i + 1));
+        advance();
       } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
         e.preventDefault();
         setIdx((i) => Math.max(0, i - 1));
@@ -34,9 +50,8 @@ export function PresenterOverlay({ slides, startIndex, onExit }: PresenterOverla
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [slides.length, onExit]);
+  });
 
-  const slide = slides[idx] ?? slides[0];
   const mins = String(Math.floor(elapsed / 60)).padStart(2, "0");
   const secs = String(elapsed % 60).padStart(2, "0");
 
@@ -44,7 +59,7 @@ export function PresenterOverlay({ slides, startIndex, onExit }: PresenterOverla
     <div
       className="presenter-overlay"
       style={{ cursor: laser ? "crosshair" : "default" }}
-      onClick={() => setIdx((i) => Math.min(slides.length - 1, i + 1))}
+      onClick={advance}
     >
       <div
         key={`${slide.id}-${idx}`}
@@ -57,7 +72,7 @@ export function PresenterOverlay({ slides, startIndex, onExit }: PresenterOverla
               : undefined,
         }}
       >
-        {slide.elements.map((el) => (
+        {slide.elements.slice(0, revealCount).map((el) => (
           <div
             key={el.id}
             className="slide-el"
@@ -80,7 +95,7 @@ export function PresenterOverlay({ slides, startIndex, onExit }: PresenterOverla
               cursor: "inherit",
               animation:
                 el.animation !== "none"
-                  ? `anim-${el.animation} ${el.anim_duration || 0.55}s ease ${el.anim_delay || 0}s both`
+                  ? `anim-${el.animation} ${el.anim_duration || 0.55}s ease ${stepMode ? 0 : el.anim_delay || 0}s both`
                   : undefined,
             }}
           >
@@ -120,10 +135,19 @@ export function PresenterOverlay({ slides, startIndex, onExit }: PresenterOverla
           <ChevronLeft size={15} />
         </button>
         <span style={{ fontWeight: 700 }}>{idx + 1} / {slides.length}</span>
-        <button type="button" className="btn btn-icon" style={{ background: "rgba(255,255,255,0.12)", color: "#fff", borderColor: "transparent" }} onClick={() => setIdx((i) => Math.min(slides.length - 1, i + 1))}>
+        <button type="button" className="btn btn-icon" style={{ background: "rgba(255,255,255,0.12)", color: "#fff", borderColor: "transparent" }} onClick={advance}>
           <ChevronRight size={15} />
         </button>
         <span style={{ opacity: 0.7 }}>{mins}:{secs}</span>
+        <button
+          type="button"
+          className={`btn btn-icon ${stepMode ? "btn-primary" : ""}`}
+          style={{ borderColor: "transparent" }}
+          onClick={() => setStepMode((v) => !v)}
+          title={t("Bật chế độ bấm từng bước hiệu ứng (Click-to-Reveal)", "Toggle Click-to-Reveal step animations")}
+        >
+          <Layers size={14} />
+        </button>
         <button type="button" className={`btn btn-icon ${laser ? "btn-primary" : ""}`} style={{ borderColor: "transparent" }} onClick={() => setLaser((v) => !v)} title={t("Con trỏ Laser", "Laser Pointer")}>
           <Crosshair size={14} />
         </button>

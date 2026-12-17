@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$ExePath = "E:\TEmp\rust-office\MrOffice.exe"
 )
 
@@ -9,7 +9,7 @@ if (-not (Test-Path $ExePath)) {
 
 $progId = "MrOffice.Document"
 $friendlyName = "MrOffice"
-$extensions = @(".docx", ".doc", ".md", ".markdown", ".rodoc", ".pdf")
+$extensions = @(".docx", ".doc", ".md", ".markdown", ".rodoc", ".xlsx", ".xls", ".csv", ".rosheet", ".pptx", ".roslide", ".pdf")
 
 # 1. Register ProgID in HKCU\Software\Classes (no Admin required)
 $progKey = "HKCU:\Software\Classes\$progId"
@@ -31,7 +31,7 @@ Set-ItemProperty -Path "$appKey\shell\open\command" -Name "(Default)" -Value "`"
 $capKey = "HKCU:\Software\DocStudio\Capabilities"
 New-Item -Path "$capKey\FileAssociations" -Force | Out-Null
 Set-ItemProperty -Path $capKey -Name "ApplicationName" -Value $friendlyName
-Set-ItemProperty -Path $capKey -Name "ApplicationDescription" -Value "Trinh soan thao van ban Word, Markdown, PDF & Hinh anh (Rust Office)"
+Set-ItemProperty -Path $capKey -Name "ApplicationDescription" -Value "MrOffice Pro — Word, Excel, PowerPoint, PDF Pro & Image Studio (Phat trien boi Nguyen Thanh)"
 New-Item -Path "HKCU:\Software\RegisteredApplications" -Force | Out-Null
 Set-ItemProperty -Path "HKCU:\Software\RegisteredApplications" -Name "DocStudio" -Value "Software\DocStudio\Capabilities"
 

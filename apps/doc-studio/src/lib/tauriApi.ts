@@ -273,7 +273,7 @@ export const tauriApi = {
 export function detectModeFromPath(path: string): AppMode {
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
   if (["xlsx", "xls", "ods", "csv", "rosheet"].includes(ext)) return "sheet";
-  if (ext === "roslide") return "slide";
+  if (ext === "roslide" || ext === "pptx") return "slide";
   if (ext === "pdf") return "pdf";
   if (["png", "jpg", "jpeg", "webp", "bmp", "gif"].includes(ext)) return "image";
   return "document";

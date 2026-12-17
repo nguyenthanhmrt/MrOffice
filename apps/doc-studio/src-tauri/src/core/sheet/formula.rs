@@ -1,4 +1,4 @@
-use crate::core::sheet::model::{make_cell_key, parse_cell_key, CellStyle, SheetData};
+use crate::core::sheet::model::{make_cell_key, parse_cell_key, CellStyle, SheetData, WorkbookData};
 use chrono::{Datelike, Local, NaiveDate, Timelike};
 use std::collections::{HashMap, HashSet};
 
@@ -105,6 +105,8 @@ enum Tok {
     Ident(String),
     Cell(String),
     Range(String, String),
+    SheetCell(String, String),
+    SheetRange(String, String, String),
     Plus,
     Minus,
     Star,
@@ -164,6 +166,39 @@ fn tokenize(expr: &str) -> Result<Vec<Tok>, String> {
             out.push(Tok::Num(n));
             continue;
         }
+        if c == '\'' {
+            // Quoted sheet name reference: 'Tháng 12'!A1 or 'Tháng 12'!A1:B5
+            i += 1;
+            let mut sname = String::new();
+            while i < chars.len() && chars[i] != '\'' {
+                sname.push(chars[i]);
+                i += 1;
+            }
+            if i < chars.len() && chars[i] == '\'' {
+                i += 1;
+            }
+            if i < chars.len() && chars[i] == '!' {
+                i += 1;
+                let s1 = i;
+                while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '$') {
+                    i += 1;
+                }
+                let first: String = chars[s1..i].iter().collect();
+                if i < chars.len() && chars[i] == ':' {
+                    i += 1;
+                    let s2 = i;
+                    while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '$') {
+                        i += 1;
+                    }
+                    let second: String = chars[s2..i].iter().collect();
+                    out.push(Tok::SheetRange(sname, first.replace('$', "").to_uppercase(), second.replace('$', "").to_uppercase()));
+                } else {
+                    out.push(Tok::SheetCell(sname, first.replace('$', "").to_uppercase()));
+                }
+                continue;
+            }
+            return Err("#NAME?".to_string());
+        }
         if c.is_ascii_alphabetic() || c == '$' || c == '_' {
             let start = i;
             while i < chars.len()
@@ -172,6 +207,26 @@ fn tokenize(expr: &str) -> Result<Vec<Tok>, String> {
                 i += 1;
             }
             let first: String = chars[start..i].iter().collect();
+            if i < chars.len() && chars[i] == '!' {
+                i += 1;
+                let s1 = i;
+                while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '$') {
+                    i += 1;
+                }
+                let cell1: String = chars[s1..i].iter().collect();
+                if i < chars.len() && chars[i] == ':' {
+                    i += 1;
+                    let s2 = i;
+                    while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '$') {
+                        i += 1;
+                    }
+                    let cell2: String = chars[s2..i].iter().collect();
+                    out.push(Tok::SheetRange(first, cell1.replace('$', "").to_uppercase(), cell2.replace('$', "").to_uppercase()));
+                } else {
+                    out.push(Tok::SheetCell(first, cell1.replace('$', "").to_uppercase()));
+                }
+                continue;
+            }
             if i < chars.len() && chars[i] == ':' {
                 i += 1;
                 let start2 = i;
@@ -231,11 +286,82 @@ fn tokenize(expr: &str) -> Result<Vec<Tok>, String> {
 
 struct Evaluator<'a> {
     sheet: &'a SheetData,
+    all_sheets: Option<&'a [SheetData]>,
     cache: &'a mut HashMap<String, Val>,
     visiting: &'a mut HashSet<String>,
 }
 
 impl<'a> Evaluator<'a> {
+    fn eval_external_cell(&mut self, sheet_name: &str, key: &str) -> Val {
+        let Some(sheets) = self.all_sheets else {
+            return Val::Err("#REF!".to_string());
+        };
+        let Some(target) = sheets.iter().find(|s| s.name.eq_ignore_ascii_case(sheet_name)) else {
+            return Val::Err("#REF!".to_string());
+        };
+        let up = key.to_uppercase();
+        let cache_key = format!("{}!{}", target.name.to_uppercase(), up);
+        if let Some(v) = self.cache.get(&cache_key) {
+            return v.clone();
+        }
+        if !self.visiting.insert(cache_key.clone()) {
+            return Val::Err("#CYCLE!".to_string());
+        }
+        let mut sub_eval = Evaluator {
+            sheet: target,
+            all_sheets: self.all_sheets,
+            cache: self.cache,
+            visiting: self.visiting,
+        };
+        let val = match target.cells.get(&up) {
+            None => Val::Empty,
+            Some(cell) => {
+                let raw = cell.raw.trim();
+                if raw.is_empty() {
+                    Val::Empty
+                } else if let Some(expr) = raw.strip_prefix('=') {
+                    match tokenize(expr) {
+                        Ok(tokens) => {
+                            let mut pos = 0;
+                            sub_eval.parse_comparison(&tokens, &mut pos)
+                        }
+                        Err(e) => Val::Err(e),
+                    }
+                } else if let Ok(n) = raw.replace(',', "").parse::<f64>() {
+                    Val::Num(n)
+                } else if raw.eq_ignore_ascii_case("true") {
+                    Val::Bool(true)
+                } else if raw.eq_ignore_ascii_case("false") {
+                    Val::Bool(false)
+                } else {
+                    Val::Text(cell.raw.clone())
+                }
+            }
+        };
+        self.visiting.remove(&cache_key);
+        self.cache.insert(cache_key, val.clone());
+        val
+    }
+
+    fn expand_external_range(&mut self, sheet_name: &str, start: &str, end: &str) -> Result<Vec<Vec<Val>>, String> {
+        let (r1, c1) = parse_cell_key(start).ok_or("#REF!")?;
+        let (r2, c2) = parse_cell_key(end).ok_or("#REF!")?;
+        let (rmin, rmax) = (r1.min(r2), r1.max(r2));
+        let (cmin, cmax) = (c1.min(c2), c1.max(c2));
+        if (rmax - rmin + 1) * (cmax - cmin + 1) > 20_000 {
+            return Err("#REF!".to_string());
+        }
+        let mut grid = Vec::new();
+        for r in rmin..=rmax {
+            let mut row = Vec::new();
+            for c in cmin..=cmax {
+                row.push(self.eval_external_cell(sheet_name, &make_cell_key(r, c)));
+            }
+            grid.push(row);
+        }
+        Ok(grid)
+    }
+
     fn eval_cell(&mut self, key: &str) -> Val {
         let up = key.to_uppercase();
         if let Some(v) = self.cache.get(&up) {
@@ -430,6 +556,10 @@ impl<'a> Evaluator<'a> {
                 *pos += 1;
                 self.eval_cell(&c)
             }
+            Tok::SheetCell(sn, c) => {
+                *pos += 1;
+                self.eval_external_cell(&sn, &c)
+            }
             Tok::LParen => {
                 *pos += 1;
                 let v = self.parse_comparison(toks, pos);
@@ -475,6 +605,15 @@ impl<'a> Evaluator<'a> {
                         let e = e.clone();
                         *pos += 1;
                         match self.expand_range(&s, &e) {
+                            Ok(grid) => args.push(Arg::Grid(grid)),
+                            Err(err) => return Val::Err(err),
+                        }
+                    } else if let Tok::SheetRange(ref sn, ref s, ref e) = toks[*pos] {
+                        let sn = sn.clone();
+                        let s = s.clone();
+                        let e = e.clone();
+                        *pos += 1;
+                        match self.expand_external_range(&sn, &s, &e) {
                             Ok(grid) => args.push(Arg::Grid(grid)),
                             Err(err) => return Val::Err(err),
                         }
@@ -1296,6 +1435,7 @@ pub fn recalculate_sheet(sheet: &mut SheetData) {
     {
         let mut eval = Evaluator {
             sheet,
+            all_sheets: None,
             cache: &mut cache,
             visiting: &mut visiting,
         };
@@ -1308,6 +1448,33 @@ pub fn recalculate_sheet(sheet: &mut SheetData) {
         if let Some(cell) = sheet.cells.get_mut(&key) {
             if let Some(val) = cache.get(&key.to_uppercase()) {
                 cell.display = format_val_with_style(val, &cell.style);
+            }
+        }
+    }
+}
+
+pub fn recalculate_workbook(wb: &mut WorkbookData) {
+    let snapshot: Vec<SheetData> = wb.sheets.clone();
+    for sheet in wb.sheets.iter_mut() {
+        let keys: Vec<String> = sheet.cells.keys().cloned().collect();
+        let mut cache: HashMap<String, Val> = HashMap::new();
+        let mut visiting: HashSet<String> = HashSet::new();
+        {
+            let mut eval = Evaluator {
+                sheet,
+                all_sheets: Some(&snapshot),
+                cache: &mut cache,
+                visiting: &mut visiting,
+            };
+            for key in &keys {
+                eval.eval_cell(key);
+            }
+        }
+        for key in keys {
+            if let Some(cell) = sheet.cells.get_mut(&key) {
+                if let Some(val) = cache.get(&key.to_uppercase()) {
+                    cell.display = format_val_with_style(val, &cell.style);
+                }
             }
         }
     }
@@ -1399,5 +1566,22 @@ mod tests {
         assert_eq!(s.cells["D8"].display, "16");
         assert_eq!(s.cells["D9"].display, "TRUE");
         assert_eq!(s.cells["D10"].display, "1066185");
+    }
+
+    #[test]
+    fn test_cross_sheet_formula() {
+        let mut s1 = SheetData::new("Thang1");
+        s1.cells.insert("A1".into(), cell("100"));
+        s1.cells.insert("A2".into(), cell("250"));
+        let mut s2 = SheetData::new("TongHop");
+        s2.cells.insert("B1".into(), cell("=SUM(Thang1!A1:A2)+Thang1!A1"));
+        let mut wb = WorkbookData {
+            path: None,
+            title: "Test".into(),
+            format: "rosheet".into(),
+            sheets: vec![s1, s2],
+        };
+        recalculate_workbook(&mut wb);
+        assert_eq!(wb.sheets[1].cells["B1"].display, "450");
     }
 }

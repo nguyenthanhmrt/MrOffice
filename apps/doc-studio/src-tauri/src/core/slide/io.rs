@@ -1,10 +1,12 @@
-use crate::core::slide::model::DeckData;
+use crate::core::slide::model::{DeckData, SlideData, SlideElement};
 use base64::Engine;
+use quick_xml::events::Event;
+use quick_xml::Reader;
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::Path;
 use zip::write::SimpleFileOptions;
-use zip::ZipWriter;
+use zip::{ZipArchive, ZipWriter};
 
 fn xml_escape(s: &str) -> String {
     s.replace('&', "&amp;")
@@ -43,12 +45,258 @@ fn extract_hex6(color: &str, fallback: &str) -> String {
 }
 
 pub fn open_deck(path: &str) -> Result<DeckData, String> {
+    let ext = Path::new(path)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    if ext == "pptx" {
+        return import_pptx(path);
+    }
     let raw = fs::read_to_string(path).map_err(|e| format!("Không đọc được tệp: {}", e))?;
     let mut deck: DeckData =
         serde_json::from_str(&raw).map_err(|e| format!("Tệp .roslide không hợp lệ: {}", e))?;
     deck.path = Some(path.to_string());
     deck.format = "roslide".to_string();
     Ok(deck)
+}
+
+/// Imports an OpenXML PowerPoint (.pptx) presentation into editable MrOffice Slide format.
+pub fn import_pptx(path: &str) -> Result<DeckData, String> {
+    let file = File::open(path).map_err(|e| format!("Không mở được tệp PPTX: {}", e))?;
+    let mut archive = ZipArchive::new(file).map_err(|e| format!("Tệp PPTX không hợp lệ: {}", e))?;
+
+    let mut slide_entries: Vec<(usize, String)> = Vec::new();
+    for i in 0..archive.len() {
+        if let Ok(entry) = archive.by_index(i) {
+            let name = entry.name().to_string();
+            if let Some(rest) = name.strip_prefix("ppt/slides/slide") {
+                if let Some(num_str) = rest.strip_suffix(".xml") {
+                    if let Ok(num) = num_str.parse::<usize>() {
+                        slide_entries.push((num, name));
+                    }
+                }
+            }
+        }
+    }
+    slide_entries.sort_by_key(|(n, _)| *n);
+    if slide_entries.is_empty() {
+        return Err("Không tìm thấy slide nào trong tệp PPTX.".to_string());
+    }
+
+    let canvas_w = 12_192_000.0_f64;
+    let canvas_h = 6_858_000.0_f64;
+    let mut slides = Vec::new();
+
+    for (s_idx, (_, entry_name)) in slide_entries.into_iter().enumerate() {
+        let mut xml = String::new();
+        archive
+            .by_name(&entry_name)
+            .map_err(|e| e.to_string())?
+            .read_to_string(&mut xml)
+            .map_err(|e| e.to_string())?;
+
+        let mut reader = Reader::from_str(&xml);
+        reader.config_mut().trim_text(false);
+        let mut buf = Vec::new();
+
+        let mut bg = "#ffffff".to_string();
+        let mut in_bg = false;
+        let mut in_sp = false;
+        let mut in_tx = false;
+        let mut in_t = false;
+
+        let mut elements: Vec<SlideElement> = Vec::new();
+        let mut cur_x = 8.0_f64;
+        let mut cur_y = 12.0_f64;
+        let mut cur_w = 84.0_f64;
+        let mut cur_h = 20.0_f64;
+        let mut cur_lines: Vec<String> = Vec::new();
+        let mut cur_para = String::new();
+        let mut cur_font = 22.0_f64;
+        let mut cur_bold = false;
+        let mut cur_italic = false;
+        let mut cur_align = "left".to_string();
+        let mut cur_color = "#111827".to_string();
+        let mut cur_fill: Option<String> = None;
+        let mut cur_shape = "rect".to_string();
+
+        loop {
+            match reader.read_event_into(&mut buf) {
+                Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
+                    let is_empty = matches!(reader.buffer_position(), _) && false;
+                    let _ = is_empty;
+                    let qname = e.name();
+                    let local = String::from_utf8_lossy(qname.local_name().as_ref()).to_string();
+                    match local.as_str() {
+                        "bg" => in_bg = true,
+                        "sp" => {
+                            in_sp = true;
+                            cur_x = 8.0;
+                            cur_y = (12.0 + (elements.len() as f64) * 18.0).min(78.0);
+                            cur_w = 84.0;
+                            cur_h = 18.0;
+                            cur_lines.clear();
+                            cur_para.clear();
+                            cur_font = 22.0;
+                            cur_bold = false;
+                            cur_italic = false;
+                            cur_align = "left".to_string();
+                            cur_color = "#111827".to_string();
+                            cur_fill = None;
+                            cur_shape = "rect".to_string();
+                        }
+                        "txBody" if in_sp => in_tx = true,
+                        "off" if in_sp => {
+                            for attr in e.attributes().flatten() {
+                                let k = String::from_utf8_lossy(attr.key.local_name().as_ref()).to_string();
+                                let v = String::from_utf8_lossy(&attr.value).parse::<f64>().unwrap_or(0.0);
+                                if k == "x" { cur_x = ((v / canvas_w) * 100.0).clamp(0.0, 95.0); }
+                                if k == "y" { cur_y = ((v / canvas_h) * 100.0).clamp(0.0, 95.0); }
+                            }
+                        }
+                        "ext" if in_sp => {
+                            for attr in e.attributes().flatten() {
+                                let k = String::from_utf8_lossy(attr.key.local_name().as_ref()).to_string();
+                                let v = String::from_utf8_lossy(&attr.value).parse::<f64>().unwrap_or(0.0);
+                                if k == "cx" && v > 0.0 { cur_w = ((v / canvas_w) * 100.0).clamp(8.0, 100.0); }
+                                if k == "cy" && v > 0.0 { cur_h = ((v / canvas_h) * 100.0).clamp(6.0, 100.0); }
+                            }
+                        }
+                        "prstGeom" if in_sp => {
+                            for attr in e.attributes().flatten() {
+                                if attr.key.local_name().as_ref() == b"prst" {
+                                    let v = String::from_utf8_lossy(&attr.value);
+                                    cur_shape = match v.as_ref() {
+                                        "ellipse" => "circle".into(),
+                                        "roundRect" => "rounded".into(),
+                                        _ => "rect".into(),
+                                    };
+                                }
+                            }
+                        }
+                        "pPr" if in_tx => {
+                            for attr in e.attributes().flatten() {
+                                if attr.key.local_name().as_ref() == b"algn" {
+                                    let v = String::from_utf8_lossy(&attr.value);
+                                    cur_align = match v.as_ref() {
+                                        "ctr" => "center".into(),
+                                        "r" => "right".into(),
+                                        _ => "left".into(),
+                                    };
+                                }
+                            }
+                        }
+                        "rPr" if in_tx => {
+                            for attr in e.attributes().flatten() {
+                                let k = String::from_utf8_lossy(attr.key.local_name().as_ref()).to_string();
+                                let v = String::from_utf8_lossy(&attr.value).to_string();
+                                if k == "sz" {
+                                    if let Ok(sz) = v.parse::<f64>() {
+                                        cur_font = (sz / 100.0).clamp(10.0, 72.0);
+                                    }
+                                } else if k == "b" && (v == "1" || v == "true") {
+                                    cur_bold = true;
+                                } else if k == "i" && (v == "1" || v == "true") {
+                                    cur_italic = true;
+                                }
+                            }
+                        }
+                        "srgbClr" => {
+                            for attr in e.attributes().flatten() {
+                                if attr.key.local_name().as_ref() == b"val" {
+                                    let hex = format!("#{}", String::from_utf8_lossy(&attr.value));
+                                    if in_bg {
+                                        bg = hex;
+                                    } else if in_tx {
+                                        cur_color = hex;
+                                    } else if in_sp {
+                                        cur_fill = Some(hex);
+                                    }
+                                }
+                            }
+                        }
+                        "t" if in_tx => in_t = true,
+                        _ => {}
+                    }
+                }
+                Ok(Event::Text(e)) if in_t => {
+                    if let Ok(txt) = e.unescape() {
+                        cur_para.push_str(&txt);
+                    }
+                }
+                Ok(Event::End(ref e)) => {
+                    let qname = e.name();
+                    let local = String::from_utf8_lossy(qname.local_name().as_ref()).to_string();
+                    match local.as_str() {
+                        "bg" => in_bg = false,
+                        "t" => in_t = false,
+                        "p" if in_tx => {
+                            cur_lines.push(std::mem::take(&mut cur_para));
+                        }
+                        "txBody" => in_tx = false,
+                        "sp" => {
+                            in_sp = false;
+                            let text = cur_lines.join("\n").trim().to_string();
+                            if !text.is_empty() || cur_fill.is_some() {
+                                elements.push(SlideElement {
+                                    id: format!("imp_{}_{}", s_idx + 1, elements.len() + 1),
+                                    kind: if cur_fill.is_some() { "shape".into() } else { "text".into() },
+                                    x: (cur_x * 10.0).round() / 10.0,
+                                    y: (cur_y * 10.0).round() / 10.0,
+                                    w: (cur_w * 10.0).round() / 10.0,
+                                    h: (cur_h * 10.0).round() / 10.0,
+                                    text,
+                                    src: None,
+                                    shape: Some(cur_shape.clone()),
+                                    font_size: cur_font,
+                                    bold: cur_bold,
+                                    italic: cur_italic,
+                                    underline: false,
+                                    align: cur_align.clone(),
+                                    color: cur_color.clone(),
+                                    bg: cur_fill.clone(),
+                                    border_color: None,
+                                    border_radius: Some(if cur_shape == "rounded" { 10.0 } else { 0.0 }),
+                                    opacity: Some(1.0),
+                                    animation: "fadeIn".into(),
+                                    anim_delay: 0.05,
+                                    anim_duration: 0.45,
+                                });
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                Ok(Event::Eof) => break,
+                Err(_) => break,
+                _ => {}
+            }
+            buf.clear();
+        }
+
+        slides.push(SlideData {
+            id: format!("slide_imp_{}", s_idx + 1),
+            background: bg,
+            transition: "fade".into(),
+            transition_duration: 0.45,
+            notes: String::new(),
+            elements,
+        });
+    }
+
+    let title = Path::new(path)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Imported PowerPoint")
+        .to_string();
+
+    Ok(DeckData {
+        path: Some(path.to_string()),
+        title,
+        format: "pptx".into(),
+        slides,
+    })
 }
 
 pub fn save_deck(path: &str, deck: &DeckData, format: &str) -> Result<String, String> {
@@ -424,5 +672,13 @@ mod tests {
         save_deck(html_path.to_str().unwrap(), &deck, "html").unwrap();
         let html_content = fs::read_to_string(&html_path).unwrap();
         assert!(html_content.contains("Xin chào MrOffice Slide"));
+
+        // Verify roundtrip PPTX import
+        let imported = open_deck(pptx_path.to_str().unwrap()).unwrap();
+        assert_eq!(imported.slides.len(), 1);
+        assert!(imported.slides[0]
+            .elements
+            .iter()
+            .any(|e| e.text.contains("Xin chào MrOffice Slide")));
     }
 }
