@@ -1,3 +1,6 @@
+pub mod commands;
+pub mod core;
+
 use std::path::Path;
 
 pub fn parse_initial_file_arg<I, S>(args: I) -> Option<String>
@@ -28,7 +31,11 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
-        .invoke_handler(tauri::generate_handler![get_initial_file])
+        .invoke_handler(tauri::generate_handler![
+            get_initial_file,
+            commands::document::doc_open,
+            commands::document::doc_save,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Doc Studio");
 }
