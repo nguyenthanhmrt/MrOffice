@@ -1,73 +1,9 @@
 import { useState } from "react";
 import { Editor } from "@tiptap/react";
-import { Code2, Play, Plus, Save, Trash2, X } from "lucide-react";
-
-interface UserScript {
-  id: string;
-  name: string;
-  code: string;
-  builtin?: boolean;
-}
+import { Code2, Maximize2, Play, Plus, Save, Search, Trash2, X } from "lucide-react";
+import { BUILTIN_SCRIPTS, SCRIPT_CATEGORIES, UserScript } from "./scriptTemplates";
 
 const SCRIPTS_KEY = "doc_studio_user_scripts_v1";
-
-const BUILTIN_SCRIPTS: UserScript[] = [
-  {
-    id: "builtin-clean-spaces",
-    name: "Chuẩn hóa khoảng trắng & dấu câu",
-    builtin: true,
-    code: `// Xóa khoảng trắng thừa và chuẩn hóa dấu chấm/phẩy
-let html = doc.getHtml();
-html = html.replace(/\\s+([,.;:!?])/g, '$1');
-html = html.replace(/ {2,}/g, ' ');
-doc.setHtml(html);
-doc.log('Đã chuẩn hóa khoảng trắng & dấu câu.');`,
-  },
-  {
-    id: "builtin-insert-date",
-    name: "Chèn ngày giờ hiện tại",
-    builtin: true,
-    code: `const now = new Date();
-const vn = now.toLocaleString('vi-VN');
-doc.insertText('Ngày ' + vn);
-doc.log('Đã chèn: ' + vn);`,
-  },
-  {
-    id: "builtin-remove-empty-lines",
-    name: "Xóa các dòng trống thừa",
-    builtin: true,
-    code: `const cleaned = doc.getHtml().replace(/(<p><\\/p>){2,}/g, '<p></p>');
-doc.setHtml(cleaned);
-doc.log('Đã dọn sạch các dòng trống thừa.');`,
-  },
-  {
-    id: "builtin-title-case",
-    name: "Viết Hoa Chữ Cái Đầu Từ (đoạn chọn)",
-    builtin: true,
-    code: `const sel = doc.getSelectedText();
-if (!sel) {
-  doc.log('Hãy bôi đen đoạn văn bản cần đổi chữ trước.');
-} else {
-  const out = sel.replace(/(^|\\s)(\\S)/g, (m, sp, ch) => sp + ch.toUpperCase());
-  doc.replaceSelection(out);
-  doc.log('Đã chuyển sang Title Case.');
-}`,
-  },
-  {
-    id: "builtin-word-stats",
-    name: "Thống kê Top 10 từ lặp nhiều nhất",
-    builtin: true,
-    code: `const words = doc.getText().toLowerCase().match(/[\\p{L}\\p{N}]+/gu) || [];
-const freq = {};
-for (const w of words) {
-  if (w.length < 2) continue;
-  freq[w] = (freq[w] || 0) + 1;
-}
-const top = Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 10);
-doc.log('Tổng số từ: ' + words.length);
-top.forEach(([w, c], i) => doc.log((i + 1) + '. ' + w + ' (' + c + ' lần)'));`,
-  },
-];
 
 function loadCustomScripts(): UserScript[] {
   try {
@@ -90,21 +26,32 @@ export function ScriptPanel({ open, editor, onClose }: ScriptPanelProps) {
   const [customScripts, setCustomScripts] = useState<UserScript[]>(() => loadCustomScripts());
   const allScripts = [...BUILTIN_SCRIPTS, ...customScripts];
   const [selectedId, setSelectedId] = useState<string>(BUILTIN_SCRIPTS[0].id);
-  const current = allScripts.find((s) => s.id === selectedId) ?? allScripts[0];
+  const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [expanded, setExpanded] = useState(false);
 
+  const current = allScripts.find((s) => s.id === selectedId) ?? allScripts[0];
   const [editName, setEditName] = useState(current.name);
   const [editCode, setEditCode] = useState(current.code);
   const [logs, setLogs] = useState<string[]>([]);
 
   if (!open) return null;
 
+  const filteredScripts = allScripts.filter((s) => {
+    const matchCat = categoryFilter === "all" || s.category === categoryFilter;
+    const q = searchQuery.trim().toLowerCase();
+    const matchQ =
+      !q ||
+      s.name.toLowerCase().includes(q) ||
+      s.description.toLowerCase().includes(q);
+    return matchCat && matchQ;
+  });
+
   const saveCustomList = (next: UserScript[]) => {
     setCustomScripts(next);
     try {
       localStorage.setItem(SCRIPTS_KEY, JSON.stringify(next));
-    } catch {
-      // ignore
-    }
+    } catch {}
   };
 
   const selectScript = (s: UserScript) => {
@@ -117,33 +64,41 @@ export function ScriptPanel({ open, editor, onClose }: ScriptPanelProps) {
   const handleNewScript = () => {
     const item: UserScript = {
       id: `user-${Date.now()}`,
-      name: "Script mới",
-      code: `// API có sẵn: doc.getText(), doc.getHtml(), doc.setHtml(html),\n// doc.insertText(text), doc.getSelectedText(), doc.replaceSelection(text), doc.log(msg)\ndoc.log('Xin chào từ Script!');`,
+      name: "Script cá nhân mới",
+      category: "custom",
+      description: "Script tự viết bởi người dùng.",
+      code: `// API có sẵn:
+// doc.getText(), doc.getHtml(), doc.setHtml(html)
+// doc.insertText(text), doc.getSelectedText(), doc.replaceSelection(text)
+// doc.replaceAll(from, to), doc.log(msg)
+doc.log('Xin chào từ Script!');`,
     };
     const next = [...customScripts, item];
     saveCustomList(next);
+    setCategoryFilter("all");
     selectScript(item);
   };
 
   const handleSaveCurrent = () => {
     if (current.builtin) {
-      // Fork built-in into a new custom script
       const forked: UserScript = {
         id: `user-${Date.now()}`,
         name: `${editName} (tùy chỉnh)`,
+        category: "custom",
+        description: current.description,
         code: editCode,
       };
       const next = [...customScripts, forked];
       saveCustomList(next);
       selectScript(forked);
-      setLogs(["Đã lưu thành script cá nhân mới."]);
+      setLogs(["Đã lưu bản tùy chỉnh vào mục Script cá nhân."]);
       return;
     }
     const next = customScripts.map((s) =>
       s.id === current.id ? { ...s, name: editName, code: editCode } : s
     );
     saveCustomList(next);
-    setLogs(["Đã lưu script."]);
+    setLogs(["Đã lưu thay đổi script."]);
   };
 
   const handleDeleteCurrent = () => {
@@ -188,71 +143,87 @@ export function ScriptPanel({ open, editor, onClose }: ScriptPanelProps) {
     }
   };
 
-  return (
-    <aside
-      className="no-print"
-      style={{
-        width: 340,
-        borderLeft: "1px solid var(--border)",
-        background: "var(--bg-surface)",
-        display: "flex",
-        flexDirection: "column",
-        flexShrink: 0,
-        overflow: "hidden",
-      }}
-    >
+  const editorBody = (
+    <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: expanded ? "row" : "column", gap: 10, padding: 12, overflow: "hidden" }}>
+      {/* Template browser */}
       <div
         style={{
-          padding: "10px 12px",
-          borderBottom: "1px solid var(--border)",
+          width: expanded ? 290 : "100%",
+          maxHeight: expanded ? "100%" : 210,
           display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          fontWeight: 700,
-          fontSize: 13.5,
+          flexDirection: "column",
+          gap: 6,
+          flexShrink: 0,
         }}
       >
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-          <Code2 size={15} color="var(--accent)" /> Script / Macro tự động
-        </span>
-        <button type="button" className="btn btn-icon" onClick={onClose} style={{ width: 26, height: 26, minWidth: 26 }}>
-          <X size={14} />
-        </button>
-      </div>
-
-      <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
         <div style={{ display: "flex", gap: 6 }}>
-          <select
-            className="input-field"
-            style={{ flex: 1 }}
-            value={selectedId}
-            onChange={(e) => {
-              const found = allScripts.find((s) => s.id === e.target.value);
-              if (found) selectScript(found);
-            }}
-          >
-            <optgroup label="Script mẫu có sẵn">
-              {BUILTIN_SCRIPTS.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </optgroup>
-            {customScripts.length > 0 && (
-              <optgroup label="Script cá nhân">
-                {customScripts.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-          </select>
+          <div style={{ position: "relative", flex: 1, display: "flex", alignItems: "center" }}>
+            <Search size={13} style={{ position: "absolute", left: 8, color: "var(--text-muted)" }} />
+            <input
+              className="input-field"
+              style={{ width: "100%", paddingLeft: 26, fontSize: 12 }}
+              placeholder={`Tìm trong ${allScripts.length} mẫu script...`}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
           <button type="button" className="btn btn-icon" onClick={handleNewScript} title="Tạo script mới">
-            <Plus size={15} />
+            <Plus size={14} />
           </button>
         </div>
 
+        <select
+          className="input-field"
+          style={{ fontSize: 12 }}
+          value={categoryFilter}
+          onChange={(e) => setCategoryFilter(e.target.value)}
+        >
+          <option value="all">Tất cả nhóm ({allScripts.length} mẫu)</option>
+          {Object.entries(SCRIPT_CATEGORIES).map(([k, label]) => (
+            <option key={k} value={k}>
+              {label}
+            </option>
+          ))}
+        </select>
+
+        <div
+          style={{
+            flex: 1,
+            overflowY: "auto",
+            border: "1px solid var(--border)",
+            borderRadius: 6,
+            background: "var(--bg-surface-2)",
+            padding: 4,
+            display: "flex",
+            flexDirection: "column",
+            gap: 2,
+          }}
+        >
+          {filteredScripts.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => selectScript(s)}
+              style={{
+                textAlign: "left",
+                border: "none",
+                borderRadius: 5,
+                padding: "6px 8px",
+                cursor: "pointer",
+                background: s.id === current.id ? "var(--bg-active)" : "transparent",
+                color: s.id === current.id ? "var(--accent)" : "var(--text-primary)",
+                fontSize: 12,
+              }}
+            >
+              <div style={{ fontWeight: s.id === current.id ? 700 : 500 }}>{s.name}</div>
+              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 1 }}>{s.description}</div>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Code editor + Run controls */}
+      <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 8 }}>
         <input
           className="input-field"
           value={editName}
@@ -262,15 +233,27 @@ export function ScriptPanel({ open, editor, onClose }: ScriptPanelProps) {
 
         <textarea
           className="input-field"
-          rows={11}
+          style={{
+            flex: 1,
+            minHeight: expanded ? 280 : 150,
+            fontFamily: "Consolas, Courier New, monospace",
+            fontSize: 12,
+            lineHeight: 1.5,
+            resize: "none",
+          }}
           value={editCode}
           onChange={(e) => setEditCode(e.target.value)}
-          style={{ fontFamily: "Consolas, Courier New, monospace", fontSize: 12, lineHeight: 1.45 }}
+          onKeyDown={(e) => {
+            if (e.ctrlKey && e.key === "Enter") {
+              e.preventDefault();
+              handleRun();
+            }
+          }}
         />
 
-        <div style={{ display: "flex", gap: 6 }}>
-          <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={handleRun}>
-            <Play size={14} /> Chạy Script
+        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={handleRun} title="Chạy script (Ctrl+Enter)">
+            <Play size={14} /> Chạy Script (Ctrl+Enter)
           </button>
           <button type="button" className="btn" onClick={handleSaveCurrent} title="Lưu script">
             <Save size={14} /> Lưu
@@ -292,7 +275,7 @@ export function ScriptPanel({ open, editor, onClose }: ScriptPanelProps) {
               fontFamily: "Consolas, monospace",
               fontSize: 12,
               whiteSpace: "pre-wrap",
-              maxHeight: 150,
+              maxHeight: 130,
               overflowY: "auto",
             }}
           >
@@ -300,6 +283,79 @@ export function ScriptPanel({ open, editor, onClose }: ScriptPanelProps) {
           </div>
         )}
       </div>
+    </div>
+  );
+
+  if (expanded) {
+    return (
+      <div className="modal-backdrop no-print" onClick={() => setExpanded(false)}>
+        <div
+          className="modal-card"
+          style={{ width: "min(960px, 95vw)", height: "min(680px, 90vh)" }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="modal-header">
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <Code2 size={16} color="var(--accent)" /> Trình Edit Script — {BUILTIN_SCRIPTS.length} mẫu có sẵn
+            </span>
+            <div style={{ display: "flex", gap: 6 }}>
+              <button type="button" className="btn" onClick={() => setExpanded(false)}>
+                Thu gọn về bảng bên
+              </button>
+              <button type="button" className="btn btn-icon" onClick={onClose}>
+                <X size={15} />
+              </button>
+            </div>
+          </div>
+          {editorBody}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <aside
+      className="no-print"
+      style={{
+        width: 360,
+        borderLeft: "1px solid var(--border)",
+        background: "var(--bg-surface)",
+        display: "flex",
+        flexDirection: "column",
+        flexShrink: 0,
+        overflow: "hidden",
+      }}
+    >
+      <div
+        style={{
+          padding: "10px 12px",
+          borderBottom: "1px solid var(--border)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          fontWeight: 700,
+          fontSize: 13.5,
+        }}
+      >
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <Code2 size={15} color="var(--accent)" /> Script ({BUILTIN_SCRIPTS.length} mẫu)
+        </span>
+        <div style={{ display: "flex", gap: 4 }}>
+          <button
+            type="button"
+            className="btn btn-icon"
+            onClick={() => setExpanded(true)}
+            title="Phóng to trình soạn thảo Script"
+            style={{ width: 26, height: 26, minWidth: 26 }}
+          >
+            <Maximize2 size={13} />
+          </button>
+          <button type="button" className="btn btn-icon" onClick={onClose} style={{ width: 26, height: 26, minWidth: 26 }}>
+            <X size={14} />
+          </button>
+        </div>
+      </div>
+      {editorBody}
     </aside>
   );
 }
