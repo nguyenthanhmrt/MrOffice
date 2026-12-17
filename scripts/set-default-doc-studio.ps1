@@ -40,7 +40,7 @@ foreach ($ext in $extensions) {
     $extKey = "HKCU:\Software\Classes\$ext"
     New-Item -Path "$extKey\OpenWithProgids" -Force | Out-Null
     Set-ItemProperty -Path $extKey -Name "(Default)" -Value $progId
-    New-ItemProperty -Path "$extKey\OpenWithProgids" -Name $progId -PropertyType None -Force | Out-Null
+    New-ItemProperty -Path "$extKey\OpenWithProgids" -Name $progId -PropertyType String -Value "" -Force | Out-Null
     Set-ItemProperty -Path "$appKey\SupportedTypes" -Name $ext -Value ""
     Set-ItemProperty -Path "$capKey\FileAssociations" -Name $ext -Value $progId
     Write-Output "OK: Da gan $ext -> $progId"
