@@ -1485,7 +1485,8 @@ export function DocumentModule({
       <footer className="status-bar no-print">
         <span>
           {activeTab.filePath ? activeTab.filePath : `${activeTab.title} (${t("chưa lưu", "unsaved")})`}{" "}
-          {activeTab.dirty ? `• ${t("Đã sửa", "Modified")}` : ""} • {tabs.length} {t("tab", "tabs")}
+          {activeTab.dirty ? `• ${t("Đã sửa", "Modified")}` : ""} • {tabs.length} {t("tab", "tabs")} •{" "}
+          <strong>MrOffice</strong> ({t("Phát triển bởi Nguyễn Thanh", "by Nguyễn Thanh")})
         </span>
         <div style={{ display: "inline-flex", alignItems: "center", gap: 12 }}>
           <span>

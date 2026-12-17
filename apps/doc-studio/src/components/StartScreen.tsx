@@ -129,6 +129,9 @@ export function StartScreen({
           <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 4 }}>
             {t("MrOffice • Văn bản, PDF & Ảnh", "MrOffice • Docs, PDF & Images")}
           </div>
+          <div style={{ fontSize: 11, color: "var(--accent)", fontWeight: 600, marginTop: 3 }}>
+            {t("Phát triển bởi Nguyễn Thanh", "Developed by Nguyễn Thanh")}
+          </div>
         </div>
 
         <button
@@ -519,6 +522,10 @@ export function StartScreen({
 
             {/* Dedicated AI API Keys, Quota Check & Free Models Card */}
             <AiSettingsEditor />
+
+            <div style={{ textAlign: "center", fontSize: 12, color: "var(--text-muted)", paddingTop: 6 }}>
+              <strong>MrOffice</strong> — {t("Phát triển bởi Nguyễn Thanh", "Developed by Nguyễn Thanh")}
+            </div>
           </div>
         )}
       </main>

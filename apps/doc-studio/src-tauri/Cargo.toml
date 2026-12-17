@@ -1,8 +1,8 @@
 [package]
 name = "doc-studio"
 version = "0.1.0"
-description = "Rust Office — Doc Studio (Văn bản + PDF + Ảnh tích hợp)"
-authors = ["Personal"]
+description = "MrOffice — Văn bản, PDF & Hình ảnh (Phát triển bởi Nguyễn Thanh)"
+authors = ["Nguyễn Thanh"]
 edition = "2021"
 
 [lib]

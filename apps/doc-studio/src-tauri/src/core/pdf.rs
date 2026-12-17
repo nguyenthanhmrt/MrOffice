@@ -832,7 +832,7 @@ pub fn pdf_edit_metadata(
         "Author" => Object::string_literal(to_pdf_ascii(author)),
         "Subject" => Object::string_literal(to_pdf_ascii(subject)),
         "Keywords" => Object::string_literal(to_pdf_ascii(keywords)),
-        "Producer" => Object::string_literal("Doc Studio (Rust Office)"),
+        "Producer" => Object::string_literal("MrOffice - Developed by Nguyen Thanh"),
     };
     let info_id = doc.add_object(info_dict);
     doc.trailer.set("Info", Object::Reference(info_id));
