@@ -1,0 +1,1403 @@
+use crate::core::sheet::model::{make_cell_key, parse_cell_key, CellStyle, SheetData};
+use chrono::{Datelike, Local, NaiveDate, Timelike};
+use std::collections::{HashMap, HashSet};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Val {
+    Num(f64),
+    Text(String),
+    Bool(bool),
+    Empty,
+    Err(String),
+}
+
+impl Val {
+    fn as_num(&self) -> Result<f64, String> {
+        match self {
+            Val::Num(n) => Ok(*n),
+            Val::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
+            Val::Empty => Ok(0.0),
+            Val::Text(s) => s
+                .trim()
+                .replace(',', "")
+                .parse::<f64>()
+                .map_err(|_| "#VALUE!".to_string()),
+            Val::Err(e) => Err(e.clone()),
+        }
+    }
+
+    fn as_text(&self) -> String {
+        match self {
+            Val::Num(n) => format_plain_num(*n),
+            Val::Text(s) => s.clone(),
+            Val::Bool(b) => if *b { "TRUE".to_string() } else { "FALSE".to_string() },
+            Val::Empty => String::new(),
+            Val::Err(e) => e.clone(),
+        }
+    }
+
+    fn as_bool(&self) -> Result<bool, String> {
+        match self {
+            Val::Bool(b) => Ok(*b),
+            Val::Num(n) => Ok(n.abs() > f64::EPSILON),
+            Val::Empty => Ok(false),
+            Val::Text(s) => match s.trim().to_uppercase().as_str() {
+                "TRUE" => Ok(true),
+                "FALSE" | "" => Ok(false),
+                _ => Err("#VALUE!".to_string()),
+            },
+            Val::Err(e) => Err(e.clone()),
+        }
+    }
+}
+
+fn format_plain_num(n: f64) -> String {
+    if !n.is_finite() {
+        return "#NUM!".to_string();
+    }
+    if (n - n.round()).abs() < 1e-10 {
+        format!("{}", n.round() as i64)
+    } else {
+        let s = format!("{:.6}", n);
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    }
+}
+
+fn format_with_thousands(n: f64, decimals: usize, sep: char, dec: char) -> String {
+    let neg = n < 0.0;
+    let abs = n.abs();
+    let fixed = format!("{:.*}", decimals, abs);
+    let mut parts = fixed.split('.');
+    let int_part = parts.next().unwrap_or("0");
+    let frac_part = parts.next();
+
+    let mut grouped = String::new();
+    for (i, ch) in int_part.chars().rev().enumerate() {
+        if i > 0 && i % 3 == 0 {
+            grouped.push(sep);
+        }
+        grouped.push(ch);
+    }
+    let grouped: String = grouped.chars().rev().collect();
+    let sign = if neg { "-" } else { "" };
+    match frac_part {
+        Some(f) if decimals > 0 => format!("{}{}{}{}", sign, grouped, dec, f),
+        _ => format!("{}{}", sign, grouped),
+    }
+}
+
+pub fn format_val_with_style(val: &Val, style: &CellStyle) -> String {
+    match val {
+        Val::Num(n) => match style.num_format.as_deref() {
+            Some("currency_vnd") => format!("{} ₫", format_with_thousands(*n, 0, '.', ',')),
+            Some("percent") => format!("{}%", format_plain_num(*n * 100.0)),
+            Some("number") => format_with_thousands(*n, 2, ',', '.'),
+            _ => format_plain_num(*n),
+        },
+        _ => val.as_text(),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Tok {
+    Num(f64),
+    Str(String),
+    Ident(String),
+    Cell(String),
+    Range(String, String),
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Caret,
+    Amp,
+    Percent,
+    LParen,
+    RParen,
+    Comma,
+    Eq,
+    Neq,
+    Lt,
+    Lte,
+    Gt,
+    Gte,
+}
+
+fn tokenize(expr: &str) -> Result<Vec<Tok>, String> {
+    let chars: Vec<char> = expr.chars().collect();
+    let mut i = 0;
+    let mut out = Vec::new();
+
+    while i < chars.len() {
+        let c = chars[i];
+        if c.is_whitespace() {
+            i += 1;
+            continue;
+        }
+        if c == '"' {
+            i += 1;
+            let mut s = String::new();
+            while i < chars.len() {
+                if chars[i] == '"' {
+                    if i + 1 < chars.len() && chars[i + 1] == '"' {
+                        s.push('"');
+                        i += 2;
+                    } else {
+                        i += 1;
+                        break;
+                    }
+                } else {
+                    s.push(chars[i]);
+                    i += 1;
+                }
+            }
+            out.push(Tok::Str(s));
+            continue;
+        }
+        if c.is_ascii_digit() || (c == '.' && i + 1 < chars.len() && chars[i + 1].is_ascii_digit()) {
+            let start = i;
+            while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '.') {
+                i += 1;
+            }
+            let num_str: String = chars[start..i].iter().collect();
+            let n = num_str.parse::<f64>().map_err(|_| "#VALUE!".to_string())?;
+            out.push(Tok::Num(n));
+            continue;
+        }
+        if c.is_ascii_alphabetic() || c == '$' || c == '_' {
+            let start = i;
+            while i < chars.len()
+                && (chars[i].is_ascii_alphanumeric() || chars[i] == '$' || chars[i] == '_')
+            {
+                i += 1;
+            }
+            let first: String = chars[start..i].iter().collect();
+            if i < chars.len() && chars[i] == ':' {
+                i += 1;
+                let start2 = i;
+                while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '$') {
+                    i += 1;
+                }
+                let second: String = chars[start2..i].iter().collect();
+                out.push(Tok::Range(first.to_uppercase(), second.to_uppercase()));
+            } else if parse_cell_key(&first).is_some()
+                && (i >= chars.len() || chars[i] != '(')
+            {
+                out.push(Tok::Cell(first.replace('$', "").to_uppercase()));
+            } else {
+                out.push(Tok::Ident(first.to_uppercase()));
+            }
+            continue;
+        }
+
+        match c {
+            '+' => { out.push(Tok::Plus); i += 1; }
+            '-' => { out.push(Tok::Minus); i += 1; }
+            '*' => { out.push(Tok::Star); i += 1; }
+            '/' => { out.push(Tok::Slash); i += 1; }
+            '^' => { out.push(Tok::Caret); i += 1; }
+            '&' => { out.push(Tok::Amp); i += 1; }
+            '%' => { out.push(Tok::Percent); i += 1; }
+            '(' => { out.push(Tok::LParen); i += 1; }
+            ')' => { out.push(Tok::RParen); i += 1; }
+            ',' | ';' => { out.push(Tok::Comma); i += 1; }
+            '=' => { out.push(Tok::Eq); i += 1; }
+            '<' => {
+                if i + 1 < chars.len() && chars[i + 1] == '>' {
+                    out.push(Tok::Neq);
+                    i += 2;
+                } else if i + 1 < chars.len() && chars[i + 1] == '=' {
+                    out.push(Tok::Lte);
+                    i += 2;
+                } else {
+                    out.push(Tok::Lt);
+                    i += 1;
+                }
+            }
+            '>' => {
+                if i + 1 < chars.len() && chars[i + 1] == '=' {
+                    out.push(Tok::Gte);
+                    i += 2;
+                } else {
+                    out.push(Tok::Gt);
+                    i += 1;
+                }
+            }
+            _ => return Err("#NAME?".to_string()),
+        }
+    }
+    Ok(out)
+}
+
+struct Evaluator<'a> {
+    sheet: &'a SheetData,
+    cache: &'a mut HashMap<String, Val>,
+    visiting: &'a mut HashSet<String>,
+}
+
+impl<'a> Evaluator<'a> {
+    fn eval_cell(&mut self, key: &str) -> Val {
+        let up = key.to_uppercase();
+        if let Some(v) = self.cache.get(&up) {
+            return v.clone();
+        }
+        if !self.visiting.insert(up.clone()) {
+            return Val::Err("#CYCLE!".to_string());
+        }
+        let val = match self.sheet.cells.get(&up) {
+            None => Val::Empty,
+            Some(cell) => {
+                let raw = cell.raw.trim();
+                if raw.is_empty() {
+                    Val::Empty
+                } else if let Some(expr) = raw.strip_prefix('=') {
+                    match tokenize(expr) {
+                        Ok(tokens) => {
+                            let mut pos = 0;
+                            let res = self.parse_comparison(&tokens, &mut pos);
+                            if pos < tokens.len() && !matches!(res, Val::Err(_)) {
+                                Val::Err("#ERROR!".to_string())
+                            } else {
+                                res
+                            }
+                        }
+                        Err(e) => Val::Err(e),
+                    }
+                } else if let Ok(n) = raw.replace(',', "").parse::<f64>() {
+                    Val::Num(n)
+                } else if raw.eq_ignore_ascii_case("true") {
+                    Val::Bool(true)
+                } else if raw.eq_ignore_ascii_case("false") {
+                    Val::Bool(false)
+                } else {
+                    Val::Text(cell.raw.clone())
+                }
+            }
+        };
+        self.visiting.remove(&up);
+        self.cache.insert(up, val.clone());
+        val
+    }
+
+    fn expand_range(&mut self, start: &str, end: &str) -> Result<Vec<Vec<Val>>, String> {
+        let (r1, c1) = parse_cell_key(start).ok_or("#REF!")?;
+        let (r2, c2) = parse_cell_key(end).ok_or("#REF!")?;
+        let (rmin, rmax) = (r1.min(r2), r1.max(r2));
+        let (cmin, cmax) = (c1.min(c2), c1.max(c2));
+        if (rmax - rmin + 1) * (cmax - cmin + 1) > 20_000 {
+            return Err("#REF!".to_string());
+        }
+        let mut grid = Vec::new();
+        for r in rmin..=rmax {
+            let mut row = Vec::new();
+            for c in cmin..=cmax {
+                row.push(self.eval_cell(&make_cell_key(r, c)));
+            }
+            grid.push(row);
+        }
+        Ok(grid)
+    }
+
+    fn parse_comparison(&mut self, toks: &[Tok], pos: &mut usize) -> Val {
+        let mut left = self.parse_concat(toks, pos);
+        while *pos < toks.len() {
+            let op = toks[*pos].clone();
+            if matches!(op, Tok::Eq | Tok::Neq | Tok::Lt | Tok::Lte | Tok::Gt | Tok::Gte) {
+                *pos += 1;
+                let right = self.parse_concat(toks, pos);
+                left = compare_vals(&left, &right, &op);
+            } else {
+                break;
+            }
+        }
+        left
+    }
+
+    fn parse_concat(&mut self, toks: &[Tok], pos: &mut usize) -> Val {
+        let mut left = self.parse_add_sub(toks, pos);
+        while *pos < toks.len() && toks[*pos] == Tok::Amp {
+            *pos += 1;
+            let right = self.parse_add_sub(toks, pos);
+            left = Val::Text(format!("{}{}", left.as_text(), right.as_text()));
+        }
+        left
+    }
+
+    fn parse_add_sub(&mut self, toks: &[Tok], pos: &mut usize) -> Val {
+        let mut left = self.parse_mul_div(toks, pos);
+        while *pos < toks.len() {
+            match toks[*pos] {
+                Tok::Plus => {
+                    *pos += 1;
+                    let right = self.parse_mul_div(toks, pos);
+                    left = match (left.as_num(), right.as_num()) {
+                        (Ok(a), Ok(b)) => Val::Num(a + b),
+                        (Err(e), _) | (_, Err(e)) => Val::Err(e),
+                    };
+                }
+                Tok::Minus => {
+                    *pos += 1;
+                    let right = self.parse_mul_div(toks, pos);
+                    left = match (left.as_num(), right.as_num()) {
+                        (Ok(a), Ok(b)) => Val::Num(a - b),
+                        (Err(e), _) | (_, Err(e)) => Val::Err(e),
+                    };
+                }
+                _ => break,
+            }
+        }
+        left
+    }
+
+    fn parse_mul_div(&mut self, toks: &[Tok], pos: &mut usize) -> Val {
+        let mut left = self.parse_power(toks, pos);
+        while *pos < toks.len() {
+            match toks[*pos] {
+                Tok::Star => {
+                    *pos += 1;
+                    let right = self.parse_power(toks, pos);
+                    left = match (left.as_num(), right.as_num()) {
+                        (Ok(a), Ok(b)) => Val::Num(a * b),
+                        (Err(e), _) | (_, Err(e)) => Val::Err(e),
+                    };
+                }
+                Tok::Slash => {
+                    *pos += 1;
+                    let right = self.parse_power(toks, pos);
+                    left = match (left.as_num(), right.as_num()) {
+                        (Ok(_), Ok(b)) if b.abs() < f64::EPSILON => Val::Err("#DIV/0!".to_string()),
+                        (Ok(a), Ok(b)) => Val::Num(a / b),
+                        (Err(e), _) | (_, Err(e)) => Val::Err(e),
+                    };
+                }
+                _ => break,
+            }
+        }
+        left
+    }
+
+    fn parse_power(&mut self, toks: &[Tok], pos: &mut usize) -> Val {
+        let mut left = self.parse_unary(toks, pos);
+        if *pos < toks.len() && toks[*pos] == Tok::Caret {
+            *pos += 1;
+            let right = self.parse_power(toks, pos);
+            left = match (left.as_num(), right.as_num()) {
+                (Ok(a), Ok(b)) => Val::Num(a.powf(b)),
+                (Err(e), _) | (_, Err(e)) => Val::Err(e),
+            };
+        }
+        left
+    }
+
+    fn parse_unary(&mut self, toks: &[Tok], pos: &mut usize) -> Val {
+        if *pos < toks.len() && toks[*pos] == Tok::Minus {
+            *pos += 1;
+            let v = self.parse_unary(toks, pos);
+            return match v.as_num() {
+                Ok(n) => Val::Num(-n),
+                Err(e) => Val::Err(e),
+            };
+        }
+        if *pos < toks.len() && toks[*pos] == Tok::Plus {
+            *pos += 1;
+            return self.parse_unary(toks, pos);
+        }
+        let mut val = self.parse_primary(toks, pos);
+        while *pos < toks.len() && toks[*pos] == Tok::Percent {
+            *pos += 1;
+            val = match val.as_num() {
+                Ok(n) => Val::Num(n / 100.0),
+                Err(e) => Val::Err(e),
+            };
+        }
+        val
+    }
+
+    fn parse_primary(&mut self, toks: &[Tok], pos: &mut usize) -> Val {
+        if *pos >= toks.len() {
+            return Val::Err("#ERROR!".to_string());
+        }
+        match toks[*pos].clone() {
+            Tok::Num(n) => {
+                *pos += 1;
+                Val::Num(n)
+            }
+            Tok::Str(s) => {
+                *pos += 1;
+                Val::Text(s)
+            }
+            Tok::Cell(c) => {
+                *pos += 1;
+                self.eval_cell(&c)
+            }
+            Tok::LParen => {
+                *pos += 1;
+                let v = self.parse_comparison(toks, pos);
+                if *pos < toks.len() && toks[*pos] == Tok::RParen {
+                    *pos += 1;
+                }
+                v
+            }
+            Tok::Ident(name) => {
+                *pos += 1;
+                if name == "TRUE" {
+                    return Val::Bool(true);
+                }
+                if name == "FALSE" {
+                    return Val::Bool(false);
+                }
+                if *pos < toks.len() && toks[*pos] == Tok::LParen {
+                    *pos += 1;
+                    self.eval_function(&name, toks, pos)
+                } else {
+                    Val::Err("#NAME?".to_string())
+                }
+            }
+            _ => Val::Err("#ERROR!".to_string()),
+        }
+    }
+
+    fn eval_function(&mut self, name: &str, toks: &[Tok], pos: &mut usize) -> Val {
+        // Collect raw argument slices (handling ranges directly)
+        enum Arg {
+            Single(Val),
+            Grid(Vec<Vec<Val>>),
+        }
+        let mut args: Vec<Arg> = Vec::new();
+
+        if *pos < toks.len() && toks[*pos] == Tok::RParen {
+            *pos += 1;
+        } else {
+            loop {
+                if *pos < toks.len() {
+                    if let Tok::Range(ref s, ref e) = toks[*pos] {
+                        let s = s.clone();
+                        let e = e.clone();
+                        *pos += 1;
+                        match self.expand_range(&s, &e) {
+                            Ok(grid) => args.push(Arg::Grid(grid)),
+                            Err(err) => return Val::Err(err),
+                        }
+                    } else {
+                        args.push(Arg::Single(self.parse_comparison(toks, pos)));
+                    }
+                }
+                if *pos < toks.len() && toks[*pos] == Tok::Comma {
+                    *pos += 1;
+                } else {
+                    if *pos < toks.len() && toks[*pos] == Tok::RParen {
+                        *pos += 1;
+                    }
+                    break;
+                }
+            }
+        }
+
+        let flatten_vals = |items: &[Arg]| -> Vec<Val> {
+            let mut out = Vec::new();
+            for a in items {
+                match a {
+                    Arg::Single(v) => out.push(v.clone()),
+                    Arg::Grid(g) => {
+                        for row in g {
+                            out.extend(row.iter().cloned());
+                        }
+                    }
+                }
+            }
+            out
+        };
+
+        let first_val = |idx: usize| -> Val {
+            match args.get(idx) {
+                Some(Arg::Single(v)) => v.clone(),
+                Some(Arg::Grid(g)) => g.first().and_then(|r| r.first()).cloned().unwrap_or(Val::Empty),
+                None => Val::Empty,
+            }
+        };
+
+        match name {
+            "SUM" => {
+                let mut sum = 0.0;
+                for v in flatten_vals(&args) {
+                    if let Val::Num(n) = v {
+                        sum += n;
+                    } else if let Val::Err(e) = v {
+                        return Val::Err(e);
+                    }
+                }
+                Val::Num(sum)
+            }
+            "AVERAGE" => {
+                let mut sum = 0.0;
+                let mut cnt = 0usize;
+                for v in flatten_vals(&args) {
+                    if let Val::Num(n) = v {
+                        sum += n;
+                        cnt += 1;
+                    } else if let Val::Err(e) = v {
+                        return Val::Err(e);
+                    }
+                }
+                if cnt == 0 {
+                    Val::Err("#DIV/0!".to_string())
+                } else {
+                    Val::Num(sum / cnt as f64)
+                }
+            }
+            "COUNT" => {
+                let cnt = flatten_vals(&args)
+                    .into_iter()
+                    .filter(|v| matches!(v, Val::Num(_)))
+                    .count();
+                Val::Num(cnt as f64)
+            }
+            "COUNTA" => {
+                let cnt = flatten_vals(&args)
+                    .into_iter()
+                    .filter(|v| !matches!(v, Val::Empty))
+                    .count();
+                Val::Num(cnt as f64)
+            }
+            "MIN" => {
+                let nums: Vec<f64> = flatten_vals(&args)
+                    .into_iter()
+                    .filter_map(|v| if let Val::Num(n) = v { Some(n) } else { None })
+                    .collect();
+                Val::Num(if nums.is_empty() {
+                    0.0
+                } else {
+                    nums.into_iter().fold(f64::INFINITY, f64::min)
+                })
+            }
+            "MAX" => {
+                let nums: Vec<f64> = flatten_vals(&args)
+                    .into_iter()
+                    .filter_map(|v| if let Val::Num(n) = v { Some(n) } else { None })
+                    .collect();
+                Val::Num(if nums.is_empty() {
+                    0.0
+                } else {
+                    nums.into_iter().fold(f64::NEG_INFINITY, f64::max)
+                })
+            }
+            "IF" => {
+                let cond = first_val(0);
+                match cond.as_bool() {
+                    Ok(true) => first_val(1),
+                    Ok(false) => {
+                        if args.len() >= 3 {
+                            first_val(2)
+                        } else {
+                            Val::Bool(false)
+                        }
+                    }
+                    Err(e) => Val::Err(e),
+                }
+            }
+            "ROUND" => {
+                let n = match first_val(0).as_num() {
+                    Ok(v) => v,
+                    Err(e) => return Val::Err(e),
+                };
+                let digits = first_val(1).as_num().unwrap_or(0.0).round() as i32;
+                let factor = 10f64.powi(digits);
+                Val::Num((n * factor).round() / factor)
+            }
+            "ABS" => match first_val(0).as_num() {
+                Ok(n) => Val::Num(n.abs()),
+                Err(e) => Val::Err(e),
+            },
+            "CONCAT" | "CONCATENATE" => {
+                let mut s = String::new();
+                for v in flatten_vals(&args) {
+                    s.push_str(&v.as_text());
+                }
+                Val::Text(s)
+            }
+            "UPPER" => Val::Text(first_val(0).as_text().to_uppercase()),
+            "LOWER" => Val::Text(first_val(0).as_text().to_lowercase()),
+            "LEN" => Val::Num(first_val(0).as_text().chars().count() as f64),
+            "TODAY" => Val::Text(Local::now().format("%d/%m/%Y").to_string()),
+            "COUNTIF" => {
+                if args.len() < 2 {
+                    return Val::Err("#VALUE!".to_string());
+                }
+                let range_vals = match &args[0] {
+                    Arg::Grid(g) => g.iter().flatten().cloned().collect::<Vec<_>>(),
+                    Arg::Single(v) => vec![v.clone()],
+                };
+                let criteria = first_val(1);
+                let cnt = range_vals
+                    .iter()
+                    .filter(|v| matches_criteria(v, &criteria))
+                    .count();
+                Val::Num(cnt as f64)
+            }
+            "SUMIF" => {
+                if args.len() < 2 {
+                    return Val::Err("#VALUE!".to_string());
+                }
+                let range_vals = match &args[0] {
+                    Arg::Grid(g) => g.iter().flatten().cloned().collect::<Vec<_>>(),
+                    Arg::Single(v) => vec![v.clone()],
+                };
+                let criteria = first_val(1);
+                let sum_vals = match args.get(2) {
+                    Some(Arg::Grid(g)) => g.iter().flatten().cloned().collect::<Vec<_>>(),
+                    Some(Arg::Single(v)) => vec![v.clone()],
+                    None => range_vals.clone(),
+                };
+                let mut total = 0.0;
+                for (i, v) in range_vals.iter().enumerate() {
+                    if matches_criteria(v, &criteria) {
+                        if let Some(Val::Num(n)) = sum_vals.get(i) {
+                            total += n;
+                        }
+                    }
+                }
+                Val::Num(total)
+            }
+            "VLOOKUP" => {
+                if args.len() < 3 {
+                    return Val::Err("#VALUE!".to_string());
+                }
+                let needle = first_val(0);
+                let grid = match &args[1] {
+                    Arg::Grid(g) => g,
+                    _ => return Val::Err("#REF!".to_string()),
+                };
+                let col_idx = match first_val(2).as_num() {
+                    Ok(n) if n >= 1.0 => (n.round() as usize) - 1,
+                    _ => return Val::Err("#VALUE!".to_string()),
+                };
+                for row in grid {
+                    if let Some(first_cell) = row.first() {
+                        if vals_equal(first_cell, &needle) {
+                            return row.get(col_idx).cloned().unwrap_or(Val::Err("#REF!".to_string()));
+                        }
+                    }
+                }
+                Val::Err("#N/A".to_string())
+            }
+            "HLOOKUP" => {
+                if args.len() < 3 {
+                    return Val::Err("#VALUE!".to_string());
+                }
+                let needle = first_val(0);
+                let grid = match &args[1] {
+                    Arg::Grid(g) => g,
+                    _ => return Val::Err("#REF!".to_string()),
+                };
+                let row_idx = match first_val(2).as_num() {
+                    Ok(n) if n >= 1.0 => (n.round() as usize) - 1,
+                    _ => return Val::Err("#VALUE!".to_string()),
+                };
+                if let Some(first_row) = grid.first() {
+                    for (c, cell) in first_row.iter().enumerate() {
+                        if vals_equal(cell, &needle) {
+                            return grid
+                                .get(row_idx)
+                                .and_then(|r| r.get(c))
+                                .cloned()
+                                .unwrap_or(Val::Err("#REF!".to_string()));
+                        }
+                    }
+                }
+                Val::Err("#N/A".to_string())
+            }
+            "XLOOKUP" => {
+                if args.len() < 3 {
+                    return Val::Err("#VALUE!".to_string());
+                }
+                let needle = first_val(0);
+                let lookup_vals = match &args[1] {
+                    Arg::Grid(g) => g.iter().flatten().cloned().collect::<Vec<_>>(),
+                    Arg::Single(v) => vec![v.clone()],
+                };
+                let return_vals = match &args[2] {
+                    Arg::Grid(g) => g.iter().flatten().cloned().collect::<Vec<_>>(),
+                    Arg::Single(v) => vec![v.clone()],
+                };
+                for (i, v) in lookup_vals.iter().enumerate() {
+                    if vals_equal(v, &needle) {
+                        return return_vals.get(i).cloned().unwrap_or(Val::Err("#REF!".to_string()));
+                    }
+                }
+                if args.len() >= 4 {
+                    first_val(3)
+                } else {
+                    Val::Err("#N/A".to_string())
+                }
+            }
+            "INDEX" => {
+                if args.len() < 2 {
+                    return Val::Err("#VALUE!".to_string());
+                }
+                let grid = match &args[0] {
+                    Arg::Grid(g) => g,
+                    Arg::Single(v) => return v.clone(),
+                };
+                let r = match first_val(1).as_num() {
+                    Ok(n) if n >= 1.0 => (n.round() as usize) - 1,
+                    _ => return Val::Err("#VALUE!".to_string()),
+                };
+                let c = if args.len() >= 3 {
+                    match first_val(2).as_num() {
+                        Ok(n) if n >= 1.0 => (n.round() as usize) - 1,
+                        _ => return Val::Err("#VALUE!".to_string()),
+                    }
+                } else {
+                    0
+                };
+                grid.get(r)
+                    .and_then(|row| row.get(c))
+                    .cloned()
+                    .unwrap_or(Val::Err("#REF!".to_string()))
+            }
+            "MATCH" => {
+                if args.len() < 2 {
+                    return Val::Err("#VALUE!".to_string());
+                }
+                let needle = first_val(0);
+                let vals = match &args[1] {
+                    Arg::Grid(g) => g.iter().flatten().cloned().collect::<Vec<_>>(),
+                    Arg::Single(v) => vec![v.clone()],
+                };
+                for (i, v) in vals.iter().enumerate() {
+                    if vals_equal(v, &needle) {
+                        return Val::Num((i + 1) as f64);
+                    }
+                }
+                Val::Err("#N/A".to_string())
+            }
+            // Logic functions
+            "AND" => {
+                let mut res = true;
+                for v in flatten_vals(&args) {
+                    if matches!(v, Val::Empty) { continue; }
+                    match v.as_bool() {
+                        Ok(b) => { if !b { res = false; } }
+                        Err(e) => return Val::Err(e),
+                    }
+                }
+                Val::Bool(res)
+            }
+            "OR" => {
+                let mut res = false;
+                for v in flatten_vals(&args) {
+                    if matches!(v, Val::Empty) { continue; }
+                    match v.as_bool() {
+                        Ok(b) => { if b { res = true; } }
+                        Err(e) => return Val::Err(e),
+                    }
+                }
+                Val::Bool(res)
+            }
+            "NOT" => match first_val(0).as_bool() {
+                Ok(b) => Val::Bool(!b),
+                Err(e) => Val::Err(e),
+            },
+            "XOR" => {
+                let mut odd = false;
+                for v in flatten_vals(&args) {
+                    if matches!(v, Val::Empty) { continue; }
+                    match v.as_bool() {
+                        Ok(b) => { if b { odd = !odd; } }
+                        Err(e) => return Val::Err(e),
+                    }
+                }
+                Val::Bool(odd)
+            }
+            "IFERROR" => {
+                let v = first_val(0);
+                if matches!(v, Val::Err(_)) {
+                    first_val(1)
+                } else {
+                    v
+                }
+            }
+            "IFS" => {
+                let mut i = 0;
+                while i + 1 < args.len() {
+                    match first_val(i).as_bool() {
+                        Ok(true) => return first_val(i + 1),
+                        Ok(false) => i += 2,
+                        Err(e) => return Val::Err(e),
+                    }
+                }
+                Val::Err("#N/A".to_string())
+            }
+            "ISBLANK" => Val::Bool(matches!(first_val(0), Val::Empty)),
+            "ISNUMBER" => Val::Bool(matches!(first_val(0), Val::Num(_))),
+            "ISTEXT" => Val::Bool(matches!(first_val(0), Val::Text(_))),
+            // Math & Rounding
+            "PRODUCT" => {
+                let nums: Vec<f64> = flatten_vals(&args)
+                    .into_iter()
+                    .filter_map(|v| if let Val::Num(n) = v { Some(n) } else { None })
+                    .collect();
+                if nums.is_empty() {
+                    Val::Num(0.0)
+                } else {
+                    Val::Num(nums.into_iter().product())
+                }
+            }
+            "SUMPRODUCT" => {
+                if args.is_empty() {
+                    return Val::Err("#VALUE!".to_string());
+                }
+                let lists: Vec<Vec<f64>> = args
+                    .iter()
+                    .map(|a| match a {
+                        Arg::Grid(g) => g.iter().flatten().map(|v| v.as_num().unwrap_or(0.0)).collect(),
+                        Arg::Single(v) => vec![v.as_num().unwrap_or(0.0)],
+                    })
+                    .collect();
+                let len = lists.iter().map(|l| l.len()).min().unwrap_or(0);
+                let mut sum = 0.0;
+                for i in 0..len {
+                    let mut prod = 1.0;
+                    for l in &lists {
+                        prod *= l[i];
+                    }
+                    sum += prod;
+                }
+                Val::Num(sum)
+            }
+            "ROUNDUP" => {
+                let n = match first_val(0).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let d = first_val(1).as_num().unwrap_or(0.0).round() as i32;
+                let f = 10f64.powi(d);
+                let r = if n >= 0.0 { (n * f).ceil() / f } else { (n * f).floor() / f };
+                Val::Num(r)
+            }
+            "ROUNDDOWN" => {
+                let n = match first_val(0).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let d = first_val(1).as_num().unwrap_or(0.0).round() as i32;
+                let f = 10f64.powi(d);
+                Val::Num((n * f).trunc() / f)
+            }
+            "INT" => match first_val(0).as_num() {
+                Ok(n) => Val::Num(n.floor()),
+                Err(e) => Val::Err(e),
+            },
+            "MOD" => {
+                let a = match first_val(0).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let b = match first_val(1).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                if b.abs() < f64::EPSILON {
+                    Val::Err("#DIV/0!".to_string())
+                } else {
+                    Val::Num(a - b * (a / b).floor())
+                }
+            }
+            "SQRT" => match first_val(0).as_num() {
+                Ok(n) if n < 0.0 => Val::Err("#NUM!".to_string()),
+                Ok(n) => Val::Num(n.sqrt()),
+                Err(e) => Val::Err(e),
+            },
+            "POWER" => {
+                let a = match first_val(0).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let b = match first_val(1).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                Val::Num(a.powf(b))
+            }
+            "PI" => Val::Num(std::f64::consts::PI),
+            "SIGN" => match first_val(0).as_num() {
+                Ok(n) => Val::Num(if n > 0.0 { 1.0 } else if n < 0.0 { -1.0 } else { 0.0 }),
+                Err(e) => Val::Err(e),
+            },
+            "LOG" => {
+                let n = match first_val(0).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let base = if args.len() >= 2 { first_val(1).as_num().unwrap_or(10.0) } else { 10.0 };
+                if n <= 0.0 || base <= 0.0 || (base - 1.0).abs() < f64::EPSILON {
+                    Val::Err("#NUM!".to_string())
+                } else {
+                    Val::Num(n.log(base))
+                }
+            }
+            "LN" => match first_val(0).as_num() {
+                Ok(n) if n <= 0.0 => Val::Err("#NUM!".to_string()),
+                Ok(n) => Val::Num(n.ln()),
+                Err(e) => Val::Err(e),
+            },
+            "EXP" => match first_val(0).as_num() {
+                Ok(n) => Val::Num(n.exp()),
+                Err(e) => Val::Err(e),
+            },
+            "RAND" => {
+                let ns = Local::now().timestamp_subsec_nanos() as f64;
+                Val::Num((ns % 1_000_000.0) / 1_000_000.0)
+            }
+            "RANDBETWEEN" => {
+                let lo = match first_val(0).as_num() { Ok(v) => v.ceil() as i64, Err(e) => return Val::Err(e) };
+                let hi = match first_val(1).as_num() { Ok(v) => v.floor() as i64, Err(e) => return Val::Err(e) };
+                if lo > hi {
+                    Val::Err("#NUM!".to_string())
+                } else {
+                    let span = (hi - lo + 1) as u64;
+                    let ns = Local::now().timestamp_subsec_nanos() as u64;
+                    Val::Num((lo + (ns % span) as i64) as f64)
+                }
+            }
+            // Statistics
+            "AVERAGEIF" => {
+                if args.len() < 2 {
+                    return Val::Err("#VALUE!".to_string());
+                }
+                let range_vals = match &args[0] {
+                    Arg::Grid(g) => g.iter().flatten().cloned().collect::<Vec<_>>(),
+                    Arg::Single(v) => vec![v.clone()],
+                };
+                let criteria = first_val(1);
+                let avg_vals = match args.get(2) {
+                    Some(Arg::Grid(g)) => g.iter().flatten().cloned().collect::<Vec<_>>(),
+                    Some(Arg::Single(v)) => vec![v.clone()],
+                    None => range_vals.clone(),
+                };
+                let mut total = 0.0;
+                let mut cnt = 0usize;
+                for (i, v) in range_vals.iter().enumerate() {
+                    if matches_criteria(v, &criteria) {
+                        if let Some(Val::Num(n)) = avg_vals.get(i) {
+                            total += n;
+                            cnt += 1;
+                        }
+                    }
+                }
+                if cnt == 0 { Val::Err("#DIV/0!".to_string()) } else { Val::Num(total / cnt as f64) }
+            }
+            "MEDIAN" => {
+                let mut nums: Vec<f64> = flatten_vals(&args)
+                    .into_iter()
+                    .filter_map(|v| if let Val::Num(n) = v { Some(n) } else { None })
+                    .collect();
+                if nums.is_empty() {
+                    return Val::Err("#NUM!".to_string());
+                }
+                nums.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+                let mid = nums.len() / 2;
+                if nums.len() % 2 == 1 {
+                    Val::Num(nums[mid])
+                } else {
+                    Val::Num((nums[mid - 1] + nums[mid]) / 2.0)
+                }
+            }
+            "COUNTBLANK" => {
+                let cnt = flatten_vals(&args)
+                    .into_iter()
+                    .filter(|v| matches!(v, Val::Empty) || matches!(v, Val::Text(s) if s.is_empty()))
+                    .count();
+                Val::Num(cnt as f64)
+            }
+            "LARGE" => {
+                let k = match first_val(1).as_num() { Ok(n) if n >= 1.0 => n.round() as usize, _ => return Val::Err("#NUM!".to_string()) };
+                let mut nums: Vec<f64> = match args.first() {
+                    Some(Arg::Grid(g)) => g.iter().flatten().filter_map(|v| if let Val::Num(n) = v { Some(*n) } else { None }).collect(),
+                    Some(Arg::Single(Val::Num(n))) => vec![*n],
+                    _ => vec![],
+                };
+                nums.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+                nums.get(k - 1).map(|n| Val::Num(*n)).unwrap_or(Val::Err("#NUM!".to_string()))
+            }
+            "SMALL" => {
+                let k = match first_val(1).as_num() { Ok(n) if n >= 1.0 => n.round() as usize, _ => return Val::Err("#NUM!".to_string()) };
+                let mut nums: Vec<f64> = match args.first() {
+                    Some(Arg::Grid(g)) => g.iter().flatten().filter_map(|v| if let Val::Num(n) = v { Some(*n) } else { None }).collect(),
+                    Some(Arg::Single(Val::Num(n))) => vec![*n],
+                    _ => vec![],
+                };
+                nums.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+                nums.get(k - 1).map(|n| Val::Num(*n)).unwrap_or(Val::Err("#NUM!".to_string()))
+            }
+            "RANK" => {
+                let num = match first_val(0).as_num() { Ok(n) => n, Err(e) => return Val::Err(e) };
+                let asc = first_val(2).as_num().unwrap_or(0.0) != 0.0;
+                let mut nums: Vec<f64> = match args.get(1) {
+                    Some(Arg::Grid(g)) => g.iter().flatten().filter_map(|v| if let Val::Num(n) = v { Some(*n) } else { None }).collect(),
+                    Some(Arg::Single(Val::Num(n))) => vec![*n],
+                    _ => vec![],
+                };
+                if asc {
+                    nums.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+                } else {
+                    nums.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+                }
+                match nums.iter().position(|x| (*x - num).abs() < 1e-9) {
+                    Some(idx) => Val::Num((idx + 1) as f64),
+                    None => Val::Err("#N/A".to_string()),
+                }
+            }
+            // Text functions
+            "TEXTJOIN" => {
+                if args.len() < 3 {
+                    return Val::Err("#VALUE!".to_string());
+                }
+                let delim = first_val(0).as_text();
+                let ignore_empty = first_val(1).as_bool().unwrap_or(true);
+                let mut parts = Vec::new();
+                for v in flatten_vals(&args[2..]) {
+                    let s = v.as_text();
+                    if ignore_empty && s.is_empty() {
+                        continue;
+                    }
+                    parts.push(s);
+                }
+                Val::Text(parts.join(&delim))
+            }
+            "LEFT" => {
+                let s = first_val(0).as_text();
+                let n = if args.len() >= 2 { first_val(1).as_num().unwrap_or(1.0).max(0.0) as usize } else { 1 };
+                Val::Text(s.chars().take(n).collect())
+            }
+            "RIGHT" => {
+                let s = first_val(0).as_text();
+                let chars: Vec<char> = s.chars().collect();
+                let n = if args.len() >= 2 { first_val(1).as_num().unwrap_or(1.0).max(0.0) as usize } else { 1 };
+                let start = chars.len().saturating_sub(n);
+                Val::Text(chars[start..].iter().collect())
+            }
+            "MID" => {
+                let s = first_val(0).as_text();
+                let start = match first_val(1).as_num() { Ok(v) if v >= 1.0 => (v.round() as usize) - 1, _ => return Val::Err("#VALUE!".to_string()) };
+                let len = first_val(2).as_num().unwrap_or(0.0).max(0.0) as usize;
+                Val::Text(s.chars().skip(start).take(len).collect())
+            }
+            "TRIM" => {
+                let s = first_val(0).as_text();
+                let collapsed = s.split_whitespace().collect::<Vec<_>>().join(" ");
+                Val::Text(collapsed)
+            }
+            "PROPER" => {
+                let s = first_val(0).as_text();
+                let mut out = String::new();
+                let mut cap_next = true;
+                for ch in s.chars() {
+                    if ch.is_alphabetic() {
+                        if cap_next {
+                            out.extend(ch.to_uppercase());
+                            cap_next = false;
+                        } else {
+                            out.extend(ch.to_lowercase());
+                        }
+                    } else {
+                        out.push(ch);
+                        cap_next = true;
+                    }
+                }
+                Val::Text(out)
+            }
+            "FIND" | "SEARCH" => {
+                let needle = first_val(0).as_text();
+                let hay = first_val(1).as_text();
+                let start_pos = if args.len() >= 3 {
+                    first_val(2).as_num().unwrap_or(1.0).max(1.0) as usize - 1
+                } else {
+                    0
+                };
+                let sub: String = hay.chars().skip(start_pos).collect();
+                let found = if name == "SEARCH" {
+                    sub.to_lowercase().find(&needle.to_lowercase())
+                } else {
+                    sub.find(&needle)
+                };
+                match found {
+                    Some(byte_idx) => {
+                        let char_idx = sub[..byte_idx].chars().count();
+                        Val::Num((start_pos + char_idx + 1) as f64)
+                    }
+                    None => Val::Err("#VALUE!".to_string()),
+                }
+            }
+            "SUBSTITUTE" => {
+                let text = first_val(0).as_text();
+                let old_s = first_val(1).as_text();
+                let new_s = first_val(2).as_text();
+                Val::Text(text.replace(&old_s, &new_s))
+            }
+            "REPLACE" => {
+                let text: Vec<char> = first_val(0).as_text().chars().collect();
+                let start = match first_val(1).as_num() { Ok(v) if v >= 1.0 => (v.round() as usize) - 1, _ => return Val::Err("#VALUE!".to_string()) };
+                let num_chars = first_val(2).as_num().unwrap_or(0.0).max(0.0) as usize;
+                let new_text = first_val(3).as_text();
+                let mut out: String = text.iter().take(start).collect();
+                out.push_str(&new_text);
+                out.extend(text.iter().skip(start + num_chars));
+                Val::Text(out)
+            }
+            "REPT" => {
+                let s = first_val(0).as_text();
+                let times = first_val(1).as_num().unwrap_or(0.0).clamp(0.0, 1000.0) as usize;
+                Val::Text(s.repeat(times))
+            }
+            "VALUE" => match first_val(0).as_num() {
+                Ok(n) => Val::Num(n),
+                Err(e) => Val::Err(e),
+            },
+            // Date & Time
+            "NOW" => Val::Text(Local::now().format("%d/%m/%Y %H:%M").to_string()),
+            "YEAR" => match parse_date_arg(&first_val(0).as_text()) {
+                Some(d) => Val::Num(d.year() as f64),
+                None => Val::Err("#VALUE!".to_string()),
+            },
+            "MONTH" => match parse_date_arg(&first_val(0).as_text()) {
+                Some(d) => Val::Num(d.month() as f64),
+                None => Val::Err("#VALUE!".to_string()),
+            },
+            "DAY" => match parse_date_arg(&first_val(0).as_text()) {
+                Some(d) => Val::Num(d.day() as f64),
+                None => Val::Err("#VALUE!".to_string()),
+            },
+            "WEEKDAY" => match parse_date_arg(&first_val(0).as_text()) {
+                Some(d) => Val::Num((d.weekday().num_days_from_sunday() + 1) as f64),
+                None => Val::Err("#VALUE!".to_string()),
+            },
+            "HOUR" => Val::Num(Local::now().hour() as f64),
+            "MINUTE" => Val::Num(Local::now().minute() as f64),
+            "DATEDIF" => {
+                let d1 = match parse_date_arg(&first_val(0).as_text()) { Some(d) => d, None => return Val::Err("#VALUE!".to_string()) };
+                let d2 = match parse_date_arg(&first_val(1).as_text()) { Some(d) => d, None => return Val::Err("#VALUE!".to_string()) };
+                let unit = first_val(2).as_text().trim().to_uppercase();
+                let days = (d2 - d1).num_days();
+                match unit.as_str() {
+                    "D" => Val::Num(days as f64),
+                    "M" => Val::Num(((d2.year() - d1.year()) * 12 + (d2.month() as i32 - d1.month() as i32)) as f64),
+                    "Y" => Val::Num((d2.year() - d1.year()) as f64),
+                    _ => Val::Err("#NUM!".to_string()),
+                }
+            }
+            // Financial
+            "PMT" => {
+                let rate = match first_val(0).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let nper = match first_val(1).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let pv = match first_val(2).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                if nper.abs() < f64::EPSILON {
+                    Val::Err("#DIV/0!".to_string())
+                } else if rate.abs() < 1e-12 {
+                    Val::Num(-pv / nper)
+                } else {
+                    let pow = (1.0 + rate).powf(nper);
+                    Val::Num(-pv * (rate * pow) / (pow - 1.0))
+                }
+            }
+            "FV" => {
+                let rate = match first_val(0).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let nper = match first_val(1).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let pmt = match first_val(2).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let pv = first_val(3).as_num().unwrap_or(0.0);
+                if rate.abs() < 1e-12 {
+                    Val::Num(-(pv + pmt * nper))
+                } else {
+                    let pow = (1.0 + rate).powf(nper);
+                    Val::Num(-(pv * pow + pmt * (pow - 1.0) / rate))
+                }
+            }
+            "PV" => {
+                let rate = match first_val(0).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let nper = match first_val(1).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let pmt = match first_val(2).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let fv = first_val(3).as_num().unwrap_or(0.0);
+                if rate.abs() < 1e-12 {
+                    Val::Num(-(fv + pmt * nper))
+                } else {
+                    let pow = (1.0 + rate).powf(nper);
+                    Val::Num(-(fv / pow + pmt * (1.0 - 1.0 / pow) / rate))
+                }
+            }
+            _ => Val::Err("#NAME?".to_string()),
+        }
+    }
+}
+
+fn parse_date_arg(s: &str) -> Option<NaiveDate> {
+    let t = s.trim();
+    if t.is_empty() {
+        return Some(Local::now().date_naive());
+    }
+    let date_part = t.split_whitespace().next().unwrap_or(t);
+    for fmt in ["%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y", "%Y/%m/%d"] {
+        if let Ok(d) = NaiveDate::parse_from_str(date_part, fmt) {
+            return Some(d);
+        }
+    }
+    None
+}
+
+fn vals_equal(a: &Val, b: &Val) -> bool {
+    match (a, b) {
+        (Val::Num(x), Val::Num(y)) => (x - y).abs() < 1e-9,
+        _ => a.as_text().eq_ignore_ascii_case(&b.as_text()),
+    }
+}
+
+fn matches_criteria(val: &Val, criteria: &Val) -> bool {
+    let crit_str = criteria.as_text();
+    let trimmed = crit_str.trim();
+    if let Some(rest) = trimmed.strip_prefix(">=") {
+        if let (Ok(v), Ok(c)) = (val.as_num(), rest.trim().parse::<f64>()) {
+            return v >= c;
+        }
+    } else if let Some(rest) = trimmed.strip_prefix("<=") {
+        if let (Ok(v), Ok(c)) = (val.as_num(), rest.trim().parse::<f64>()) {
+            return v <= c;
+        }
+    } else if let Some(rest) = trimmed.strip_prefix("<>") {
+        return !val.as_text().eq_ignore_ascii_case(rest.trim());
+    } else if let Some(rest) = trimmed.strip_prefix('>') {
+        if let (Ok(v), Ok(c)) = (val.as_num(), rest.trim().parse::<f64>()) {
+            return v > c;
+        }
+    } else if let Some(rest) = trimmed.strip_prefix('<') {
+        if let (Ok(v), Ok(c)) = (val.as_num(), rest.trim().parse::<f64>()) {
+            return v < c;
+        }
+    }
+    vals_equal(val, criteria)
+}
+
+fn compare_vals(a: &Val, b: &Val, op: &Tok) -> Val {
+    if let Val::Err(e) = a {
+        return Val::Err(e.clone());
+    }
+    if let Val::Err(e) = b {
+        return Val::Err(e.clone());
+    }
+    let res = match (a.as_num(), b.as_num()) {
+        (Ok(x), Ok(y)) => match op {
+            Tok::Eq => (x - y).abs() < 1e-9,
+            Tok::Neq => (x - y).abs() >= 1e-9,
+            Tok::Lt => x < y,
+            Tok::Lte => x <= y,
+            Tok::Gt => x > y,
+            Tok::Gte => x >= y,
+            _ => false,
+        },
+        _ => {
+            let x = a.as_text().to_lowercase();
+            let y = b.as_text().to_lowercase();
+            match op {
+                Tok::Eq => x == y,
+                Tok::Neq => x != y,
+                Tok::Lt => x < y,
+                Tok::Lte => x <= y,
+                Tok::Gt => x > y,
+                Tok::Gte => x >= y,
+                _ => false,
+            }
+        }
+    };
+    Val::Bool(res)
+}
+
+pub fn recalculate_sheet(sheet: &mut SheetData) {
+    let keys: Vec<String> = sheet.cells.keys().cloned().collect();
+    let mut cache: HashMap<String, Val> = HashMap::new();
+    let mut visiting: HashSet<String> = HashSet::new();
+
+    {
+        let mut eval = Evaluator {
+            sheet,
+            cache: &mut cache,
+            visiting: &mut visiting,
+        };
+        for key in &keys {
+            eval.eval_cell(key);
+        }
+    }
+
+    for key in keys {
+        if let Some(cell) = sheet.cells.get_mut(&key) {
+            if let Some(val) = cache.get(&key.to_uppercase()) {
+                cell.display = format_val_with_style(val, &cell.style);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::sheet::model::CellData;
+
+    fn cell(raw: &str) -> CellData {
+        CellData {
+            raw: raw.to_string(),
+            display: String::new(),
+            style: CellStyle::default(),
+        }
+    }
+
+    #[test]
+    fn test_formula_sum_avg_if_vlookup_sumif() {
+        let mut s = SheetData::new("Sheet1");
+        s.cells.insert("A1".into(), cell("Áo"));
+        s.cells.insert("B1".into(), cell("100000"));
+        s.cells.insert("A2".into(), cell("Quần"));
+        s.cells.insert("B2".into(), cell("250000"));
+        s.cells.insert("A3".into(), cell("Áo"));
+        s.cells.insert("B3".into(), cell("150000"));
+
+        s.cells.insert("C1".into(), cell("=SUM(B1:B3)"));
+        s.cells.insert("C2".into(), cell("=AVERAGE(B1:B3)"));
+        s.cells.insert("C3".into(), cell("=IF(C1>400000, \"Đạt\", \"Chưa\")"));
+        s.cells.insert("C4".into(), cell("=SUMIF(A1:A3, \"Áo\", B1:B3)"));
+        s.cells.insert("C5".into(), cell("=VLOOKUP(\"Quần\", A1:B3, 2)"));
+        s.cells.insert("C6".into(), cell("=B1*10%"));
+
+        recalculate_sheet(&mut s);
+
+        assert_eq!(s.cells["C1"].display, "500000");
+        assert_eq!(s.cells["C2"].display, "166666.666667");
+        assert_eq!(s.cells["C3"].display, "Đạt");
+        assert_eq!(s.cells["C4"].display, "250000");
+        assert_eq!(s.cells["C5"].display, "250000");
+        assert_eq!(s.cells["C6"].display, "10000");
+    }
+
+    #[test]
+    fn test_formula_cycle_and_div_zero() {
+        let mut s = SheetData::new("Sheet1");
+        s.cells.insert("A1".into(), cell("=B1+1"));
+        s.cells.insert("B1".into(), cell("=A1+1"));
+        s.cells.insert("C1".into(), cell("=10/0"));
+
+        recalculate_sheet(&mut s);
+        assert_eq!(s.cells["A1"].display, "#CYCLE!");
+        assert_eq!(s.cells["C1"].display, "#DIV/0!");
+    }
+
+    #[test]
+    fn test_extended_excel_functions() {
+        let mut s = SheetData::new("Sheet1");
+        s.cells.insert("A1".into(), cell("  nguyễn   văn a "));
+        s.cells.insert("B1".into(), cell("10"));
+        s.cells.insert("B2".into(), cell("20"));
+        s.cells.insert("B3".into(), cell("30"));
+        s.cells.insert("C1".into(), cell("2"));
+        s.cells.insert("C2".into(), cell("3"));
+        s.cells.insert("C3".into(), cell("4"));
+
+        s.cells.insert("D1".into(), cell("=PROPER(TRIM(A1))"));
+        s.cells.insert("D2".into(), cell("=SUMPRODUCT(B1:B3, C1:C3)"));
+        s.cells.insert("D3".into(), cell("=MEDIAN(B1:B3)"));
+        s.cells.insert("D4".into(), cell("=IFERROR(10/0, 99)"));
+        s.cells.insert("D5".into(), cell("=XLOOKUP(20, B1:B3, C1:C3)"));
+        s.cells.insert("D6".into(), cell("=INDEX(C1:C3, MATCH(30, B1:B3))"));
+        s.cells.insert("D7".into(), cell("=TEXTJOIN(\"-\", TRUE, \"VN\", \"2026\")"));
+        s.cells.insert("D8".into(), cell("=DATEDIF(\"01/12/2026\", \"17/12/2026\", \"D\")"));
+        s.cells.insert("D9".into(), cell("=AND(B1<B2, B2<B3)"));
+        s.cells.insert("D10".into(), cell("=ROUND(PMT(0.01, 12, -12000000), 0)"));
+
+        recalculate_sheet(&mut s);
+
+        assert_eq!(s.cells["D1"].display, "Nguyễn Văn A");
+        assert_eq!(s.cells["D2"].display, "200");
+        assert_eq!(s.cells["D3"].display, "20");
+        assert_eq!(s.cells["D4"].display, "99");
+        assert_eq!(s.cells["D5"].display, "3");
+        assert_eq!(s.cells["D6"].display, "4");
+        assert_eq!(s.cells["D7"].display, "VN-2026");
+        assert_eq!(s.cells["D8"].display, "16");
+        assert_eq!(s.cells["D9"].display, "TRUE");
+        assert_eq!(s.cells["D10"].display, "1066185");
+    }
+}

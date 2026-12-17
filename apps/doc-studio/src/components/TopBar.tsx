@@ -1,4 +1,4 @@
-import { FileText, FileType2, Globe, History, Home, Image as ImageIcon, Palette } from "lucide-react";
+import { FileSpreadsheet, FileText, FileType2, Globe, History, Home, Image as ImageIcon, Palette, Presentation } from "lucide-react";
 import { AppMode } from "../lib/tauriApi";
 import { THEME_OPTIONS, ThemeMode } from "../lib/storage";
 import { UI_TEXT, useAppLang } from "../lib/i18n";
@@ -9,6 +9,8 @@ interface TopBarProps {
   showStartScreen: boolean;
   onToggleStartScreen: () => void;
   dirtyDoc: boolean;
+  dirtySheet: boolean;
+  dirtySlide: boolean;
   dirtyImage: boolean;
   theme: ThemeMode;
   onChangeTheme: (next: ThemeMode) => void;
@@ -21,6 +23,8 @@ export function TopBar({
   showStartScreen,
   onToggleStartScreen,
   dirtyDoc,
+  dirtySheet,
+  dirtySlide,
   dirtyImage,
   theme,
   onChangeTheme,
@@ -53,6 +57,26 @@ export function TopBar({
           <FileText size={15} />
           <span>{t.docTab}</span>
           {dirtyDoc && <span className="dirty-dot" title="Unsaved changes" />}
+        </button>
+
+        <button
+          type="button"
+          className={`mode-btn ${mode === "sheet" ? "active" : ""}`}
+          onClick={() => onModeChange("sheet")}
+        >
+          <FileSpreadsheet size={15} />
+          <span>{t.sheetTab}</span>
+          {dirtySheet && <span className="dirty-dot" title="Unsaved changes" />}
+        </button>
+
+        <button
+          type="button"
+          className={`mode-btn ${mode === "slide" ? "active" : ""}`}
+          onClick={() => onModeChange("slide")}
+        >
+          <Presentation size={15} />
+          <span>{t.slideTab}</span>
+          {dirtySlide && <span className="dirty-dot" title="Unsaved changes" />}
         </button>
 
         <button

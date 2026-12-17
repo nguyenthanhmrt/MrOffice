@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type AppMode = "document" | "pdf" | "image";
+export type AppMode = "document" | "sheet" | "slide" | "pdf" | "image";
 
 export interface PageSetup {
   paper_size: "A4" | "A5" | "Letter";
@@ -272,6 +272,8 @@ export const tauriApi = {
 
 export function detectModeFromPath(path: string): AppMode {
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
+  if (["xlsx", "xls", "ods", "csv", "rosheet"].includes(ext)) return "sheet";
+  if (ext === "roslide") return "slide";
   if (ext === "pdf") return "pdf";
   if (["png", "jpg", "jpeg", "webp", "bmp", "gif"].includes(ext)) return "image";
   return "document";

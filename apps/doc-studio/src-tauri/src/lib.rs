@@ -61,6 +61,14 @@ pub fn run() {
             commands::image::image_transform,
             commands::image::image_save,
             commands::image::image_data_url_to_pdf,
+            commands::office::sheet_open,
+            commands::office::sheet_save,
+            commands::office::sheet_recalc,
+            commands::office::sheet_ai_chat,
+            commands::office::slide_open,
+            commands::office::slide_save,
+            commands::office::slide_read_image,
+            commands::office::slide_ai_chat,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Doc Studio");

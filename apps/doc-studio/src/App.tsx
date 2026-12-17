@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
 import "./styles/theme.css";
+import "./styles/office-modules.css";
 import { AppMode, detectModeFromPath, tauriApi, UpdateInfo } from "./lib/tauriApi";
 import { useT } from "./lib/i18n";
 import {
@@ -23,6 +24,8 @@ import {
 } from "./components/StartScreen";
 import { DocumentModule } from "./modules/document/DocumentModule";
 import { DocTemplate } from "./modules/document/templates";
+import { SheetModule } from "./modules/sheet/SheetModule";
+import { SlideModule } from "./modules/slide/SlideModule";
 import { PdfModule } from "./modules/pdf/PdfModule";
 import { ImageModule } from "./modules/image/ImageModule";
 
@@ -37,10 +40,14 @@ export default function App() {
   const [recentOpen, setRecentOpen] = useState(false);
 
   const [dirtyDoc, setDirtyDoc] = useState(false);
+  const [dirtySheet, setDirtySheet] = useState(false);
+  const [dirtySlide, setDirtySlide] = useState(false);
   const [dirtyImage, setDirtyImage] = useState(false);
-  const dirtyRef = useRef({ doc: false, image: false });
+  const dirtyRef = useRef({ doc: false, sheet: false, slide: false, image: false });
 
   const [pendingDocPath, setPendingDocPath] = useState<string | null>(null);
+  const [pendingSheetPath, setPendingSheetPath] = useState<string | null>(null);
+  const [pendingSlidePath, setPendingSlidePath] = useState<string | null>(null);
   const [pendingPdfPath, setPendingPdfPath] = useState<string | null>(null);
   const [pendingImagePath, setPendingImagePath] = useState<string | null>(null);
   const [pendingInsertImage, setPendingInsertImage] = useState<string | null>(null);
@@ -87,6 +94,8 @@ export default function App() {
       const detected = detectModeFromPath(filePath);
       enterWorkspace(detected);
       if (detected === "document") setPendingDocPath(filePath);
+      else if (detected === "sheet") setPendingSheetPath(filePath);
+      else if (detected === "slide") setPendingSlidePath(filePath);
       else if (detected === "pdf") setPendingPdfPath(filePath);
       else setPendingImagePath(filePath);
     },
@@ -94,8 +103,8 @@ export default function App() {
   );
 
   useEffect(() => {
-    dirtyRef.current = { doc: dirtyDoc, image: dirtyImage };
-  }, [dirtyDoc, dirtyImage]);
+    dirtyRef.current = { doc: dirtyDoc, sheet: dirtySheet, slide: dirtySlide, image: dirtyImage };
+  }, [dirtyDoc, dirtySheet, dirtySlide, dirtyImage]);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -130,10 +139,10 @@ export default function App() {
       const win = getCurrentWindow();
       win
         .onCloseRequested(async (event) => {
-          if (dirtyRef.current.doc || dirtyRef.current.image) {
+          if (dirtyRef.current.doc || dirtyRef.current.sheet || dirtyRef.current.slide || dirtyRef.current.image) {
             event.preventDefault();
             const confirmed = await ask(
-              "Bạn có thay đổi chưa lưu. Bạn có chắc muốn đóng Doc Studio không?",
+              "Bạn có thay đổi chưa lưu. Bạn có chắc muốn đóng MrOffice không?",
               { title: "Xác nhận đóng", kind: "warning" }
             );
             if (confirmed) {
@@ -159,6 +168,8 @@ export default function App() {
         showStartScreen={showStartScreen}
         onToggleStartScreen={() => setShowStartScreen((v) => !v)}
         dirtyDoc={dirtyDoc}
+        dirtySheet={dirtySheet}
+        dirtySlide={dirtySlide}
         dirtyImage={dirtyImage}
         theme={theme}
         onChangeTheme={setTheme}
@@ -213,7 +224,7 @@ export default function App() {
           recentFiles={recentFiles}
           theme={theme}
           settings={settings}
-          hasActiveWork={hasEnteredWorkspace || dirtyDoc || dirtyImage}
+          hasActiveWork={hasEnteredWorkspace || dirtyDoc || dirtySheet || dirtySlide || dirtyImage}
           onUpdateSettings={handleUpdateSettings}
           onChangeTheme={setTheme}
           onCreateBlankDoc={() => {
@@ -246,6 +257,26 @@ export default function App() {
             onPendingImageConsumed={() => setPendingInsertImage(null)}
             onDirtyChange={setDirtyDoc}
             onRecordRecent={(p) => handleRecordRecent(p, "document")}
+          />
+        </section>
+
+        <section className={`module-pane ${mode === "sheet" ? "" : "hidden"}`}>
+          <SheetModule
+            active={!showStartScreen && mode === "sheet"}
+            externalFilePath={pendingSheetPath}
+            onExternalFileConsumed={() => setPendingSheetPath(null)}
+            onDirtyChange={setDirtySheet}
+            onRecordRecent={(p) => handleRecordRecent(p, "sheet")}
+          />
+        </section>
+
+        <section className={`module-pane ${mode === "slide" ? "" : "hidden"}`}>
+          <SlideModule
+            active={!showStartScreen && mode === "slide"}
+            externalFilePath={pendingSlidePath}
+            onExternalFileConsumed={() => setPendingSlidePath(null)}
+            onDirtyChange={setDirtySlide}
+            onRecordRecent={(p) => handleRecordRecent(p, "slide")}
           />
         </section>
 

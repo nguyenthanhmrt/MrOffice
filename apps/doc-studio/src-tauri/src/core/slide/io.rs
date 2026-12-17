@@ -1,0 +1,428 @@
+use crate::core::slide::model::DeckData;
+use base64::Engine;
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::Path;
+use zip::write::SimpleFileOptions;
+use zip::ZipWriter;
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+fn extract_hex6(color: &str, fallback: &str) -> String {
+    let trimmed = color.trim();
+    if let Some(hex) = trimmed.strip_prefix('#') {
+        if hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            return hex.to_uppercase();
+        }
+        if hex.len() == 3 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            let mut out = String::with_capacity(6);
+            for ch in hex.chars() {
+                out.push(ch);
+                out.push(ch);
+            }
+            return out.to_uppercase();
+        }
+    }
+    // Extract first #RRGGBB inside a CSS gradient
+    let bytes = trimmed.as_bytes();
+    for i in 0..bytes.len() {
+        if bytes[i] == b'#' && i + 7 <= bytes.len() {
+            let candidate = &trimmed[i + 1..i + 7];
+            if candidate.chars().all(|c| c.is_ascii_hexdigit()) {
+                return candidate.to_uppercase();
+            }
+        }
+    }
+    fallback.to_string()
+}
+
+pub fn open_deck(path: &str) -> Result<DeckData, String> {
+    let raw = fs::read_to_string(path).map_err(|e| format!("Không đọc được tệp: {}", e))?;
+    let mut deck: DeckData =
+        serde_json::from_str(&raw).map_err(|e| format!("Tệp .roslide không hợp lệ: {}", e))?;
+    deck.path = Some(path.to_string());
+    deck.format = "roslide".to_string();
+    Ok(deck)
+}
+
+pub fn save_deck(path: &str, deck: &DeckData, format: &str) -> Result<String, String> {
+    match format.to_lowercase().as_str() {
+        "pptx" => export_pptx(path, deck),
+        "html" => export_html(path, deck),
+        _ => {
+            let json = serde_json::to_string_pretty(deck)
+                .map_err(|e| format!("Lỗi tuần tự hóa JSON: {}", e))?;
+            fs::write(path, json).map_err(|e| format!("Không ghi được tệp: {}", e))?;
+            Ok(path.to_string())
+        }
+    }
+}
+
+pub fn read_image_data_url(path: &str) -> Result<String, String> {
+    let bytes = fs::read(path).map_err(|e| format!("Không đọc được ảnh: {}", e))?;
+    let ext = Path::new(path)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("png")
+        .to_lowercase();
+    let mime = match ext.as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "svg" => "image/svg+xml",
+        _ => "image/png",
+    };
+    let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Ok(format!("data:{};base64,{}", mime, b64))
+}
+
+/// Generates a valid OpenXML PowerPoint (.pptx) 16:9 presentation.
+pub fn export_pptx(path: &str, deck: &DeckData) -> Result<String, String> {
+    let file = File::create(path).map_err(|e| format!("Không tạo được tệp PPTX: {}", e))?;
+    let mut zip = ZipWriter::new(file);
+    let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+
+    let slide_count = deck.slides.len().max(1);
+    let mut slide_overrides = String::new();
+    let mut pres_rels = String::new();
+    let mut sld_id_list = String::new();
+
+    for i in 1..=slide_count {
+        slide_overrides.push_str(&format!(
+            r#"<Override PartName="/ppt/slides/slide{i}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>"#
+        ));
+        pres_rels.push_str(&format!(
+            r#"<Relationship Id="rId{rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide{i}.xml"/>"#,
+            rid = i + 1
+        ));
+        sld_id_list.push_str(&format!(
+            r#"<p:sldId id="{sid}" r:id="rId{rid}"/>"#,
+            sid = 255 + i,
+            rid = i + 1
+        ));
+    }
+
+    let content_types = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>
+  <Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>
+  <Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>
+  <Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>
+  {slide_overrides}
+</Types>"#
+    );
+    zip.start_file("[Content_Types].xml", opts).map_err(|e| e.to_string())?;
+    zip.write_all(content_types.as_bytes()).map_err(|e| e.to_string())?;
+
+    let root_rels = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/>
+</Relationships>"#;
+    zip.start_file("_rels/.rels", opts).map_err(|e| e.to_string())?;
+    zip.write_all(root_rels.as_bytes()).map_err(|e| e.to_string())?;
+
+    let presentation_xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>
+  <p:sldIdLst>{sld_id_list}</p:sldIdLst>
+  <p:sldSz cx="12192000" cy="6858000"/>
+  <p:notesSz cx="6858000" cy="9144000"/>
+</p:presentation>"#
+    );
+    zip.start_file("ppt/presentation.xml", opts).map_err(|e| e.to_string())?;
+    zip.write_all(presentation_xml.as_bytes()).map_err(|e| e.to_string())?;
+
+    let pres_rels_xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="slideMasters/slideMaster1.xml"/>
+  {pres_rels}
+</Relationships>"#
+    );
+    zip.start_file("ppt/_rels/presentation.xml.rels", opts).map_err(|e| e.to_string())?;
+    zip.write_all(pres_rels_xml.as_bytes()).map_err(|e| e.to_string())?;
+
+    // Minimal SlideMaster, SlideLayout, Theme
+    let slide_master = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld>
+  <p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>
+  <p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst>
+</p:sldMaster>"#;
+    zip.start_file("ppt/slideMasters/slideMaster1.xml", opts).map_err(|e| e.to_string())?;
+    zip.write_all(slide_master.as_bytes()).map_err(|e| e.to_string())?;
+
+    let master_rels = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/>
+</Relationships>"#;
+    zip.start_file("ppt/slideMasters/_rels/slideMaster1.xml.rels", opts).map_err(|e| e.to_string())?;
+    zip.write_all(master_rels.as_bytes()).map_err(|e| e.to_string())?;
+
+    let slide_layout = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" type="blank">
+  <p:cSld name="Blank"><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld>
+</p:sldLayout>"#;
+    zip.start_file("ppt/slideLayouts/slideLayout1.xml", opts).map_err(|e| e.to_string())?;
+    zip.write_all(slide_layout.as_bytes()).map_err(|e| e.to_string())?;
+
+    let layout_rels = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/>
+</Relationships>"#;
+    zip.start_file("ppt/slideLayouts/_rels/slideLayout1.xml.rels", opts).map_err(|e| e.to_string())?;
+    zip.write_all(layout_rels.as_bytes()).map_err(|e| e.to_string())?;
+
+    let theme_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="MrOffice Theme">
+  <a:themeElements>
+    <a:clrScheme name="MrOffice">
+      <a:dk1><a:srgbClr val="111827"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1>
+      <a:dk2><a:srgbClr val="334155"/></a:dk2><a:lt2><a:srgbClr val="F8FAFC"/></a:lt2>
+      <a:accent1><a:srgbClr val="EA580C"/></a:accent1><a:accent2><a:srgbClr val="2563EB"/></a:accent2>
+      <a:accent3><a:srgbClr val="16A34A"/></a:accent3><a:accent4><a:srgbClr val="7C3AED"/></a:accent4>
+      <a:accent5><a:srgbClr val="0891B2"/></a:accent5><a:accent6><a:srgbClr val="D97706"/></a:accent6>
+      <a:hlink><a:srgbClr val="2563EB"/></a:hlink><a:folHlink><a:srgbClr val="7C3AED"/></a:folHlink>
+    </a:clrScheme>
+    <a:fontScheme name="MrOffice"><a:majorFont><a:latin typeface="Segoe UI"/></a:majorFont><a:minorFont><a:latin typeface="Segoe UI"/></a:minorFont></a:fontScheme>
+    <a:fmtScheme name="MrOffice"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst><a:lnStyleLst><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme>
+  </a:themeElements>
+</a:theme>"#;
+    zip.start_file("ppt/theme/theme1.xml", opts).map_err(|e| e.to_string())?;
+    zip.write_all(theme_xml.as_bytes()).map_err(|e| e.to_string())?;
+
+    let slide_rels = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>
+</Relationships>"#;
+
+    let canvas_w: f64 = 12_192_000.0;
+    let canvas_h: f64 = 6_858_000.0;
+
+    for (idx, slide) in deck.slides.iter().enumerate() {
+        let s_num = idx + 1;
+        let bg_hex = extract_hex6(&slide.background, "FFFFFF");
+        let mut shapes_xml = String::new();
+
+        for (eidx, el) in slide.elements.iter().enumerate() {
+            let sp_id = eidx + 2;
+            let x = ((el.x / 100.0) * canvas_w).max(0.0) as i64;
+            let y = ((el.y / 100.0) * canvas_h).max(0.0) as i64;
+            let w = ((el.w / 100.0) * canvas_w).max(100_000.0) as i64;
+            let h = ((el.h / 100.0) * canvas_h).max(100_000.0) as i64;
+            let geom = match el.shape.as_deref() {
+                Some("circle") => "ellipse",
+                Some("rounded") | Some("pill") => "roundRect",
+                _ => "rect",
+            };
+            let fill_xml = match el.bg.as_deref() {
+                Some(bg) if !bg.trim().is_empty() && bg != "transparent" => {
+                    format!(r#"<a:solidFill><a:srgbClr val="{}"/></a:solidFill>"#, extract_hex6(bg, "F1F5F9"))
+                }
+                _ => "<a:noFill/>".to_string(),
+            };
+            let algn = match el.align.as_str() {
+                "center" => "ctr",
+                "right" => "r",
+                _ => "l",
+            };
+            let txt_hex = extract_hex6(&el.color, "111827");
+            let sz_hundredths = (el.font_size.clamp(8.0, 96.0) * 100.0) as i64;
+            let b_attr = if el.bold { "1" } else { "0" };
+            let i_attr = if el.italic { "1" } else { "0" };
+
+            let mut paras = String::new();
+            for line in el.text.split('\n') {
+                paras.push_str(&format!(
+                    r#"<a:p><a:pPr algn="{algn}"/><a:r><a:rPr lang="vi-VN" sz="{sz}" b="{b}" i="{it}"><a:solidFill><a:srgbClr val="{clr}"/></a:solidFill><a:latin typeface="Segoe UI"/></a:rPr><a:t>{txt}</a:t></a:r></a:p>"#,
+                    algn = algn,
+                    sz = sz_hundredths,
+                    b = b_attr,
+                    it = i_attr,
+                    clr = txt_hex,
+                    txt = xml_escape(line)
+                ));
+            }
+            if paras.is_empty() {
+                paras.push_str("<a:p/>");
+            }
+
+            shapes_xml.push_str(&format!(
+                r#"<p:sp>
+  <p:nvSpPr><p:cNvPr id="{sp_id}" name="El {sp_id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+  <p:spPr>
+    <a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm>
+    <a:prstGeom prst="{geom}"><a:avLst/></a:prstGeom>
+    {fill_xml}
+  </p:spPr>
+  <p:txBody><a:bodyPr wrap="square"/><a:lstStyle/>{paras}</p:txBody>
+</p:sp>"#
+            ));
+        }
+
+        let slide_xml = format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld>
+    <p:bg><p:bgPr><a:solidFill><a:srgbClr val="{bg_hex}"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>
+    <p:spTree>
+      <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+      <p:grpSpPr/>
+      {shapes_xml}
+    </p:spTree>
+  </p:cSld>
+</p:sld>"#
+        );
+
+        zip.start_file(format!("ppt/slides/slide{s_num}.xml"), opts).map_err(|e| e.to_string())?;
+        zip.write_all(slide_xml.as_bytes()).map_err(|e| e.to_string())?;
+
+        zip.start_file(format!("ppt/slides/_rels/slide{s_num}.xml.rels"), opts).map_err(|e| e.to_string())?;
+        zip.write_all(slide_rels.as_bytes()).map_err(|e| e.to_string())?;
+    }
+
+    zip.finish().map_err(|e| e.to_string())?;
+    Ok(path.to_string())
+}
+
+/// Exports a standalone interactive HTML presentation with full CSS animations & keyboard controls.
+pub fn export_html(path: &str, deck: &DeckData) -> Result<String, String> {
+    let deck_json = serde_json::to_string(deck).map_err(|e| e.to_string())?;
+    let title = xml_escape(&deck.title);
+    let html = format!(
+        r#"<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>{title} — MrOffice Slide</title>
+<style>
+*{{box-sizing:border-box}}html,body{{margin:0;width:100%;height:100%;background:#090d16;overflow:hidden;font-family:'Segoe UI',system-ui,sans-serif;color:#fff}}
+#stage{{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:20px}}
+#slide{{position:relative;width:min(96vw,calc(96vh * 16 / 9));aspect-ratio:16/9;overflow:hidden;border-radius:10px;box-shadow:0 24px 70px rgba(0,0,0,.6)}}
+.el{{position:absolute;white-space:pre-wrap;word-break:break-word;display:flex;align-items:center;padding:8px 12px}}
+.hud{{position:fixed;bottom:14px;right:18px;background:rgba(0,0,0,.55);padding:6px 12px;border-radius:20px;font-size:13px;display:flex;gap:10px;align-items:center}}
+.hud button{{background:rgba(255,255,255,.15);border:none;color:#fff;padding:4px 10px;border-radius:6px;cursor:pointer}}
+@keyframes fadeIn{{from{{opacity:0}}to{{opacity:1}}}}
+@keyframes flyLeft{{from{{opacity:0;transform:translateX(-48px)}}to{{opacity:1;transform:none}}}}
+@keyframes flyRight{{from{{opacity:0;transform:translateX(48px)}}to{{opacity:1;transform:none}}}}
+@keyframes flyUp{{from{{opacity:0;transform:translateY(38px)}}to{{opacity:1;transform:none}}}}
+@keyframes zoomPop{{from{{opacity:0;transform:scale(.75)}}to{{opacity:1;transform:scale(1)}}}}
+</style>
+</head>
+<body>
+<div id="stage"><div id="slide"></div></div>
+<div class="hud"><button onclick="go(-1)">◀</button><span id="ctr">1/1</span><button onclick="go(1)">▶</button></div>
+<script>
+const DECK = {deck_json};
+let idx = 0;
+function render(){{
+  const s = DECK.slides[idx]; const el = document.getElementById('slide');
+  el.style.background = s.background || '#fff'; el.innerHTML = '';
+  for(const item of s.elements){{
+    const d = document.createElement('div'); d.className='el';
+    d.style.left=item.x+'%'; d.style.top=item.y+'%'; d.style.width=item.w+'%'; d.style.height=item.h+'%';
+    d.style.color=item.color||'#111'; d.style.fontSize=(item.font_size||24)/16+'vw';
+    d.style.fontWeight=item.bold?'700':'400'; d.style.fontStyle=item.italic?'italic':'normal';
+    d.style.justifyContent=item.align==='center'?'center':item.align==='right'?'flex-end':'flex-start';
+    d.style.textAlign=item.align||'left';
+    if(item.bg) d.style.background=item.bg;
+    if(item.border_radius) d.style.borderRadius=item.border_radius+'px';
+    if(item.animation && item.animation!=='none') d.style.animation=item.animation+' '+(item.anim_duration||0.55)+'s ease '+(item.anim_delay||0)+'s both';
+    if(item.type==='image' && item.src){{const img=document.createElement('img');img.src=item.src;img.style.cssText='width:100%;height:100%;object-fit:contain';d.appendChild(img);}}
+    else d.textContent=item.text||'';
+    el.appendChild(d);
+  }}
+  document.getElementById('ctr').textContent=(idx+1)+' / '+DECK.slides.length;
+}}
+function go(delta){{idx=Math.max(0,Math.min(DECK.slides.length-1,idx+delta));render();}}
+window.addEventListener('keydown',e=>{{if(e.key==='ArrowRight'||e.key===' ')go(1);if(e.key==='ArrowLeft')go(-1);}});
+render();
+</script>
+</body>
+</html>"#
+    );
+    fs::write(path, html).map_err(|e| format!("Không ghi được tệp HTML: {}", e))?;
+    Ok(path.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::slide::model::{SlideData, SlideElement};
+    use tempfile::tempdir;
+
+    fn sample_deck() -> DeckData {
+        DeckData {
+            path: None,
+            title: "Bài thuyết trình mẫu".into(),
+            format: "roslide".into(),
+            slides: vec![SlideData {
+                id: "s1".into(),
+                background: "linear-gradient(135deg, #1e3a8a, #0f172a)".into(),
+                transition: "fade".into(),
+                transition_duration: 0.45,
+                notes: "Ghi chú diễn giả".into(),
+                elements: vec![SlideElement {
+                    id: "e1".into(),
+                    kind: "text".into(),
+                    x: 8.0,
+                    y: 20.0,
+                    w: 84.0,
+                    h: 25.0,
+                    text: "Xin chào MrOffice Slide".into(),
+                    src: None,
+                    shape: Some("rounded".into()),
+                    font_size: 40.0,
+                    bold: true,
+                    italic: false,
+                    underline: false,
+                    align: "center".into(),
+                    color: "#ffffff".into(),
+                    bg: Some("#ea580c".into()),
+                    border_color: None,
+                    border_radius: Some(12.0),
+                    opacity: Some(1.0),
+                    animation: "flyUp".into(),
+                    anim_delay: 0.1,
+                    anim_duration: 0.5,
+                }],
+            }],
+        }
+    }
+
+    #[test]
+    fn test_roslide_pptx_and_html_export() {
+        let dir = tempdir().unwrap();
+        let deck = sample_deck();
+
+        let ro_path = dir.path().join("test.roslide");
+        save_deck(ro_path.to_str().unwrap(), &deck, "roslide").unwrap();
+        let loaded = open_deck(ro_path.to_str().unwrap()).unwrap();
+        assert_eq!(loaded.title, "Bài thuyết trình mẫu");
+        assert_eq!(loaded.slides.len(), 1);
+
+        let pptx_path = dir.path().join("test.pptx");
+        save_deck(pptx_path.to_str().unwrap(), &deck, "pptx").unwrap();
+        let zip_file = File::open(&pptx_path).unwrap();
+        let mut archive = zip::ZipArchive::new(zip_file).unwrap();
+        assert!(archive.by_name("ppt/presentation.xml").is_ok());
+        assert!(archive.by_name("ppt/slides/slide1.xml").is_ok());
+
+        let html_path = dir.path().join("test.html");
+        save_deck(html_path.to_str().unwrap(), &deck, "html").unwrap();
+        let html_content = fs::read_to_string(&html_path).unwrap();
+        assert!(html_content.contains("Xin chào MrOffice Slide"));
+    }
+}

@@ -46,6 +46,8 @@ export const UI_TEXT = {
     // TopBar
     homeTooltip: "Màn hình Khởi động (Trang chủ / Tạo mới / Tệp gần đây / Cài đặt)",
     docTab: "Văn bản",
+    sheetTab: "Bảng tính",
+    slideTab: "Trình chiếu",
     pdfTab: "PDF",
     imageTab: "Hình ảnh",
     recent: "Gần đây",
@@ -118,7 +120,9 @@ export const UI_TEXT = {
   en: {
     // TopBar
     homeTooltip: "Start Screen (Home / New / Recent / Settings)",
-    docTab: "Document",
+    docTab: "Word",
+    sheetTab: "Excel",
+    slideTab: "PowerPoint",
     pdfTab: "PDF",
     imageTab: "Image",
     recent: "Recent",

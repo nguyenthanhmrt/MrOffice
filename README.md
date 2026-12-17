@@ -2,15 +2,16 @@
 
 > **Phát triển bởi Nguyễn Thanh** • 100% Offline-First • Nhẹ, Nhanh, Bảo mật • Đa ngôn ngữ **Tiếng Việt / English** • **6 Theme màu sắc**
 
-**MrOffice** là bộ ứng dụng văn phòng Windows hiện đại được xây dựng bằng **Rust + Tauri v2 + React + TypeScript**, tách thành **3 ứng dụng độc lập** gọn nhẹ (mỗi ứng dụng chỉ 13–18 MB, chạy trực tiếp không cần cài đặt nặng nề):
+**MrOffice v2.0.0 (All-in-One)** là nền tảng văn phòng Windows viết bằng **Rust + Tauri v2 + React + TypeScript**, hợp nhất trọn bộ **Word + Excel + PowerPoint + PDF Pro + Image Studio** vào **DUY NHẤT 1 file thực thi `MrOffice.exe`** — mở, tạo mới và chỉnh sửa mọi định dạng (`.docx`, `.xlsx`, `.csv`, `.roslide`, `.pptx`, `.pdf`, ảnh) trong cùng một giao diện thống nhất!
 
-| Ứng dụng | Tệp thực thi | Chức năng chính |
+| Chế độ trong `MrOffice.exe` | Định dạng hỗ trợ | Tính năng nổi bật |
 | :--- | :--- | :--- |
-| **MrOffice** | `MrOffice.exe` | Soạn thảo Văn bản chuẩn Word + **PDF Pro** + **Image Studio** |
-| **MrOffice Sheet** | `MrOffice-Sheet.exe` | Bảng tính chuẩn Excel + **58 hàm Rust** + **30 Macro** + **AI** |
-| **MrOffice Slide** | `MrOffice-Slide.exe` | Trình chiếu PowerPoint + **100 Mẫu có hiệu ứng** + **30 Script** + **AI** |
+| **Văn bản (Word)** | `.docx`, `.doc`, `.md`, `.txt`, `.rodoc` | Ribbon Office 365, **40 mẫu VN**, **120 Script**, KaTeX, AES-256, AI |
+| **Bảng tính (Excel)** | `.xlsx`, `.xls`, `.ods`, `.csv`, `.rosheet` | **58 hàm Rust** + thư viện `fx`, **30 Macro**, Biểu đồ, **AI Excel** |
+| **Trình chiếu (PowerPoint)** | `.roslide`, xuất `.pptx` & `.html` | **100 Mẫu có hiệu ứng**, **30 Script**, Trình chiếu `F5`, **AI Slide** |
+| **PDF Pro & Ảnh** | `.pdf`, `.png`, `.jpg`, `.webp`... | Sửa PDF trực tiếp, Mở khóa, PDF→Word, Cắt/tách nền, Chữ ký số |
 
-📥 **Tải bản phát hành mới nhất (`.exe` chạy ngay):** [GitHub Releases](https://github.com/nguyenthanhmrt/MrOffice/releases/latest)
+📥 **Tải 1 file duy nhất `MrOffice.exe` (v2.0.0):** [GitHub Releases](https://github.com/nguyenthanhmrt/MrOffice/releases/latest)
 
 ---
 
@@ -129,6 +130,7 @@ Các file thực thi sau khi build nằm tại `apps/<app-name>/src-tauri/target
 
 ## Lịch sử phiên bản
 
+- **v2.0.0** — **Hợp nhất All-in-One vào duy nhất 1 file `MrOffice.exe`:** tích hợp trọn bộ **Word + Excel (58 hàm, 30 Macro, AI) + PowerPoint (100 Mẫu có hiệu ứng, 30 Script, F5, PPTX, AI) + PDF Pro + Image Studio** với tự động nhận diện định dạng khi mở file, đồng bộ ngôn ngữ Việt/Anh & 6 Theme, và Auto-Update qua GitHub Releases (28/28 unit test Rust PASS).
 - **v1.2.0** — Ra mắt **MrOffice Slide (PowerPoint)** với 100 mẫu có sẵn kèm hiệu ứng, 30 Script/Macro, xuất `.pptx` / `.html` và Trợ lý AI tạo cả bộ slide.
 - **v1.1.0** — Nâng cấp **MrOffice Sheet (Excel)** với 58 hàm Rust Engine + thư viện `fx`, 30 Macro tự động và Trợ lý AI đa nhà cung cấp (4 chế độ).
 - **v1.0.0** — Phát hành **MrOffice** (Văn bản + PDF Pro + Image Studio + Auto-Update) & **MrOffice Sheet** với đa ngôn ngữ Việt/Anh và 6 Theme màu sắc.

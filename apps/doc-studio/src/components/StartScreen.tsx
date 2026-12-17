@@ -3,18 +3,20 @@ import { open } from "@tauri-apps/plugin-dialog";
 import {
   ArrowRight,
   FilePlus2,
+  FileSpreadsheet,
   FileText,
   FileType2,
   FolderOpen,
   Home,
   Image as ImageIcon,
   LayoutTemplate,
+  Presentation,
   Search,
   Settings,
   Trash2,
 } from "lucide-react";
 import { RecentFile, THEME_OPTIONS, ThemeMode } from "../lib/storage";
-import { tauriApi, UpdateInfo } from "../lib/tauriApi";
+import { AppMode, tauriApi, UpdateInfo } from "../lib/tauriApi";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useAppLang, useT } from "../lib/i18n";
 import { AiSettingsEditor } from "./AiSettingsEditor";
@@ -59,7 +61,7 @@ interface StartScreenProps {
   onCreateBlankDoc: () => void;
   onCreateFromTemplate: (tpl: DocTemplate) => void;
   onOpenFilePath: (path: string) => void;
-  onOpenMode: (mode: "document" | "pdf" | "image") => void;
+  onOpenMode: (mode: AppMode) => void;
   onClearRecent: () => void;
   onResumeWorkspace: () => void;
 }
@@ -133,10 +135,12 @@ export function StartScreen({
       multiple: false,
       filters: [
         {
-          name: "Tất cả tệp hỗ trợ",
-          extensions: ["rodoc", "docx", "md", "txt", "html", "pdf", "png", "jpg", "jpeg", "webp", "bmp", "gif"],
+          name: "Tất cả tệp MrOffice",
+          extensions: ["rodoc", "docx", "doc", "md", "txt", "html", "xlsx", "xls", "ods", "csv", "rosheet", "roslide", "pdf", "png", "jpg", "jpeg", "webp", "bmp", "gif"],
         },
-        { name: "Văn bản", extensions: ["rodoc", "docx", "md", "txt", "html"] },
+        { name: "Văn bản (Word)", extensions: ["rodoc", "docx", "doc", "md", "txt", "html"] },
+        { name: "Bảng tính (Excel)", extensions: ["xlsx", "xls", "ods", "csv", "rosheet"] },
+        { name: "Trình chiếu (PowerPoint)", extensions: ["roslide"] },
         { name: "PDF", extensions: ["pdf"] },
         { name: "Hình ảnh", extensions: ["png", "jpg", "jpeg", "webp", "bmp", "gif"] },
       ],
@@ -174,7 +178,7 @@ export function StartScreen({
             <span>MrOffice</span>
           </div>
           <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 4 }}>
-            {t("MrOffice • Văn bản, PDF & Ảnh", "MrOffice • Docs, PDF & Images")}
+            {t("Word • Excel • PowerPoint • PDF • Ảnh", "Word • Excel • PowerPoint • PDF • Image")}
           </div>
           <div style={{ fontSize: 11, color: "var(--accent)", fontWeight: 600, marginTop: 3 }}>
             {t("Phát triển bởi Nguyễn Thanh", "Developed by Nguyễn Thanh")}
@@ -254,8 +258,50 @@ export function StartScreen({
                   }}
                 >
                   <FilePlus2 size={24} color="var(--accent)" />
-                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Văn bản trống", "Blank Document")}</div>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("Tạo tài liệu mới chuẩn Word", "Create a new Word-style doc")}</div>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Văn bản (Word)", "Document (Word)")}</div>
+                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("40 mẫu VN, 120 Script & AI", "40 templates, 120 Scripts & AI")}</div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onOpenMode("sheet")}
+                  style={{
+                    textAlign: "left",
+                    padding: 16,
+                    borderRadius: 10,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg-surface)",
+                    color: "var(--text-primary)",
+                    cursor: "pointer",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
+                  }}
+                >
+                  <FileSpreadsheet size={24} color="#16a34a" />
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Bảng tính (Excel)", "Spreadsheet (Excel)")}</div>
+                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("58 hàm Rust, 30 Macro & AI", "58 functions, 30 Macros & AI")}</div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onOpenMode("slide")}
+                  style={{
+                    textAlign: "left",
+                    padding: 16,
+                    borderRadius: 10,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg-surface)",
+                    color: "var(--text-primary)",
+                    cursor: "pointer",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
+                  }}
+                >
+                  <Presentation size={24} color="#ea580c" />
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Trình chiếu (PowerPoint)", "Presentation (Slide)")}</div>
+                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("100 mẫu có hiệu ứng, 30 Script & AI", "100 animated templates & AI")}</div>
                 </button>
 
                 <button
@@ -275,8 +321,8 @@ export function StartScreen({
                   }}
                 >
                   <FolderOpen size={24} color="#0284c7" />
-                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Mở tệp có sẵn", "Open Existing File")}</div>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t(".rodoc, .docx, .pdf, ảnh...", ".rodoc, .docx, .pdf, images...")}</div>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Mở tệp bất kỳ", "Open Any File")}</div>
+                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t(".docx, .xlsx, .roslide, .pdf, ảnh...", ".docx, .xlsx, .roslide, .pdf...")}</div>
                 </button>
 
                 <button
@@ -374,6 +420,8 @@ export function StartScreen({
                     >
                       <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
                         {f.mode === "document" && <FileText size={17} color="var(--accent)" />}
+                        {f.mode === "sheet" && <FileSpreadsheet size={17} color="#16a34a" />}
+                        {f.mode === "slide" && <Presentation size={17} color="#ea580c" />}
                         {f.mode === "pdf" && <FileType2 size={17} color="#dc2626" />}
                         {f.mode === "image" && <ImageIcon size={17} color="#7c3aed" />}
                         <div style={{ minWidth: 0 }}>
@@ -588,7 +636,7 @@ export function StartScreen({
                     {t("Cập nhật tự động qua GitHub Releases", "Auto-Update via GitHub Releases")}
                   </div>
                   <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                    {t("Phiên bản hiện tại: v1.0.0 • Kho: nguyenthanhmrt/MrOffice", "Current version: v1.0.0 • Repo: nguyenthanhmrt/MrOffice")}
+                    {t("Phiên bản hiện tại: v2.0.0 • Kho: nguyenthanhmrt/MrOffice", "Current version: v2.0.0 • Repo: nguyenthanhmrt/MrOffice")}
                   </div>
                 </div>
                 <div style={{ display: "flex", gap: 6 }}>
