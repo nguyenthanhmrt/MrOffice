@@ -564,6 +564,22 @@ export function Toolbar({
               </div>
             )}
           </div>
+          <button
+            type="button"
+            className="btn"
+            onClick={() =>
+              editor
+                .chain()
+                .focus()
+                .insertContent(
+                  '<blockquote><p><strong>📌 HỘP VĂN BẢN (TEXT BOX)</strong></p><p>Nhập nội dung nổi bật tại đây...</p></blockquote><p></p>'
+                )
+                .run()
+            }
+            title="Chèn Hộp văn bản nổi bật (Text Box)"
+          >
+            Hộp văn bản
+          </button>
         </div>
       )}
 

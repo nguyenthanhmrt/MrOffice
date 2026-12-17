@@ -3,7 +3,8 @@ import Image from "@tiptap/extension-image";
 import TableCell from "@tiptap/extension-table-cell";
 import TableHeader from "@tiptap/extension-table-header";
 import { NodeViewWrapper, ReactNodeViewRenderer, NodeViewProps } from "@tiptap/react";
-import React, { useRef } from "react";
+import React, { useRef, useState } from "react";
+import { ImageStudioModal, removeWhiteBackground } from "../../../components/ImageStudioModal";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -163,8 +164,16 @@ function ResizableImageView({
   deleteNode,
 }: NodeViewProps) {
   const imgRef = useRef<HTMLImageElement | null>(null);
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [editingCaption, setEditingCaption] = useState(false);
+
   const align = (node.attrs.align as string) || "center";
   const width = node.attrs.width as string | null;
+  const radius = (node.attrs.radius as string) || "4px";
+  const shadow = Boolean(node.attrs.shadow);
+  const bordered = Boolean(node.attrs.bordered);
+  const filter = (node.attrs.filter as string) || "none";
+  const caption = (node.attrs.caption as string) || "";
 
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -173,7 +182,7 @@ function ResizableImageView({
     const startW = imgRef.current?.getBoundingClientRect().width || 300;
 
     const onMove = (mv: MouseEvent) => {
-      const nextW = Math.max(60, Math.min(900, Math.round(startW + (mv.clientX - startX))));
+      const nextW = Math.max(48, Math.min(900, Math.round(startW + (mv.clientX - startX))));
       updateAttributes({ width: `${nextW}px` });
     };
     const onUp = () => {
@@ -184,71 +193,181 @@ function ResizableImageView({
     window.addEventListener("mouseup", onUp);
   };
 
-  const justify =
-    align === "left" ? "flex-start" : align === "right" ? "flex-end" : "center";
+  const quickRotate90 = () => {
+    const img = imgRef.current;
+    if (!img) return;
+    const c = document.createElement("canvas");
+    c.width = img.naturalHeight || img.height;
+    c.height = img.naturalWidth || img.width;
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+    ctx.translate(c.width / 2, c.height / 2);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(img, -(img.naturalWidth || img.width) / 2, -(img.naturalHeight || img.height) / 2);
+    updateAttributes({ src: c.toDataURL("image/png") });
+  };
+
+  const quickRemoveWhite = () => {
+    const img = imgRef.current;
+    if (!img) return;
+    const c = document.createElement("canvas");
+    c.width = img.naturalWidth || img.width;
+    c.height = img.naturalHeight || img.height;
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(img, 0, 0);
+    const data = ctx.getImageData(0, 0, c.width, c.height);
+    removeWhiteBackground(data, 225);
+    ctx.putImageData(data, 0, 0);
+    updateAttributes({ src: c.toDataURL("image/png") });
+  };
+
+  const cycleRadius = () => {
+    const seq = ["0px", "8px", "18px", "9999px"];
+    const next = seq[(seq.indexOf(radius) + 1) % seq.length];
+    updateAttributes({ radius: next });
+  };
+
+  const cycleFilter = () => {
+    const seq = ["none", "grayscale", "scan"];
+    const next = seq[(seq.indexOf(filter) + 1) % seq.length];
+    updateAttributes({ filter: next });
+  };
+
+  const cssFilter =
+    filter === "grayscale"
+      ? "grayscale(100%)"
+      : filter === "scan"
+      ? "grayscale(100%) contrast(155%) brightness(108%)"
+      : "none";
+
+  const isFloatLeft = align === "float-left";
+  const isFloatRight = align === "float-right";
+  const wrapperStyle: React.CSSProperties = isFloatLeft
+    ? { float: "left", margin: "4px 16px 8px 0", maxWidth: "65%" }
+    : isFloatRight
+    ? { float: "right", margin: "4px 0 8px 16px", maxWidth: "65%" }
+    : {
+        display: "flex",
+        justifyContent: align === "left" ? "flex-start" : align === "right" ? "flex-end" : "center",
+        margin: "10px 0",
+        clear: "both",
+      };
 
   return (
-    <NodeViewWrapper
-      className="resizable-image-wrapper"
-      style={{ display: "flex", justifyContent: justify, margin: "10px 0" }}
-    >
+    <NodeViewWrapper className="resizable-image-wrapper" style={wrapperStyle}>
       <div
         style={{
           position: "relative",
           display: "inline-block",
           maxWidth: "100%",
           outline: selected ? "2px solid var(--accent)" : "none",
-          outlineOffset: 2,
-          borderRadius: 4,
+          outlineOffset: 3,
+          borderRadius: 6,
         }}
       >
         <img
           ref={imgRef}
           src={node.attrs.src}
-          alt={node.attrs.alt || ""}
+          alt={node.attrs.alt || caption || ""}
           style={{
             width: width || "auto",
             maxWidth: "100%",
             height: "auto",
             display: "block",
-            borderRadius: 4,
+            borderRadius: radius,
+            border: bordered ? "1.5px solid #94a3b8" : "none",
+            boxShadow: shadow ? "0 8px 22px rgba(15,23,42,0.22)" : "none",
+            filter: cssFilter,
           }}
         />
+        {(caption || editingCaption) && (
+          <div style={{ textAlign: "center", marginTop: 4 }}>
+            {editingCaption ? (
+              <input
+                className="input-field no-print"
+                autoFocus
+                style={{ fontSize: 11.5, textAlign: "center", width: "100%", padding: "2px 6px" }}
+                placeholder="Nhập chú thích ảnh (vd: Hình 1: Sơ đồ tổng thể)..."
+                value={caption}
+                onChange={(e) => updateAttributes({ caption: e.target.value })}
+                onBlur={() => setEditingCaption(false)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === "Escape") setEditingCaption(false);
+                }}
+              />
+            ) : (
+              <div
+                onDoubleClick={() => setEditingCaption(true)}
+                style={{ fontSize: 12, fontStyle: "italic", color: "#475569" }}
+              >
+                {caption}
+              </div>
+            )}
+          </div>
+        )}
+
         {selected && (
           <>
             <div
               className="no-print"
               style={{
                 position: "absolute",
-                top: -34,
+                top: -66,
                 left: "50%",
                 transform: "translateX(-50%)",
                 display: "flex",
-                gap: 4,
+                flexDirection: "column",
+                gap: 3,
                 background: "var(--bg-surface)",
                 border: "1px solid var(--border)",
-                borderRadius: 6,
-                padding: "3px 6px",
-                boxShadow: "0 4px 12px rgba(0,0,0,0.18)",
-                zIndex: 20,
+                borderRadius: 8,
+                padding: "4px 6px",
+                boxShadow: "0 8px 24px rgba(0,0,0,0.22)",
+                zIndex: 30,
                 whiteSpace: "nowrap",
               }}
             >
-              <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: 11.5 }} onClick={() => updateAttributes({ align: "left" })}>
-                Trái
-              </button>
-              <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: 11.5 }} onClick={() => updateAttributes({ align: "center" })}>
-                Giữa
-              </button>
-              <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: 11.5 }} onClick={() => updateAttributes({ align: "right" })}>
-                Phải
-              </button>
-              <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: 11.5 }} onClick={() => updateAttributes({ width: null })}>
-                100%
-              </button>
-              <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: 11.5, color: "var(--danger)" }} onClick={deleteNode}>
-                Xóa
-              </button>
+              {/* Row 1: Crop, Rotate, Remove BG, Size, Delete */}
+              <div style={{ display: "flex", gap: 3, alignItems: "center" }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ padding: "2px 7px", fontSize: 11 }}
+                  onClick={() => setStudioOpen(true)}
+                  title="Mở trình cắt tỷ lệ, tách nền trắng, làm mờ Mosaic và đánh số"
+                >
+                  ✂ Cắt & Sửa
+                </button>
+                <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: 11 }} onClick={quickRotate90} title="Xoay 90°">
+                  ↻ 90°
+                </button>
+                <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: 11 }} onClick={quickRemoveWhite} title="Tách nền trắng thành PNG trong suốt">
+                  ✨ Tách nền
+                </button>
+                <button type="button" className="btn" style={{ padding: "2px 5px", fontSize: 11 }} onClick={() => updateAttributes({ width: "25%" })}>25%</button>
+                <button type="button" className="btn" style={{ padding: "2px 5px", fontSize: 11 }} onClick={() => updateAttributes({ width: "50%" })}>50%</button>
+                <button type="button" className="btn" style={{ padding: "2px 5px", fontSize: 11 }} onClick={() => updateAttributes({ width: "75%" })}>75%</button>
+                <button type="button" className="btn" style={{ padding: "2px 5px", fontSize: 11 }} onClick={() => updateAttributes({ width: null })}>100%</button>
+                <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: 11, color: "var(--danger)" }} onClick={deleteNode}>
+                  Xóa
+                </button>
+              </div>
+              {/* Row 2: Align / Wrap Text + Effects + Caption */}
+              <div style={{ display: "flex", gap: 3, alignItems: "center" }}>
+                <button type="button" className={`btn ${align === "left" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "left" })}>Trái</button>
+                <button type="button" className={`btn ${align === "center" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "center" })}>Giữa</button>
+                <button type="button" className={`btn ${align === "right" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "right" })}>Phải</button>
+                <button type="button" className={`btn ${align === "float-left" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "float-left" })} title="Chữ chảy bên phải ảnh">Cuộn trái</button>
+                <button type="button" className={`btn ${align === "float-right" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "float-right" })} title="Chữ chảy bên trái ảnh">Cuộn phải</button>
+                <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: 11 }} onClick={cycleRadius}>Bo góc</button>
+                <button type="button" className={`btn ${bordered ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ bordered: !bordered })}>Viền</button>
+                <button type="button" className={`btn ${shadow ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ shadow: !shadow })}>Bóng</button>
+                <button type="button" className={`btn ${filter !== "none" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={cycleFilter}>
+                  {filter === "none" ? "Lọc" : filter === "grayscale" ? "Đen-Trắng" : "Scan"}
+                </button>
+                <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => setEditingCaption(true)}>Chú thích</button>
+              </div>
             </div>
             <div
               className="no-print"
@@ -270,6 +389,14 @@ function ResizableImageView({
           </>
         )}
       </div>
+
+      <ImageStudioModal
+        open={studioOpen}
+        imageSrc={node.attrs.src}
+        title="Cắt & Chỉnh sửa ảnh trong tài liệu"
+        onClose={() => setStudioOpen(false)}
+        onApply={(nextDataUrl) => updateAttributes({ src: nextDataUrl })}
+      />
     </NodeViewWrapper>
   );
 }
@@ -287,6 +414,31 @@ export const ResizableImage = Image.extend({
         default: "center",
         parseHTML: (el) => el.getAttribute("data-align") || "center",
         renderHTML: (attrs) => ({ "data-align": attrs.align || "center" }),
+      },
+      radius: {
+        default: "4px",
+        parseHTML: (el) => el.getAttribute("data-radius") || "4px",
+        renderHTML: (attrs) => ({ "data-radius": attrs.radius || "4px" }),
+      },
+      shadow: {
+        default: false,
+        parseHTML: (el) => el.getAttribute("data-shadow") === "true",
+        renderHTML: (attrs) => (attrs.shadow ? { "data-shadow": "true" } : {}),
+      },
+      bordered: {
+        default: false,
+        parseHTML: (el) => el.getAttribute("data-bordered") === "true",
+        renderHTML: (attrs) => (attrs.bordered ? { "data-bordered": "true" } : {}),
+      },
+      filter: {
+        default: "none",
+        parseHTML: (el) => el.getAttribute("data-filter") || "none",
+        renderHTML: (attrs) => (attrs.filter && attrs.filter !== "none" ? { "data-filter": attrs.filter } : {}),
+      },
+      caption: {
+        default: "",
+        parseHTML: (el) => el.getAttribute("data-caption") || "",
+        renderHTML: (attrs) => (attrs.caption ? { "data-caption": attrs.caption } : {}),
       },
     };
   },

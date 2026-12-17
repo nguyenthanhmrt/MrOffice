@@ -39,6 +39,7 @@ import { SlashMenu } from "./SlashMenu";
 import { CommentsVersionsPanel } from "./CommentsVersionsPanel";
 import { Ruler } from "./Ruler";
 import { SignatureModal } from "./SignatureModal";
+import { TextBubbleMenu } from "./TextBubbleMenu";
 import { MathDiagramModal } from "./MathDiagramModal";
 import { MailMergeModal } from "./MailMergeModal";
 import { transformVietnameseWord, VnImeMode } from "./vietnameseIme";
@@ -102,6 +103,35 @@ function makeBlankTab(
     versions: [],
     dirty: false,
   };
+}
+
+function fileToCompressedDataUrl(file: File, maxDim = 1600): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Không đọc được file ảnh"));
+    reader.onload = () => {
+      const rawUrl = String(reader.result || "");
+      const img = new Image();
+      img.onload = () => {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (w <= maxDim && h <= maxDim) {
+          resolve(rawUrl);
+          return;
+        }
+        const scale = maxDim / Math.max(w, h);
+        const c = document.createElement("canvas");
+        c.width = Math.round(w * scale);
+        c.height = Math.round(h * scale);
+        c.getContext("2d")?.drawImage(img, 0, 0, c.width, c.height);
+        const isPng = file.type === "image/png" || file.type === "image/webp";
+        resolve(c.toDataURL(isPng ? "image/png" : "image/jpeg", 0.88));
+      };
+      img.onerror = () => resolve(rawUrl);
+      img.src = rawUrl;
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 function paperDimensionsPx(setup: PageSetup): { width: number; minHeight: number } {
@@ -225,6 +255,55 @@ export function DocumentModule({
     editable: true,
     content: activeTab.html,
     editorProps: {
+      handlePaste(view, event) {
+        const items = event.clipboardData?.items;
+        if (!items) return false;
+        for (const item of Array.from(items)) {
+          if (item.type.startsWith("image/")) {
+            const file = item.getAsFile();
+            if (!file) continue;
+            event.preventDefault();
+            fileToCompressedDataUrl(file)
+              .then((dataUrl) => {
+                const { schema } = view.state;
+                const node = schema.nodes.image?.create({ src: dataUrl });
+                if (node) {
+                  view.dispatch(view.state.tr.replaceSelectionWith(node));
+                  setStatusMsg("Đã dán ảnh từ Clipboard");
+                }
+              })
+              .catch(() => {});
+            return true;
+          }
+        }
+        return false;
+      },
+      handleDrop(view, event, _slice, moved) {
+        if (moved) return false;
+        const files = event.dataTransfer?.files;
+        if (!files || files.length === 0) return false;
+        const imgFiles = Array.from(files).filter((f) => f.type.startsWith("image/"));
+        if (imgFiles.length === 0) return false;
+        event.preventDefault();
+        const coords = view.posAtCoords({ left: event.clientX, top: event.clientY });
+        Promise.all(imgFiles.map((f) => fileToCompressedDataUrl(f)))
+          .then((urls) => {
+            const { schema } = view.state;
+            let tr = view.state.tr;
+            let insertPos = coords?.pos ?? view.state.selection.from;
+            for (const url of urls) {
+              const node = schema.nodes.image?.create({ src: url });
+              if (node) {
+                tr = tr.insert(insertPos, node);
+                insertPos += node.nodeSize;
+              }
+            }
+            view.dispatch(tr);
+            setStatusMsg(`Đã chèn ${urls.length} ảnh bằng kéo-thả`);
+          })
+          .catch(() => {});
+        return true;
+      },
       handleTextInput(view, from, to, text) {
         // Trigger Slash Command menu when typing '/' at start of line or after space
         if (text === "/") {
@@ -1167,6 +1246,7 @@ export function DocumentModule({
               </div>
             )}
 
+            <TextBubbleMenu editor={editor} onOpenAi={() => setRightPanel("ai")} />
             <EditorContent editor={editor} />
 
             {(activeTab.pageSetup.footer_text || activeTab.pageSetup.show_page_numbers) && (
@@ -1256,11 +1336,15 @@ export function DocumentModule({
       <SignatureModal
         open={signatureOpen}
         onClose={() => setSignatureOpen(false)}
-        onInsert={(dataUrl) => {
+        onInsert={(dataUrl, blockHtml) => {
           if (!editor) return;
-          editor.chain().focus().setImage({ src: dataUrl }).run();
+          if (blockHtml) {
+            editor.chain().focus().insertContent(blockHtml).run();
+          } else {
+            editor.chain().focus().insertContent(`<img src="${dataUrl}" data-align="center" style="width: 180px" />`).run();
+          }
           updateActiveTab({ html: editor.getHTML(), dirty: true });
-          setStatusMsg("Đã chèn chữ ký tay vào văn bản");
+          setStatusMsg("Đã chèn chữ ký / con dấu vào văn bản");
         }}
       />
 

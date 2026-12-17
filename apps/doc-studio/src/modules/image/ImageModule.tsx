@@ -4,6 +4,7 @@ import { CropRect, ImageInfo, ImageTransformOps, tauriApi } from "../../lib/taur
 import { formatBytes } from "../../lib/storage";
 import { ImageCanvas, ImageTool } from "./ImageCanvas";
 import { ImageToolbar } from "./ImageToolbar";
+import { ImageStudioModal } from "../../components/ImageStudioModal";
 
 interface ImageModuleProps {
   externalFilePath: string | null;
@@ -48,6 +49,7 @@ export function ImageModule({
   const [contrast, setContrast] = useState(0);
 
   const [resizeOpen, setResizeOpen] = useState(false);
+  const [studioOpen, setStudioOpen] = useState(false);
   const [resizeW, setResizeW] = useState(800);
   const [resizeH, setResizeH] = useState(600);
   const [lockRatio, setLockRatio] = useState(true);
@@ -244,6 +246,32 @@ export function ImageModule({
         </div>
       )}
 
+      {current && (
+        <div
+          style={{
+            padding: "5px 12px",
+            borderBottom: "1px solid var(--border)",
+            background: "var(--bg-surface-2)",
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            fontSize: 12,
+          }}
+        >
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ fontSize: 12, padding: "3px 10px" }}
+            onClick={() => setStudioOpen(true)}
+          >
+            ✂ Cắt tỷ lệ / Ảnh thẻ / Hình tròn / Tách nền trắng / Che mờ Mosaic
+          </button>
+          <span style={{ color: "var(--text-muted)" }}>
+            ({current.width} × {current.height} px)
+          </span>
+        </div>
+      )}
+
       <ImageCanvas
         dataUrl={current?.data_url ?? null}
         width={current?.width ?? 0}
@@ -258,6 +286,27 @@ export function ImageModule({
           pushHistory({ ...current, data_url: url });
         }}
       />
+
+      {current && (
+        <ImageStudioModal
+          open={studioOpen}
+          imageSrc={current.data_url}
+          title="Cắt tỷ lệ, Tách nền trắng & Che mờ Mosaic"
+          onClose={() => setStudioOpen(false)}
+          onApply={(nextUrl) => {
+            const img = new Image();
+            img.onload = () => {
+              pushHistory({
+                ...current,
+                width: img.naturalWidth || current.width,
+                height: img.naturalHeight || current.height,
+                data_url: nextUrl,
+              });
+            };
+            img.src = nextUrl;
+          }}
+        />
+      )}
 
       {resizeOpen && current && (
         <div className="modal-backdrop" onClick={() => setResizeOpen(false)}>
