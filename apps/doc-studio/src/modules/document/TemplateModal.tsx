@@ -14,6 +14,7 @@ const CATEGORIES = [
   "Hợp đồng & Biên bản",
   "Kinh doanh & Tài chính",
   "Đơn từ",
+  "Nhân sự & Tổ chức",
   "Công việc & Cá nhân",
 ] as const;
 

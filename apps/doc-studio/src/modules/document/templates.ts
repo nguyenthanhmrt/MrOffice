@@ -1,7 +1,13 @@
 export interface DocTemplate {
   id: string;
   name: string;
-  category: "Hành chính" | "Hợp đồng & Biên bản" | "Kinh doanh & Tài chính" | "Đơn từ" | "Công việc & Cá nhân";
+  category:
+    | "Hành chính"
+    | "Hợp đồng & Biên bản"
+    | "Kinh doanh & Tài chính"
+    | "Đơn từ"
+    | "Nhân sự & Tổ chức"
+    | "Công việc & Cá nhân";
   description: string;
   html: string;
 }
@@ -439,5 +445,369 @@ export const VIETNAMESE_TEMPLATES: DocTemplate[] = [
 </ul>
 <h2>Học vấn</h2>
 <p><strong>Đại học Bách Khoa</strong> — Cử nhân Công nghệ Thông tin (2020 – 2024)</p>`,
+  },
+
+  // === 6. BỔ SUNG +20 MẪU CHUYÊN SÂU (21 - 40) ===
+  {
+    id: "xac-nhan-cong-tac-thu-nhap",
+    name: "21. Giấy xác nhận công tác & Thu nhập",
+    category: "Nhân sự & Tổ chức",
+    description: "Dùng làm hồ sơ vay ngân hàng, mở thẻ tín dụng hoặc xin visa du lịch/công tác.",
+    html: `${QH}
+<h1 style="text-align: center">GIẤY XÁC NHẬN CÔNG TÁC &amp; THU NHẬP</h1>
+<p><strong>Công ty:</strong> …………………………………………… | <strong>MST:</strong> ……………………</p>
+<p><strong>Địa chỉ:</strong> ………………………………………………………………………………</p>
+<p>Xác nhận Ông/Bà: <strong>……………………………………</strong> — CCCD: ………………………</p>
+<ul>
+  <li>Chức vụ / Bộ phận: ……………………………………………………</li>
+  <li>Thời gian công tác: Từ ngày …/…/…… đến nay (Hợp đồng không/có xác định thời hạn).</li>
+  <li>Mức thu nhập bình quân hàng tháng: ………………………… VNĐ (chuyển khoản qua ngân hàng).</li>
+</ul>
+<p>Giấy này được cấp theo đề nghị của cá nhân để làm thủ tục ………………………………</p>
+<p style="text-align: right"><strong>ĐẠI DIỆN CÔNG TY</strong><br /><em>(Ký tên và đóng dấu)</em><br /><br /><br /></p>`,
+  },
+  {
+    id: "giay-gioi-thieu",
+    name: "22. Giấy giới thiệu công tác",
+    category: "Hành chính",
+    description: "Giới thiệu nhân sự đi liên hệ công tác, làm việc với cơ quan/đối tác có thời hạn hiệu lực.",
+    html: `<table><tbody><tr>
+  <td style="text-align: center"><strong>TÊN CƠ QUAN / CÔNG TY</strong><br />Số: …/GGT-…</td>
+  <td style="text-align: center"><strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong><br /><u><strong>Độc lập - Tự do - Hạnh phúc</strong></u><br /><em>……, ngày … tháng … năm 2026</em></td>
+</tr></tbody></table>
+<h1 style="text-align: center">GIẤY GIỚI THIỆU</h1>
+<p><strong>Kính gửi:</strong> …………………………………………………………………………</p>
+<p>Trân trọng giới thiệu Ông/Bà: <strong>……………………………………</strong> — Chức vụ: …………………</p>
+<p>CCCD số: ………………………… đến liên hệ công tác về việc: ……………………………………</p>
+<p>Giấy giới thiệu này có giá trị đến hết ngày …/…/2026. Rất mong Quý đơn vị tạo điều kiện giúp đỡ!</p>
+<p style="text-align: right"><strong>THỦ TRƯỞNG ĐƠN VỊ</strong><br /><em>(Ký tên và đóng dấu)</em><br /><br /><br /></p>`,
+  },
+  {
+    id: "bien-ban-vi-pham",
+    name: "23. Biên bản ghi nhận sự việc / Vi phạm",
+    category: "Nhân sự & Tổ chức",
+    description: "Ghi nhận sự cố, vi phạm nội quy lao động có người chứng kiến và ý kiến giải trình.",
+    html: `${QH}
+<h1 style="text-align: center">BIÊN BẢN GHI NHẬN SỰ VIỆC</h1>
+<p><strong>Thời gian:</strong> … giờ …, ngày …/…/2026 | <strong>Địa điểm:</strong> ……………………</p>
+<p><strong>Người lập biên bản:</strong> ……………………………… — Chức vụ: ……………………</p>
+<p><strong>Người liên quan:</strong> ………………………………… — Bộ phận: ……………………</p>
+<p><strong>Người chứng kiến:</strong> …………………………………</p>
+<p><strong>Nội dung sự việc:</strong> …………………………………………………………………………</p>
+<p><strong>Ý kiến giải trình của người liên quan:</strong> ……………………………………………………</p>
+<table><tbody><tr>
+  <td style="text-align: center"><strong>NGƯỜI LIÊN QUAN</strong><br /><br /><br /></td>
+  <td style="text-align: center"><strong>NGƯỜI CHỨNG KIẾN</strong><br /><br /><br /></td>
+  <td style="text-align: center"><strong>NGƯỜI LẬP BIÊN BẢN</strong><br /><br /><br /></td>
+</tr></tbody></table>`,
+  },
+  {
+    id: "bien-ban-kiem-ke-kho",
+    name: "24. Biên bản kiểm kê tài sản / Kho hàng",
+    category: "Kinh doanh & Tài chính",
+    description: "Bảng đối chiếu sổ sách vs thực tế, chênh lệch thừa/thiếu và kiến nghị xử lý.",
+    html: `${QH}
+<h1 style="text-align: center">BIÊN BẢN KIỂM KÊ TÀI SẢN / KHO HÀNG</h1>
+<p><strong>Thời điểm kiểm kê:</strong> Ngày …/…/2026 | <strong>Ban kiểm kê:</strong> …………………………</p>
+<table><tbody>
+  <tr><th>STT</th><th>Mã hàng / Tài sản</th><th>Tên tài sản</th><th>Sổ sách</th><th>Thực tế</th><th>Chênh lệch</th><th>Ghi chú</th></tr>
+  <tr><td>1</td><td></td><td></td><td>0</td><td>0</td><td>0</td><td></td></tr>
+  <tr><td>2</td><td></td><td></td><td>0</td><td>0</td><td>0</td><td></td></tr>
+</tbody></table>
+<p><strong>Kết luận &amp; Đề xuất xử lý chênh lệch:</strong> ……………………………………………………</p>
+<table><tbody><tr>
+  <td style="text-align: center"><strong>THỦ KHO / QUẢN LÝ</strong><br /><br /><br /></td>
+  <td style="text-align: center"><strong>KẾ TOÁN</strong><br /><br /><br /></td>
+  <td style="text-align: center"><strong>GIÁM ĐỐC</strong><br /><br /><br /></td>
+</tr></tbody></table>`,
+  },
+  {
+    id: "doi-chieu-cong-no",
+    name: "25. Biên bản đối chiếu công nợ",
+    category: "Kinh doanh & Tài chính",
+    description: "Chốt số dư đầu kỳ, phát sinh trong kỳ, đã thanh toán và dư nợ cuối kỳ giữa 2 doanh nghiệp.",
+    html: `${QH}
+<h1 style="text-align: center">BIÊN BẢN ĐỐI CHIẾU CÔNG NỢ</h1>
+<p style="text-align: center"><em>Tính đến hết ngày …/…/2026</em></p>
+<p><strong>Bên A (Bên bán):</strong> …………………………………………… | MST: …………………</p>
+<p><strong>Bên B (Bên mua):</strong> …………………………………………… | MST: …………………</p>
+<table><tbody>
+  <tr><th>STT</th><th>Chỉ tiêu đối chiếu</th><th>Số tiền (VNĐ)</th></tr>
+  <tr><td>1</td><td>Số dư nợ đầu kỳ</td><td>0</td></tr>
+  <tr><td>2</td><td>Phát sinh mua hàng trong kỳ</td><td>0</td></tr>
+  <tr><td>3</td><td>Đã thanh toán trong kỳ</td><td>0</td></tr>
+  <tr><td>4</td><td><strong>Số dư nợ cuối kỳ Bên B còn phải thanh toán cho Bên A</strong></td><td><strong>0</strong></td></tr>
+</tbody></table>
+<p><strong>Bằng chữ:</strong> ……………………………………………………………………………</p>
+<table><tbody><tr>
+  <td style="text-align: center"><strong>ĐẠI DIỆN BÊN A</strong><br /><br /><br /></td>
+  <td style="text-align: center"><strong>ĐẠI DIỆN BÊN B</strong><br /><br /><br /></td>
+</tr></tbody></table>`,
+  },
+  {
+    id: "hop-dong-vay-tien",
+    name: "26. Hợp đồng vay tiền cá nhân",
+    category: "Hợp đồng & Biên bản",
+    description: "Ghi rõ số tiền vay, mục đích, lãi suất, thời hạn trả và cam kết pháp lý giữa 2 cá nhân.",
+    html: `${QH}
+<h1 style="text-align: center">HỢP ĐỒNG VAY TIỀN</h1>
+<p><strong>Bên cho vay (Bên A):</strong> Ông/Bà ………………………… — CCCD: …………………</p>
+<p><strong>Bên vay (Bên B):</strong> Ông/Bà …………………………… — CCCD: …………………</p>
+<p><strong>Điều 1. Số tiền vay:</strong> Bên A cho Bên B vay số tiền <strong>……………… VNĐ</strong> (Bằng chữ: ………………………).</p>
+<p><strong>Điều 2. Thời hạn &amp; Lãi suất:</strong> Thời hạn vay … tháng, hạn trả cuối cùng ngày …/…/2026. Lãi suất: … %/tháng (hoặc không tính lãi).</p>
+<p><strong>Điều 3. Phương thức giao nhận &amp; Hoàn trả:</strong> Giao nhận bằng chuyển khoản / tiền mặt có biên nhận. Bên B cam kết hoàn trả đúng hạn và chịu trách nhiệm trước pháp luật.</p>
+<table><tbody><tr>
+  <td style="text-align: center"><strong>BÊN CHO VAY (BÊN A)</strong><br /><br /><br /></td>
+  <td style="text-align: center"><strong>BÊN VAY (BÊN B)</strong><br /><br /><br /></td>
+</tr></tbody></table>`,
+  },
+  {
+    id: "hop-dong-mua-ban",
+    name: "27. Hợp đồng mua bán hàng hóa / thiết bị",
+    category: "Hợp đồng & Biên bản",
+    description: "Bảng danh mục hàng hóa, quy cách, giao hàng, bảo hành và phương thức thanh toán.",
+    html: `${QH}
+<h1 style="text-align: center">HỢP ĐỒNG MUA BÁN HÀNG HÓA</h1>
+<p style="text-align: center"><em>Số: …/2026/HĐMB</em></p>
+<p><strong>Bên mua (Bên A):</strong> …………………………………………… | MST: …………………</p>
+<p><strong>Bên bán (Bên B):</strong> …………………………………………… | MST: …………………</p>
+<p><strong>Điều 1. Hàng hóa &amp; Giá trị:</strong></p>
+<table><tbody>
+  <tr><th>STT</th><th>Tên hàng hóa / Quy cách</th><th>ĐVT</th><th>SL</th><th>Đơn giá</th><th>Thành tiền</th></tr>
+  <tr><td>1</td><td></td><td>Cái</td><td>1</td><td>0</td><td>0</td></tr>
+  <tr><td colspan="5"><strong>TỔNG GIÁ TRỊ HỢP ĐỒNG (đã gồm VAT)</strong></td><td><strong>0</strong></td></tr>
+</tbody></table>
+<p><strong>Điều 2. Giao hàng &amp; Bảo hành:</strong> Giao hàng tại …………………… trong vòng … ngày. Bảo hành chính hãng … tháng.</p>
+<p><strong>Điều 3. Thanh toán:</strong> Tạm ứng 50% khi ký hợp đồng, thanh toán 50% còn lại sau khi nghiệm thu bàn giao.</p>
+<table><tbody><tr>
+  <td style="text-align: center"><strong>ĐẠI DIỆN BÊN A</strong><br /><br /><br /></td>
+  <td style="text-align: center"><strong>ĐẠI DIỆN BÊN B</strong><br /><br /><br /></td>
+</tr></tbody></table>`,
+  },
+  {
+    id: "phu-luc-hop-dong",
+    name: "28. Phụ lục hợp đồng (Điều chỉnh / Gia hạn)",
+    category: "Hợp đồng & Biên bản",
+    description: "Bổ sung hạng mục, điều chỉnh đơn giá hoặc gia hạn thời gian thực hiện hợp đồng gốc.",
+    html: `${QH}
+<h1 style="text-align: center">PHỤ LỤC HỢP ĐỒNG SỐ 01</h1>
+<p style="text-align: center"><em>(Đính kèm Hợp đồng số …/2026 ký ngày …/…/2026)</em></p>
+<p><strong>Bên A:</strong> ………………………………………………………</p>
+<p><strong>Bên B:</strong> ………………………………………………………</p>
+<p>Hai bên thống nhất bổ sung và điều chỉnh một số nội dung của Hợp đồng gốc như sau:</p>
+<p><strong>Điều 1. Nội dung điều chỉnh:</strong> ……………………………………………………………</p>
+<p><strong>Điều 2. Giá trị &amp; Thời hạn điều chỉnh:</strong> ……………………………………………………</p>
+<p><strong>Điều 3. Hiệu lực:</strong> Các điều khoản khác của Hợp đồng gốc giữ nguyên hiệu lực. Phụ lục là một phần không tách rời của Hợp đồng.</p>
+<table><tbody><tr>
+  <td style="text-align: center"><strong>ĐẠI DIỆN BÊN A</strong><br /><br /><br /></td>
+  <td style="text-align: center"><strong>ĐẠI DIỆN BÊN B</strong><br /><br /><br /></td>
+</tr></tbody></table>`,
+  },
+  {
+    id: "thoa-thuan-bao-mat-nda",
+    name: "29. Thỏa thuận bảo mật thông tin (NDA)",
+    category: "Hợp đồng & Biên bản",
+    description: "Cam kết bảo mật dữ liệu, mã nguồn, thông tin khách hàng và bí mật kinh doanh.",
+    html: `${QH}
+<h1 style="text-align: center">THỎA THUẬN BẢO MẬT THÔNG TIN (NDA)</h1>
+<p><strong>Bên tiết lộ (Bên A):</strong> ………………………………………………………</p>
+<p><strong>Bên tiếp nhận (Bên B):</strong> ………………………………………………………</p>
+<p><strong>Điều 1. Phạm vi thông tin mật:</strong> Bao gồm toàn bộ tài liệu kỹ thuật, mã nguồn, danh sách khách hàng, chính sách giá và dữ liệu nội bộ do Bên A cung cấp.</p>
+<p><strong>Điều 2. Nghĩa vụ bảo mật:</strong> Bên B cam kết chỉ sử dụng thông tin cho mục đích hợp tác, không sao chép, tiết lộ cho bên thứ ba nếu chưa có sự đồng ý bằng văn bản của Bên A.</p>
+<p><strong>Điều 3. Thời hạn bảo mật:</strong> Có hiệu lực 03 năm kể từ ngày ký, kể cả khi quan hệ hợp tác đã chấm dứt.</p>
+<table><tbody><tr>
+  <td style="text-align: center"><strong>ĐẠI DIỆN BÊN A</strong><br /><br /><br /></td>
+  <td style="text-align: center"><strong>ĐẠI DIỆN BÊN B</strong><br /><br /><br /></td>
+</tr></tbody></table>`,
+  },
+  {
+    id: "giay-cam-ket",
+    name: "30. Giấy cam kết cá nhân",
+    category: "Đơn từ",
+    description: "Mẫu giấy cam kết chuẩn dùng cho thủ tục hành chính, bảo mật, hoàn trả hoặc chấp hành quy định.",
+    html: `${QH}
+<p style="text-align: right"><em>……, ngày … tháng … năm 2026</em></p>
+<h1 style="text-align: center">GIẤY CAM KẾT</h1>
+<p><strong>Kính gửi:</strong> …………………………………………………………………………</p>
+<p>Tôi tên là: ……………………………… — Sinh ngày: …/…/…… — CCCD: …………………</p>
+<p>Địa chỉ thường trú: ……………………………………………………………………</p>
+<p>Bằng văn bản này, tôi xin cam kết thực hiện nghiêm túc các nội dung sau:</p>
+<p>1. …………………………………………………………………………………………</p>
+<p>2. …………………………………………………………………………………………</p>
+<p>Nếu vi phạm cam kết trên, tôi xin hoàn toàn chịu trách nhiệm trước cơ quan và pháp luật.</p>
+<p style="text-align: right"><strong>Người cam kết</strong><br /><em>(Ký và ghi rõ họ tên)</em><br /><br /><br /></p>`,
+  },
+  {
+    id: "giay-bien-nhan-tien",
+    name: "31. Giấy biên nhận tiền / Đặt cọc",
+    category: "Kinh doanh & Tài chính",
+    description: "Xác nhận giao nhận tiền mặt/chuyển khoản đặt cọc hoặc thanh toán giữa 2 bên.",
+    html: `${QH}
+<h1 style="text-align: center">GIẤY BIÊN NHẬN TIỀN</h1>
+<p><em>Hôm nay, ngày … tháng … năm 2026, tại ………………………</em></p>
+<p><strong>Bên giao tiền:</strong> Ông/Bà …………………………… — CCCD: …………………</p>
+<p><strong>Bên nhận tiền:</strong> Ông/Bà …………………………… — CCCD: …………………</p>
+<p><strong>Số tiền giao nhận:</strong> <strong>…………………… VNĐ</strong> (Bằng chữ: ………………………………)</p>
+<p><strong>Lý do giao nhận:</strong> Đặt cọc / Thanh toán cho …………………………………………</p>
+<p>Bên nhận xác nhận đã nhận đủ số tiền trên. Giấy biên nhận lập thành 02 bản mỗi bên giữ 01 bản.</p>
+<table><tbody><tr>
+  <td style="text-align: center"><strong>BÊN GIAO TIỀN</strong><br /><br /><br /></td>
+  <td style="text-align: center"><strong>BÊN NHẬN TIỀN</strong><br /><br /><br /></td>
+</tr></tbody></table>`,
+  },
+  {
+    id: "de-xuat-mua-sam",
+    name: "32. Phiếu đề xuất mua sắm vật tư / thiết bị",
+    category: "Kinh doanh & Tài chính",
+    description: "Bảng kê thiết bị cần mua, số lượng, đơn giá dự kiến, lý do và 3 cấp ký duyệt.",
+    html: `<h1 style="text-align: center">PHIẾU ĐỀ XUẤT MUA SẮM</h1>
+<p><strong>Bộ phận đề xuất:</strong> ………………………… | <strong>Ngày lập:</strong> …/…/2026</p>
+<p><strong>Mục đích sử dụng:</strong> ……………………………………………………………………</p>
+<table><tbody>
+  <tr><th>STT</th><th>Tên vật tư / Thiết bị</th><th>Thông số kỹ thuật</th><th>SL</th><th>Đơn giá dự kiến</th><th>Thành tiền</th></tr>
+  <tr><td>1</td><td></td><td></td><td>1</td><td>0</td><td>0</td></tr>
+  <tr><td colspan="5"><strong>TỔNG DỰ TOÁN</strong></td><td><strong>0</strong></td></tr>
+</tbody></table>
+<table><tbody><tr>
+  <td style="text-align: center"><strong>NGƯỜI ĐỀ XUẤT</strong><br /><br /><br /></td>
+  <td style="text-align: center"><strong>TRƯỞNG BỘ PHẬN</strong><br /><br /><br /></td>
+  <td style="text-align: center"><strong>BAN GIÁM ĐỐC</strong><br /><br /><br /></td>
+</tr></tbody></table>`,
+  },
+  {
+    id: "danh-gia-thu-viec-kpi",
+    name: "33. Phiếu đánh giá thử việc / KPI nhân sự",
+    category: "Nhân sự & Tổ chức",
+    description: "Bảng chấm điểm 5 tiêu chí năng lực, nhận xét quản lý và kết luận tiếp nhận chính thức.",
+    html: `<h1 style="text-align: center">PHIẾU ĐÁNH GIÁ THỬ VIỆC / KPI</h1>
+<p><strong>Họ và tên nhân sự:</strong> ………………………… | <strong>Vị trí:</strong> …………………………</p>
+<p><strong>Thời gian đánh giá:</strong> Từ …/…/2026 đến …/…/2026</p>
+<table><tbody>
+  <tr><th>STT</th><th>Tiêu chí đánh giá</th><th>Điểm tối đa</th><th>Tự chấm</th><th>Quản lý chấm</th></tr>
+  <tr><td>1</td><td>Mức độ hoàn thành mục tiêu công việc</td><td>40</td><td></td><td></td></tr>
+  <tr><td>2</td><td>Chất lượng &amp; độ chính xác</td><td>20</td><td></td><td></td></tr>
+  <tr><td>3</td><td>Chủ động, tinh thần trách nhiệm</td><td>20</td><td></td><td></td></tr>
+  <tr><td>4</td><td>Phối hợp đội nhóm &amp; Kỷ luật</td><td>20</td><td></td><td></td></tr>
+  <tr><td colspan="2"><strong>TỔNG ĐIỂM</strong></td><td><strong>100</strong></td><td></td><td></td></tr>
+</tbody></table>
+<p><strong>Kết luận của Quản lý:</strong> ☐ Đạt — Ký HĐ chính thức &nbsp;&nbsp; ☐ Gia hạn thêm &nbsp;&nbsp; ☐ Không đạt</p>`,
+  },
+  {
+    id: "thu-moi-hop",
+    name: "34. Thông báo mời họp & Chương trình nghị sự",
+    category: "Hành chính",
+    description: "Mẫu giấy mời họp chuẩn gồm thời gian, địa điểm/link online, thành phần và nội dung chuẩn bị.",
+    html: `${QH}
+<h1 style="text-align: center">THÔNG BÁO MỜI HỌP</h1>
+<p><strong>Kính gửi:</strong> …………………………………………………………………………</p>
+<p>Ban Lãnh đạo trân trọng kính mời Quý Anh/Chị tham dự cuộc họp với thông tin sau:</p>
+<ul>
+  <li><strong>Chủ đề:</strong> ……………………………………………………………………</li>
+  <li><strong>Thời gian:</strong> … giờ …, ngày …/…/2026</li>
+  <li><strong>Địa điểm / Link họp Online:</strong> …………………………………………………</li>
+  <li><strong>Tài liệu cần chuẩn bị:</strong> ………………………………………………………</li>
+</ul>
+<p>Đề nghị các thành viên tham dự đúng giờ. Trân trọng!</p>`,
+  },
+  {
+    id: "thu-cam-on-khach-hang",
+    name: "35. Thư cảm ơn Khách hàng / Đối tác",
+    category: "Kinh doanh & Tài chính",
+    description: "Thư tri ân trang trọng gửi đối tác sau khi hoàn tất dự án, sự kiện hoặc dịp cuối năm.",
+    html: `<h1 style="text-align: center">THƯ CẢM ƠN</h1>
+<p style="text-align: right"><em>……, ngày … tháng … năm 2026</em></p>
+<p><strong>Kính gửi:</strong> Quý Khách hàng / Quý Đối tác ………………………………………</p>
+<p>Lời đầu tiên, thay mặt toàn thể đội ngũ Công ty ……………………, chúng tôi xin gửi tới Quý Khách hàng lời chào trân trọng và lời chúc sức khỏe, thịnh vượng.</p>
+<p>Chúng tôi vô cùng trân trọng sự tin tưởng và đồng hành của Quý vị trong suốt quá trình triển khai ………………………………. Sự ủng hộ của Quý vị là động lực để chúng tôi không ngừng nâng cao chất lượng dịch vụ.</p>
+<p>Kính chúc Quý Công ty ngày càng phát triển và rất mong tiếp tục hợp tác bền vững trong thời gian tới!</p>
+<p style="text-align: right"><strong>Trân trọng,</strong><br /><strong>Ban Giám đốc Công ty</strong></p>`,
+  },
+  {
+    id: "thu-xin-loi-khach-hang",
+    name: "36. Thư xin lỗi & Khắc phục sự cố",
+    category: "Kinh doanh & Tài chính",
+    description: "Cấu trúc xử lý khủng hoảng chuyên nghiệp: Xin lỗi thẳng thắn, nguyên nhân, phương án đền bù.",
+    html: `<h1 style="text-align: center">THƯ XIN LỖI KHÁCH HÀNG</h1>
+<p><strong>Kính gửi:</strong> Quý Khách hàng …………………………………………………</p>
+<p>Chúng tôi thành thật xin lỗi Quý khách về sự cố …………………… xảy ra vào ngày …/…/2026 gây ảnh hưởng đến trải nghiệm của Quý vị.</p>
+<p><strong>1. Nguyên nhân:</strong> ……………………………………………………………………</p>
+<p><strong>2. Biện pháp khắc phục ngay lập tức:</strong> ……………………………………………</p>
+<p><strong>3. Chính sách hỗ trợ / Bồi hoàn:</strong> ……………………………………………………</p>
+<p>Chúng tôi cam kết rà soát quy trình để không lặp lại sự cố tương tự. Rất mong nhận được sự thông cảm của Quý khách!</p>`,
+  },
+  {
+    id: "de-xuat-hop-tac-proposal",
+    name: "37. Đề xuất hợp tác kinh doanh (Proposal)",
+    category: "Kinh doanh & Tài chính",
+    description: "Bố cục chào hàng/hợp tác B2B: Bối cảnh, Giải pháp, Lợi ích 2 bên, Chi phí & Bước tiếp theo.",
+    html: `<h1 style="text-align: center">ĐỀ XUẤT HỢP TÁC KINH DOANH</h1>
+<p style="text-align: center"><em>Gửi tới: Quý Công ty ……………………………</em></p>
+<h2>1. Tổng quan &amp; Cơ hội hợp tác</h2>
+<p>…………………………………………………………………………………………………</p>
+<h2>2. Giải pháp &amp; Giá trị mang lại</h2>
+<ul>
+  <li>Lợi ích cho Quý đối tác: ……………………………………………………</li>
+  <li>Năng lực triển khai của chúng tôi: …………………………………………</li>
+</ul>
+<h2>3. Mô hình chi phí &amp; Lộ trình</h2>
+<p>…………………………………………………………………………………………………</p>
+<h2>4. Bước tiếp theo</h2>
+<p>Đề xuất sắp xếp 01 buổi trao đổi 30 phút trong tuần tới để thống nhất chi tiết.</p>`,
+  },
+  {
+    id: "mo-ta-cong-viec-jd",
+    name: "38. Mô tả công việc tuyển dụng (JD)",
+    category: "Nhân sự & Tổ chức",
+    description: "Mẫu JD chuẩn thu hút ứng viên: Trách nhiệm chính, Yêu cầu, Quyền lợi và Cách ứng tuyển.",
+    html: `<h1 style="text-align: center">MÔ TẢ CÔNG VIỆC (JOB DESCRIPTION)</h1>
+<p><strong>Vị trí tuyển dụng:</strong> ………………………… | <strong>Thu nhập:</strong> ……………… VNĐ</p>
+<p><strong>Địa điểm làm việc:</strong> ………………………… | <strong>Hình thức:</strong> Toàn thời gian</p>
+<h2>1. Trách nhiệm chính</h2>
+<ul>
+  <li>……………………………………………………………………………………</li>
+  <li>……………………………………………………………………………………</li>
+</ul>
+<h2>2. Yêu cầu ứng viên</h2>
+<ul>
+  <li>Kinh nghiệm từ … năm ở vị trí tương đương.</li>
+  <li>Kỹ năng chuyên môn: ……………………………………………………</li>
+</ul>
+<h2>3. Quyền lợi &amp; Chế độ</h2>
+<ul>
+  <li>Lương tháng 13, thưởng hiệu suất KPI, BHXH đầy đủ.</li>
+  <li>Môi trường chuyên nghiệp, cơ hội thăng tiến rõ ràng.</li>
+</ul>`,
+  },
+  {
+    id: "kich-ban-su-kien-rundown",
+    name: "39. Kịch bản sự kiện / Hội thảo (Rundown)",
+    category: "Nhân sự & Tổ chức",
+    description: "Bảng timeline chi tiết từng khung giờ, nội dung, âm thanh/ánh sáng và người phụ trách.",
+    html: `<h1 style="text-align: center">KỊCH BẢN CHƯƠNG TRÌNH SỰ KIỆN</h1>
+<p><strong>Tên sự kiện:</strong> …………………………… | <strong>Ngày:</strong> …/…/2026 | <strong>Địa điểm:</strong> ………………</p>
+<table><tbody>
+  <tr><th>Thời gian</th><th>Hạng mục / Nội dung</th><th>MC / Diễn giả</th><th>Kỹ thuật / Ghi chú</th></tr>
+  <tr><td>08:00 - 08:30</td><td>Đón khách &amp; Check-in</td><td>Lễ tân</td><td>Nhạc nền nhẹ</td></tr>
+  <tr><td>08:30 - 08:45</td><td>Khai mạc &amp; Giới thiệu đại biểu</td><td>MC</td><td>Slide mở màn</td></tr>
+  <tr><td>08:45 - 10:00</td><td>Nội dung chính / Thảo luận</td><td>Diễn giả</td><td>Micro + Máy chiếu</td></tr>
+  <tr><td>10:00 - 10:30</td><td>Hỏi đáp (Q&amp;A) &amp; Chụp ảnh lưu niệm</td><td>Tất cả</td><td></td></tr>
+</tbody></table>`,
+  },
+  {
+    id: "nhat-ky-cong-viec-daily",
+    name: "40. Nhật ký công việc hàng ngày (Daily Log)",
+    category: "Công việc & Cá nhân",
+    description: "Ghi nhanh mục tiêu 3 việc quan trọng nhất trong ngày, ghi chú cuộc gọi và tổng kết cuối ngày.",
+    html: `<h1>NHẬT KÝ CÔNG VIỆC — NGÀY …/…/2026</h1>
+<h2>🎯 3 Việc quan trọng nhất hôm nay</h2>
+<ul data-type="taskList">
+  <li data-type="taskItem" data-checked="false"><p>Ưu tiên 1: …………………………………………</p></li>
+  <li data-type="taskItem" data-checked="false"><p>Ưu tiên 2: …………………………………………</p></li>
+  <li data-type="taskItem" data-checked="false"><p>Ưu tiên 3: …………………………………………</p></li>
+</ul>
+<h2>📝 Ghi chú nhanh / Cuộc gọi / Ý tưởng</h2>
+<p>…………………………………………………………………………………………………</p>
+<h2>✅ Tổng kết cuối ngày &amp; Việc dời sang ngày mai</h2>
+<p>…………………………………………………………………………………………………</p>`,
   },
 ];

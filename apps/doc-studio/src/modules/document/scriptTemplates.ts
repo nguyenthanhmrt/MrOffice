@@ -12,6 +12,7 @@ export interface UserScript {
     | "privacy"
     | "markdown"
     | "business"
+    | "advanced"
     | "online"
     | "custom";
   description: string;
@@ -32,6 +33,7 @@ export const SCRIPT_CATEGORIES: Record<UserScript["category"], string> = {
   privacy: "8. Ẩn dữ liệu & Bảo mật (10)",
   markdown: "9. Markdown, HTML & Kỹ thuật (10)",
   business: "10. Tài chính & Kinh doanh (10)",
+  advanced: "11. Macro Nâng cao & Tự động hóa (20)",
   online: "Tải từ Online / AI",
   custom: "Script cá nhân",
 };
@@ -1472,5 +1474,336 @@ const html = '<h2 style="text-align: center">BIÊN BẢN BÀN GIAO</h2>'
   + '<table><tbody><tr><td style="text-align: center"><strong>ĐẠI DIỆN BÊN GIAO</strong><br /><br /><br /></td><td style="text-align: center"><strong>ĐẠI DIỆN BÊN NHẬN</strong><br /><br /><br /></td></tr></tbody></table>';
 doc.insertText(html);
 doc.log('Đã chèn mẫu Biên bản bàn giao.');`,
+  },
+
+  // =========================================================================
+  // NHÓM 11: MACRO NÂNG CAO & TỰ ĐỘNG HÓA (101 - 120)
+  // =========================================================================
+  {
+    id: "tpl-101-auto-nd30-clean",
+    name: "101. Chuẩn hóa nhanh toàn văn bản theo NĐ 30/2020",
+    category: "advanced",
+    description: "Gộp 4 bước: xóa trắng thừa, xóa dòng trống đôi, đổi nháy cong và căn đều 2 bên.",
+    tags: ["nd30", "hanh chinh", "all-in-one"],
+    builtin: true,
+    code: `let html = doc.getHtml();
+html = html.replace(/\\s+([,.;:!?])/g, '$1').replace(/ {2,}/g, ' ');
+html = html.replace(/(<p>\\s*(<br\\s*\\/?>)?\\s*<\\/p>){2,}/gi, '<p></p>');
+html = html.replace(/<p>/g, '<p style="text-align: justify">');
+doc.setHtml(html);
+doc.log('Đã chuẩn hóa toàn văn bản theo chuẩn NĐ 30.');`,
+  },
+  {
+    id: "tpl-102-bold-contract-clauses",
+    name: "102. Tự động in đậm các mục “Điều 1.”, “Điều 2.”, “Khoản 1.”",
+    category: "advanced",
+    description: "Làm nổi bật toàn bộ tiêu đề điều khoản trong Hợp đồng / Quyết định bằng 1 cú bấm.",
+    tags: ["hop dong", "dieu khoan", "bold"],
+    builtin: true,
+    code: `const html = doc.getHtml().replace(/(<p[^>]*>)\\s*((?:Điều|Khoản|Mục)\\s+\\d+[.:]?)/gi, '$1<strong>$2</strong>');
+doc.setHtml(html);
+doc.log('Đã tự động in đậm tất cả tiêu đề Điều / Khoản / Mục.');`,
+  },
+  {
+    id: "tpl-103-bold-roman-headings",
+    name: "103. Tự động in đậm các mục La Mã I., II., III. đầu đoạn",
+    category: "advanced",
+    description: "In đậm nhanh các đề mục lớn mở đầu bằng số La Mã trong báo cáo.",
+    tags: ["la ma", "bold", "bao cao"],
+    builtin: true,
+    code: `const html = doc.getHtml().replace(/(<p[^>]*>)\\s*((?:I|II|III|IV|V|VI|VII|VIII|IX|X)\\.\\s+[^<]+)/g, '$1<strong>$2</strong>');
+doc.setHtml(html);
+doc.log('Đã in đậm các mục La Mã đầu đoạn.');`,
+  },
+  {
+    id: "tpl-104-vnd-number-to-words",
+    name: "104. Đọc số tiền VNĐ đang chọn thành chữ Tiếng Việt",
+    category: "advanced",
+    description: "Bôi đen số tiền (vd: 15500000) để chèn phần 'Bằng chữ: Mười lăm triệu năm trăm nghìn đồng'.",
+    tags: ["bang chu", "tien", "vnd", "doc so"],
+    builtin: true,
+    code: `const raw = doc.getSelectedText().replace(/[^\\d]/g, '');
+if (!raw) { doc.log('Hãy bôi đen số tiền (vd: 15500000).'); }
+else {
+  const num = Number(raw);
+  const dv = ['không','một','hai','ba','bốn','năm','sáu','bảy','tám','chín'];
+  const read3 = (n, full) => {
+    const tr = Math.floor(n / 100), ch = Math.floor((n % 100) / 10), d = n % 10;
+    let s = '';
+    if (tr > 0 || full) s += dv[tr] + ' trăm ';
+    if (ch > 1) s += dv[ch] + ' mươi ' + (d === 1 ? 'mốt' : d === 5 ? 'lăm' : d > 0 ? dv[d] : '');
+    else if (ch === 1) s += 'mười ' + (d === 5 ? 'lăm' : d > 0 ? dv[d] : '');
+    else if (d > 0) s += (tr > 0 || full ? 'lẻ ' : '') + dv[d];
+    return s.trim();
+  };
+  const units = ['', 'nghìn', 'triệu', 'tỷ', 'nghìn tỷ'];
+  let n = num, idx = 0, parts = [];
+  if (n === 0) parts = ['không'];
+  while (n > 0) {
+    const g = n % 1000;
+    if (g > 0) parts.unshift(read3(g, n >= 1000) + (units[idx] ? ' ' + units[idx] : ''));
+    n = Math.floor(n / 1000); idx++;
+  }
+  const res = parts.join(' ').replace(/\\s+/g, ' ').trim();
+  const cap = res.charAt(0).toUpperCase() + res.slice(1) + ' đồng';
+  doc.replaceSelection(num.toLocaleString('vi-VN') + ' VNĐ (Bằng chữ: ' + cap + ')');
+  doc.log('Bằng chữ: ' + cap);
+}`,
+  },
+  {
+    id: "tpl-105-semicolon-to-bullets",
+    name: "105. Tách đoạn chọn theo dấu chấm phẩy (;) thành danh sách",
+    category: "advanced",
+    description: "Biến câu liệt kê dài ngăn cách bằng ';' thành từng dòng gạch đầu dòng dễ đọc.",
+    tags: ["split", "danh sach"],
+    builtin: true,
+    code: `const sel = doc.getSelectedText();
+if (!sel) { doc.log('Hãy bôi đen đoạn liệt kê có dấu chấm phẩy (;).'); }
+else {
+  const html = sel.split(';').map(s => s.trim()).filter(Boolean).map(s => '<p>- ' + s + '</p>').join('');
+  doc.replaceSelection(html);
+  doc.log('Đã tách thành danh sách gạch đầu dòng.');
+}`,
+  },
+  {
+    id: "tpl-106-dots-to-placeholder",
+    name: "106. Đổi dấu chấm điền tay (…… / ....) thành [Điền thông tin]",
+    category: "advanced",
+    description: "Chuyển các dãy chấm lửng cũ sang nhãn rõ ràng dễ tìm và điền nhanh.",
+    tags: ["placeholder", "dien tay"],
+    builtin: true,
+    code: `const parts = doc.getHtml().split(/(<[^>]+>)/g);
+const out = parts.map(p => p.startsWith('<') ? p : p.replace(/[…\\.]{4,}/g, '[Điền thông tin]')).join('');
+doc.setHtml(out);
+doc.log('Đã chuyển dãy chấm lửng sang [Điền thông tin].');`,
+  },
+  {
+    id: "tpl-107-count-unfilled-blanks",
+    name: "107. Kiểm tra còn bao nhiêu chỗ trống (… / [Điền]) chưa điền",
+    category: "advanced",
+    description: "Rà soát nhanh trước khi in/gửi hợp đồng để không bị sót chỗ chưa điền.",
+    tags: ["kiem tra", "soat loi"],
+    builtin: true,
+    code: `const t = doc.getText();
+const dots = (t.match(/[…\\.]{3,}/g) || []).length;
+const tags = (t.match(/\\[Điền[^\\]]*\\]/gi) || []).length;
+if (dots + tags === 0) doc.log('Tuyệt vời! Không còn chỗ trống nào bị bỏ sót.');
+else doc.log('Cảnh báo: Còn ' + dots + ' chỗ dấu chấm (...) và ' + tags + ' nhãn [Điền...] chưa điền!');`,
+  },
+  {
+    id: "tpl-108-highlight-unfilled-blanks",
+    name: "108. Tô đỏ nổi bật tất cả chỗ trống (...) cần điền",
+    category: "advanced",
+    description: "Tự động tô nền vàng / chữ đỏ cho mọi chỗ còn chấm lửng để điền không sót.",
+    tags: ["highlight", "chua dien"],
+    builtin: true,
+    code: `const parts = doc.getHtml().split(/(<[^>]+>)/g);
+const out = parts.map(p => p.startsWith('<') ? p : p.replace(/([…\\.]{3,}|\\[Điền[^\\]]*\\])/gi, '<mark>$1</mark>')).join('');
+doc.setHtml(out);
+doc.log('Đã đánh dấu nổi bật toàn bộ chỗ còn trống.');`,
+  },
+  {
+    id: "tpl-109-date-to-vietnamese-words",
+    name: "109. Đổi ngày dd/mm/yyyy → “ngày dd tháng mm năm yyyy”",
+    category: "advanced",
+    description: "Chuẩn hóa ngày tháng trong đoạn chọn sang văn phong hành chính trang trọng.",
+    tags: ["ngay thang", "hanh chinh"],
+    builtin: true,
+    code: `const sel = doc.getSelectedText();
+if (!sel) { doc.log('Hãy bôi đen ngày dạng dd/mm/yyyy (vd: 17/12/2026).'); }
+else {
+  const out = sel.replace(/\\b(\\d{1,2})\\/(\\d{1,2})\\/(\\d{4})\\b/g, 'ngày $1 tháng $2 năm $3');
+  doc.replaceSelection(out);
+  doc.log('Đã chuyển sang: ' + out);
+}`,
+  },
+  {
+    id: "tpl-110-days-between-dates",
+    name: "110. Tính số ngày giữa 2 mốc ngày trong đoạn chọn",
+    category: "advanced",
+    description: "Bôi đen đoạn có 2 ngày dạng dd/mm/yyyy (vd: 01/01/2026 đến 15/02/2026) để tính số ngày.",
+    tags: ["tinh ngay", "deadline"],
+    builtin: true,
+    code: `const sel = doc.getSelectedText() || doc.getText();
+const m = [...sel.matchAll(/\\b(\\d{1,2})\\/(\\d{1,2})\\/(\\d{4})\\b/g)];
+if (m.length < 2) { doc.log('Cần ít nhất 2 mốc ngày dd/mm/yyyy trong đoạn chọn.'); }
+else {
+  const toD = x => new Date(Number(x[3]), Number(x[2]) - 1, Number(x[1]));
+  const diff = Math.round(Math.abs(toD(m[1]) - toD(m[0])) / 86400000);
+  doc.log('Từ ' + m[0][0] + ' đến ' + m[1][0] + ': ' + diff + ' ngày.');
+}`,
+  },
+  {
+    id: "tpl-111-stats-numbers",
+    name: "111. Tính Trung bình / Nhỏ nhất / Lớn nhất các số đang chọn",
+    category: "advanced",
+    description: "Thống kê nhanh bộ số liệu ngay trong văn bản mà không cần mở Excel.",
+    tags: ["avg", "min", "max", "thong ke"],
+    builtin: true,
+    code: `const sel = doc.getSelectedText();
+if (!sel) { doc.log('Hãy bôi đen các con số cần thống kê.'); }
+else {
+  const nums = (sel.match(/\\d[\\d.,]*/g) || []).map(s => Number(s.replace(/[.,](?=\\d{3}\\b)/g, '').replace(',', '.'))).filter(n => !isNaN(n));
+  if (!nums.length) { doc.log('Không tìm thấy số hợp lệ.'); }
+  else {
+    const sum = nums.reduce((a, b) => a + b, 0);
+    doc.log('Số lượng: ' + nums.length);
+    doc.log('Tổng: ' + sum.toLocaleString('vi-VN'));
+    doc.log('Trung bình: ' + (sum / nums.length).toLocaleString('vi-VN', { maximumFractionDigits: 2 }));
+    doc.log('Nhỏ nhất: ' + Math.min(...nums).toLocaleString('vi-VN') + ' | Lớn nhất: ' + Math.max(...nums).toLocaleString('vi-VN'));
+  }
+}`,
+  },
+  {
+    id: "tpl-112-calc-discount",
+    name: "112. Tính chiết khấu nhanh (vd bôi đen “10000000 -15%”)",
+    category: "advanced",
+    description: "Tính số tiền giảm giá và giá sau chiết khấu ngay trong báo giá.",
+    tags: ["chiet khau", "giam gia", "discount"],
+    builtin: true,
+    code: `const sel = doc.getSelectedText().trim();
+const m = sel.match(/([\\d.,]+)\\s*[-]?\\s*(\\d+(?:\\.\\d+)?)%/);
+if (!m) { doc.log('Hãy bôi đen theo dạng: 10000000 -15%'); }
+else {
+  const base = Number(m[1].replace(/[.,](?=\\d{3}\\b)/g, ''));
+  const pct = Number(m[2]);
+  const disc = Math.round(base * pct / 100);
+  const net = base - disc;
+  doc.log('Giá gốc: ' + base.toLocaleString('vi-VN') + ' VNĐ');
+  doc.log('Giảm ' + pct + '%: -' + disc.toLocaleString('vi-VN') + ' VNĐ');
+  doc.log('Còn lại: ' + net.toLocaleString('vi-VN') + ' VNĐ');
+}`,
+  },
+  {
+    id: "tpl-113-insert-bank-info",
+    name: "113. Chèn khối thông tin chuyển khoản ngân hàng chuẩn",
+    category: "advanced",
+    description: "Chèn khung thông tin STK, Chủ tài khoản, Ngân hàng và Nội dung chuyển khoản.",
+    tags: ["ngan hang", "bank", "thanh toan"],
+    builtin: true,
+    code: `const html = '<blockquote><p><strong>💳 THÔNG TIN CHUYỂN KHOẢN</strong></p>'
+  + '<p>• Chủ tài khoản: <strong>………………………………………………</strong></p>'
+  + '<p>• Số tài khoản: <strong>………………………………</strong></p>'
+  + '<p>• Ngân hàng: <strong>……………………………………</strong> (Chi nhánh: ……………)</p>'
+  + '<p>• Nội dung CK: <em>[Tên công ty/Khách hàng] thanh toán HĐ số ...</em></p></blockquote><p></p>';
+doc.insertText(html);
+doc.log('Đã chèn khối thông tin chuyển khoản.');`,
+  },
+  {
+    id: "tpl-114-insert-weekly-schedule",
+    name: "114. Chèn bảng Lịch làm việc Tuần (Thứ 2 → Thứ 7)",
+    category: "advanced",
+    description: "Tạo nhanh bảng kế hoạch làm việc Sáng / Chiều cả tuần.",
+    tags: ["lich tuan", "schedule"],
+    builtin: true,
+    code: `const html = '<table><tbody>'
+  + '<tr><th>Thứ</th><th>Buổi sáng (08:00 - 12:00)</th><th>Buổi chiều (13:30 - 17:30)</th><th>Ghi chú</th></tr>'
+  + '<tr><td><strong>Thứ 2</strong></td><td></td><td></td><td></td></tr>'
+  + '<tr><td><strong>Thứ 3</strong></td><td></td><td></td><td></td></tr>'
+  + '<tr><td><strong>Thứ 4</strong></td><td></td><td></td><td></td></tr>'
+  + '<tr><td><strong>Thứ 5</strong></td><td></td><td></td><td></td></tr>'
+  + '<tr><td><strong>Thứ 6</strong></td><td></td><td></td><td></td></tr>'
+  + '<tr><td><strong>Thứ 7</strong></td><td></td><td></td><td></td></tr>'
+  + '</tbody></table><p></p>';
+doc.insertText(html);
+doc.log('Đã chèn bảng Lịch làm việc Tuần.');`,
+  },
+  {
+    id: "tpl-115-insert-sign-4col",
+    name: "115. Chèn khung ký duyệt 4 cấp (Lập / Kiểm / Kế toán / GĐ)",
+    category: "advanced",
+    description: "Khung ký chứng từ doanh nghiệp 4 cột căn giữa gọn đẹp.",
+    tags: ["ky ten", "4 cot", "chung tu"],
+    builtin: true,
+    code: `const html = '<table><tbody><tr>'
+  + '<td style="text-align: center"><strong>NGƯỜI LẬP</strong><br /><br /><br /></td>'
+  + '<td style="text-align: center"><strong>KIỂM SOÁT</strong><br /><br /><br /></td>'
+  + '<td style="text-align: center"><strong>KẾ TOÁN TRƯỞNG</strong><br /><br /><br /></td>'
+  + '<td style="text-align: center"><strong>GIÁM ĐỐC</strong><br /><br /><br /></td>'
+  + '</tr></tbody></table><p></p>';
+doc.insertText(html);
+doc.log('Đã chèn khung ký duyệt 4 cấp.');`,
+  },
+  {
+    id: "tpl-116-center-table-headers",
+    name: "116. Căn giữa toàn bộ ô tiêu đề bảng (<th>) trong bài",
+    category: "advanced",
+    description: "Chuẩn hóa nhanh tất cả hàng tiêu đề bảng thành căn giữa đẹp mắt.",
+    tags: ["table", "can giua"],
+    builtin: true,
+    code: `const html = doc.getHtml().replace(/<th([^>]*)>/gi, '<th$1 style="text-align: center">');
+doc.setHtml(html);
+doc.log('Đã căn giữa toàn bộ tiêu đề bảng.');`,
+  },
+  {
+    id: "tpl-117-bullets-to-summary-table",
+    name: "117. Biến tất cả gạch đầu dòng trong bài thành Bảng tóm tắt",
+    category: "advanced",
+    description: "Thu gom các ý liệt kê <li> thành bảng 3 cột: STT, Nội dung, Trạng thái.",
+    tags: ["table", "tom tat"],
+    builtin: true,
+    code: `const items = [...doc.getHtml().matchAll(/<li[^>]*>(.*?)<\\/li>/gi)].map(m => m[1].replace(/<[^>]+>/g, '').trim()).filter(Boolean);
+if (!items.length) { doc.log('Không tìm thấy danh sách gạch đầu dòng nào.'); }
+else {
+  const rows = items.map((t, i) => '<tr><td>' + (i + 1) + '</td><td>' + t + '</td><td>Đang theo dõi</td></tr>').join('');
+  doc.insertText('<table><tbody><tr><th>STT</th><th>Nội dung tóm tắt</th><th>Trạng thái</th></tr>' + rows + '</tbody></table><p></p>');
+  doc.log('Đã tạo bảng tóm tắt gồm ' + items.length + ' mục.');
+}`,
+  },
+  {
+    id: "tpl-118-extract-action-items",
+    name: "118. Lọc toàn bộ dòng việc cần làm (TODO / Cần / Hạn)",
+    category: "advanced",
+    description: "Trích nhanh mọi câu có chứa từ khóa hành động ra hộp Log để theo dõi.",
+    tags: ["todo", "action", "viec can lam"],
+    builtin: true,
+    code: `const lines = doc.getText().split(/\\n+/).map(s => s.trim()).filter(Boolean);
+const actions = lines.filter(l => /\\b(TODO|FIXME|Cần|Phải|Hạn|Deadline|Giao cho)\\b/i.test(l));
+if (!actions.length) doc.log('Không tìm thấy dòng việc cần làm nào.');
+else {
+  doc.log('Tìm thấy ' + actions.length + ' đầu việc:');
+  actions.forEach((a, i) => doc.log((i + 1) + '. ' + a));
+}`,
+  },
+  {
+    id: "tpl-119-export-tables-csv",
+    name: "119. Xuất toàn bộ Bảng trong văn bản sang CSV (trong Log)",
+    category: "advanced",
+    description: "Chuyển nhanh dữ liệu bảng trong tài liệu sang định dạng CSV để dán vào Sheet Studio / Excel.",
+    tags: ["csv", "excel", "table", "export"],
+    builtin: true,
+    code: `const rows = [...doc.getHtml().matchAll(/<tr[^>]*>([\\s\\S]*?)<\\/tr>/gi)];
+if (!rows.length) { doc.log('Tài liệu chưa có bảng nào.'); }
+else {
+  const csv = rows.map(r => {
+    const cells = [...r[1].matchAll(/<t[dh][^>]*>([\\s\\S]*?)<\\/t[dh]>/gi)].map(c => {
+      const txt = c[1].replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();
+      return txt.includes(',') ? '"' + txt.replace(/"/g, '""') + '"' : txt;
+    });
+    return cells.join(',');
+  }).join('\\n');
+  doc.log(csv);
+}`,
+  },
+  {
+    id: "tpl-120-preflight-check",
+    name: "120. Kiểm tra chất lượng toàn diện trước khi gửi (Preflight)",
+    category: "advanced",
+    description: "Quét 1 lần: số từ, bảng, ảnh, khoảng trắng đôi, chỗ trống chưa điền (...), lỗi lặp từ.",
+    tags: ["preflight", "kiem tra", "qa"],
+    builtin: true,
+    code: `const text = doc.getText();
+const html = doc.getHtml();
+const words = (text.match(/[\\p{L}\\p{N}]+/gu) || []).length;
+const tables = (html.match(/<table\\b/gi) || []).length;
+const imgs = (html.match(/<img\\b/gi) || []).length;
+const blanks = (text.match(/[…\\.]{3,}/g) || []).length;
+const dblSpaces = (text.match(/ {2,}/g) || []).length;
+const dupWords = (text.match(/\\b([\\p{L}]{2,})\\s+\\1\\b/giu) || []).length;
+doc.log('=== KIỂM TRA TRƯỚC KHI GỬI ===');
+doc.log('• Độ dài: ' + words + ' từ | Bảng: ' + tables + ' | Ảnh: ' + imgs);
+doc.log('• Chỗ trống chưa điền (...): ' + blanks + (blanks ? ' ⚠️' : ' ✅'));
+doc.log('• Dấu cách đôi thừa: ' + dblSpaces + (dblSpaces ? ' ⚠️' : ' ✅'));
+doc.log('• Lỗi gõ lặp từ liền nhau: ' + dupWords + (dupWords ? ' ⚠️' : ' ✅'));`,
   },
 ];
