@@ -98,3 +98,61 @@ export const FORMULA_CATALOG: FormulaDoc[] = [
   { name: "FV", category: "finance", syntax: "=FV(0.06/12, 12, -2000000, 0)", descVi: "Giá trị tương lai của khoản tiết kiệm.", descEn: "Future value of an investment." },
   { name: "PV", category: "finance", syntax: "=PV(0.08/12, 24, -5000000)", descVi: "Giá trị hiện tại của dòng tiền.", descEn: "Present value of an investment." },
 ];
+
+export const FORMULA_PARAMS: Record<string, { vi: string[]; en: string[] }> = {
+  SUM: { vi: ["vùng_hoặc_số_1", "[vùng_2...]"], en: ["number_or_range1", "[range2...]"] },
+  SUMIF: { vi: ["vùng_điều_kiện", "điều_kiện", "[vùng_tính_tổng]"], en: ["range", "criteria", "[sum_range]"] },
+  SUMPRODUCT: { vi: ["mảng_1", "mảng_2", "[mảng_3...]"], en: ["array1", "array2", "[array3...]"] },
+  PRODUCT: { vi: ["vùng_hoặc_số_1", "[số_2...]"], en: ["number1", "[number2...]"] },
+  ROUND: { vi: ["số_cần_làm_tròn", "số_chữ_số_thập_phân"], en: ["number", "num_digits"] },
+  ROUNDUP: { vi: ["số_cần_làm_tròn", "số_chữ_số (-3 = hàng nghìn)"], en: ["number", "num_digits"] },
+  ROUNDDOWN: { vi: ["số_cần_làm_tròn", "số_chữ_số"], en: ["number", "num_digits"] },
+  MOD: { vi: ["số_bị_chia", "số_chia"], en: ["number", "divisor"] },
+  POWER: { vi: ["cơ_số", "số_mũ"], en: ["number", "power"] },
+  LOG: { vi: ["số_dương", "[cơ_số (mặc định 10)]"], en: ["number", "[base]"] },
+  RANDBETWEEN: { vi: ["giá_trị_nhỏ_nhất", "giá_trị_lớn_nhất"], en: ["bottom", "top"] },
+  AVERAGE: { vi: ["vùng_hoặc_số_1", "[vùng_2...]"], en: ["range1", "[range2...]"] },
+  AVERAGEIF: { vi: ["vùng_điều_kiện", "điều_kiện", "[vùng_tính_TB]"], en: ["range", "criteria", "[average_range]"] },
+  MEDIAN: { vi: ["vùng_số_1", "[vùng_2...]"], en: ["range1", "[range2...]"] },
+  COUNT: { vi: ["vùng_đếm_số"], en: ["value1", "[value2...]"] },
+  COUNTA: { vi: ["vùng_đếm_ô_khác_trống"], en: ["value1", "[value2...]"] },
+  COUNTBLANK: { vi: ["vùng_đếm_ô_trống"], en: ["range"] },
+  COUNTIF: { vi: ["vùng_kiểm_tra", "điều_kiện (vd \">100\" hoặc \"Xong\")"], en: ["range", "criteria"] },
+  MIN: { vi: ["vùng_số"], en: ["range1", "[range2...]"] },
+  MAX: { vi: ["vùng_số"], en: ["range1", "[range2...]"] },
+  LARGE: { vi: ["vùng_số", "thứ_hạng_k (1 = lớn nhất)"], en: ["array", "k"] },
+  SMALL: { vi: ["vùng_số", "thứ_hạng_k (1 = nhỏ nhất)"], en: ["array", "k"] },
+  RANK: { vi: ["số_cần_xếp_hạng", "vùng_so_sánh", "[0=giảm dần, 1=tăng dần]"], en: ["number", "ref", "[order]"] },
+  IF: { vi: ["điều_kiện", "giá_trị_nếu_ĐÚNG", "[giá_trị_nếu_SAI]"], en: ["logical_test", "value_if_true", "[value_if_false]"] },
+  IFS: { vi: ["điều_kiện_1", "kết_quả_1", "điều_kiện_2", "kết_quả_2..."], en: ["test1", "val1", "test2", "val2..."] },
+  IFERROR: { vi: ["biểu_thức_cần_tính", "giá_trị_dự_phòng_khi_lỗi"], en: ["value", "value_if_error"] },
+  AND: { vi: ["điều_kiện_1", "điều_kiện_2", "..."], en: ["logical1", "logical2", "..."] },
+  OR: { vi: ["điều_kiện_1", "điều_kiện_2", "..."], en: ["logical1", "logical2", "..."] },
+  VLOOKUP: { vi: ["giá_trị_tìm", "bảng_dò (vd A1:D10)", "số_thứ_tự_cột_lấy (1,2,3...)"], en: ["lookup_value", "table_array", "col_index_num"] },
+  HLOOKUP: { vi: ["giá_trị_tìm", "bảng_dò", "số_thứ_tự_dòng_lấy"], en: ["lookup_value", "table_array", "row_index_num"] },
+  XLOOKUP: { vi: ["giá_trị_tìm", "vùng_dò", "vùng_kết_quả", "[giá_trị_nếu_không_thấy]"], en: ["lookup_value", "lookup_array", "return_array", "[if_not_found]"] },
+  INDEX: { vi: ["vùng_dữ_liệu", "số_dòng", "[số_cột]"], en: ["array", "row_num", "[col_num]"] },
+  MATCH: { vi: ["giá_trị_tìm", "vùng_tìm_1_cột_hoặc_1_dòng"], en: ["lookup_value", "lookup_array"] },
+  CONCAT: { vi: ["chuỗi_1", "chuỗi_2", "..."], en: ["text1", "text2", "..."] },
+  TEXTJOIN: { vi: ["dấu_phân_cách", "bỏ_ô_trống (TRUE/FALSE)", "vùng_hoặc_chuỗi"], en: ["delimiter", "ignore_empty", "text_or_range"] },
+  LEFT: { vi: ["chuỗi_văn_bản", "[số_ký_tự_bên_trái]"], en: ["text", "[num_chars]"] },
+  RIGHT: { vi: ["chuỗi_văn_bản", "[số_ký_tự_bên_phải]"], en: ["text", "[num_chars]"] },
+  MID: { vi: ["chuỗi_văn_bản", "vị_trí_bắt_đầu (từ 1)", "số_ký_tự_cần_cắt"], en: ["text", "start_num", "num_chars"] },
+  FIND: { vi: ["chuỗi_cần_tìm", "trong_chuỗi", "[vị_trí_bắt_đầu]"], en: ["find_text", "within_text", "[start_num]"] },
+  SEARCH: { vi: ["chuỗi_cần_tìm", "trong_chuỗi", "[vị_trí_bắt_đầu]"], en: ["find_text", "within_text", "[start_num]"] },
+  SUBSTITUTE: { vi: ["chuỗi_gốc", "đoạn_cũ", "đoạn_mới"], en: ["text", "old_text", "new_text"] },
+  REPLACE: { vi: ["chuỗi_gốc", "vị_trí_bắt_đầu", "số_ký_tự_thay", "chuỗi_mới"], en: ["old_text", "start_num", "num_chars", "new_text"] },
+  REPT: { vi: ["chuỗi_lặp", "số_lần_lặp"], en: ["text", "number_times"] },
+  DATEDIF: { vi: ["ngày_bắt_đầu", "ngày_kết_thúc", "đơn_vị (\"D\"/\"M\"/\"Y\")"], en: ["start_date", "end_date", "unit (\"D\"/\"M\"/\"Y\")"] },
+  PMT: { vi: ["lãi_suất_mỗi_kỳ (vd 0.08/12)", "tổng_số_kỳ (tháng)", "số_tiền_vay (âm)"], en: ["rate", "nper", "pv"] },
+  FV: { vi: ["lãi_suất_mỗi_kỳ", "số_kỳ", "tiền_gửi_mỗi_kỳ", "[vốn_ban_đầu]"], en: ["rate", "nper", "pmt", "[pv]"] },
+  PV: { vi: ["lãi_suất_mỗi_kỳ", "số_kỳ", "tiền_mỗi_kỳ", "[giá_trị_tương_lai]"], en: ["rate", "nper", "pmt", "[fv]"] },
+};
+
+export function getFormulaParams(fn: FormulaDoc, lang: "vi" | "en"): string[] {
+  const custom = FORMULA_PARAMS[fn.name];
+  if (custom) return lang === "en" ? custom.en : custom.vi;
+  const inside = fn.syntax.match(/\((.*)\)/)?.[1]?.trim() ?? "";
+  if (!inside) return [];
+  return inside.split(",").map((s) => s.trim());
+}

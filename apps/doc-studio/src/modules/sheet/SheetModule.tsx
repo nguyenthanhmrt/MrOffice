@@ -39,7 +39,7 @@ import {
   WorkbookData,
 } from "./sheetApi";
 import { ChartModal } from "./ChartModal";
-import { FORMULA_CATALOG, FormulaDoc } from "./formulaCatalog";
+import { FORMULA_CATALOG, FormulaDoc, getFormulaParams } from "./formulaCatalog";
 import { FormulaPickerModal } from "./FormulaPickerModal";
 import { PivotModal } from "./PivotModal";
 import { SheetAiPanel } from "./SheetAiPanel";
@@ -587,26 +587,53 @@ export function SheetModule({
 
   const filterLower = filterText.trim().toLowerCase();
 
-  // Live Excel-style Formula Autocomplete when typing "="
+  // Live Excel-style Formula Assist (non-blocking docked bar + active parameter index)
   const formulaAssist = useMemo(() => {
     if (!editing || !editValue.startsWith("=")) {
-      return { suggestions: [] as FormulaDoc[], prefix: "", activeFn: null as FormulaDoc | null };
+      return { suggestions: [] as FormulaDoc[], prefix: "", activeFn: null as FormulaDoc | null, activeArgIdx: 0 };
     }
-    // Check if cursor is inside an open function call like =SUM( or =VLOOKUP(A2,
-    const openCallMatch = editValue.match(/([A-Za-z]+)\([^()]*$/);
-    const activeFn = openCallMatch
-      ? FORMULA_CATALOG.find((f) => f.name.toUpperCase() === openCallMatch[1].toUpperCase()) ?? null
-      : null;
+    // Find the innermost unclosed function call: e.g. =SUMIF(B2:B10, "Sinh hoạt",
+    let depth = 0;
+    let openParenPos = -1;
+    let inQuotes = false;
+    for (let i = editValue.length - 1; i >= 0; i--) {
+      const ch = editValue[i];
+      if (ch === '"') inQuotes = !inQuotes;
+      if (inQuotes) continue;
+      if (ch === ")") depth++;
+      else if (ch === "(") {
+        if (depth === 0) { openParenPos = i; break; }
+        depth--;
+      }
+    }
+    let activeFn: FormulaDoc | null = null;
+    let activeArgIdx = 0;
+    if (openParenPos > 0) {
+      const fnMatch = editValue.slice(0, openParenPos).match(/([A-Za-z]+)$/);
+      if (fnMatch) {
+        activeFn = FORMULA_CATALOG.find((f) => f.name.toUpperCase() === fnMatch[1].toUpperCase()) ?? null;
+      }
+      // Count commas inside this function call at depth 0
+      let innerDepth = 0;
+      let q = false;
+      for (let i = openParenPos + 1; i < editValue.length; i++) {
+        const ch = editValue[i];
+        if (ch === '"') q = !q;
+        if (q) continue;
+        if (ch === "(") innerDepth++;
+        else if (ch === ")") innerDepth--;
+        else if ((ch === "," || ch === ";") && innerDepth === 0) activeArgIdx++;
+      }
+    }
 
     // Match function prefix right after =, (, ,, +, -, *, /, &
     const m = editValue.match(/(?:^=|[=(,+\-*/&]\s*)([A-Za-z]*)$/);
-    if (!m) {
-      return { suggestions: [] as FormulaDoc[], prefix: "", activeFn };
+    if (!m || (activeFn && !m[1])) {
+      return { suggestions: [] as FormulaDoc[], prefix: "", activeFn, activeArgIdx };
     }
     const prefix = m[1].toUpperCase();
     let list: FormulaDoc[];
     if (!prefix) {
-      // Just typed "=" (or "=("): show popular functions immediately
       const popular = ["SUM", "AVERAGE", "IF", "VLOOKUP", "XLOOKUP", "SUMIF", "COUNTIF", "ROUND", "MAX", "MIN", "IFERROR", "PMT", "TODAY", "CONCAT", "PROPER"];
       list = popular
         .map((n) => FORMULA_CATALOG.find((f) => f.name === n))
@@ -616,7 +643,7 @@ export function SheetModule({
       const contains = FORMULA_CATALOG.filter((f) => !f.name.startsWith(prefix) && f.name.includes(prefix));
       list = [...starts, ...contains].slice(0, 12);
     }
-    return { suggestions: list, prefix, activeFn };
+    return { suggestions: list, prefix, activeFn, activeArgIdx };
   }, [editing, editValue]);
 
   useEffect(() => {
@@ -688,20 +715,20 @@ export function SheetModule({
         )}
       </div>
 
-      <div className="formula-bar no-print" style={{ position: "relative" }}>
+      <div className="formula-bar no-print">
         <div className="cell-ref-box">{activeKey}</div>
         <button type="button" className="btn btn-icon" style={{ fontStyle: "italic", fontWeight: 800, color: "var(--accent)", height: 26, minWidth: 28 }} onClick={() => setFormulaModalOpen(true)} title={t("Thư viện 58 Hàm Excel", "58 Excel Functions")}>fx</button>
         <input
           className="input-field"
           style={{ flex: 1, fontFamily: "Consolas, monospace" }}
           value={editing ? editValue : activeCell?.raw ?? ""}
-          placeholder={t("Nhập giá trị hoặc gõ dấu = để hiện danh sách 58 hàm Excel...", "Enter value or type = to see 58 Excel functions...")}
+          placeholder={t("Nhập giá trị hoặc gõ dấu = để hiện 58 hàm Excel & hướng dẫn tham số...", "Enter value or type = for 58 Excel functions & parameter guide...")}
           onFocus={() => { if (!editing) { setEditValue(activeCell?.raw ?? ""); setEditing(true); } }}
           onChange={(e) => setEditValue(e.target.value)}
           onKeyDown={(e) => {
             if (formulaAssist.suggestions.length > 0) {
-              if (e.key === "ArrowDown") { e.preventDefault(); setAcIdx((i) => (i + 1) % formulaAssist.suggestions.length); return; }
-              if (e.key === "ArrowUp") { e.preventDefault(); setAcIdx((i) => (i - 1 + formulaAssist.suggestions.length) % formulaAssist.suggestions.length); return; }
+              if (e.key === "ArrowDown" || e.key === "ArrowRight") { e.preventDefault(); setAcIdx((i) => (i + 1) % formulaAssist.suggestions.length); return; }
+              if (e.key === "ArrowUp" || e.key === "ArrowLeft") { e.preventDefault(); setAcIdx((i) => (i - 1 + formulaAssist.suggestions.length) % formulaAssist.suggestions.length); return; }
               if (e.key === "Tab") { e.preventDefault(); applyFormulaSuggestion(formulaAssist.suggestions[acIdx]?.name ?? formulaAssist.suggestions[0].name); return; }
             }
             if (e.key === "Enter") { e.preventDefault(); setEditing(false); commitCellValue(activePos.r, activePos.c, editValue); }
@@ -711,76 +738,105 @@ export function SheetModule({
         {showFilter && (
           <input className="input-field" style={{ width: 190 }} placeholder={t("Lọc dòng...", "Filter rows...")} value={filterText} onChange={(e) => setFilterText(e.target.value)} />
         )}
+      </div>
 
-        {/* Excel-style Live Formula Autocomplete Popup & Syntax Hint */}
-        {editing && (formulaAssist.suggestions.length > 0 || formulaAssist.activeFn) && (
-          <div
-            style={{
-              position: "absolute",
-              top: "100%",
-              left: 112,
-              zIndex: 120,
-              marginTop: 2,
-              width: "min(520px, 85vw)",
-              background: "var(--bg-surface)",
-              border: "1px solid var(--accent)",
-              borderRadius: 8,
-              boxShadow: "0 12px 30px rgba(0,0,0,0.22)",
-              overflow: "hidden",
-            }}
-          >
-            {formulaAssist.activeFn && (
-              <div style={{ padding: "6px 10px", background: "var(--bg-active)", borderBottom: formulaAssist.suggestions.length > 0 ? "1px solid var(--border)" : "none", fontSize: 12 }}>
-                <strong style={{ color: "var(--accent)" }}>{formulaAssist.activeFn.name}</strong>:{" "}
-                <code style={{ fontFamily: "Consolas, monospace" }}>{formulaAssist.activeFn.syntax}</code>
-                <span style={{ color: "var(--text-secondary)", marginLeft: 8 }}>
-                  — {lang === "en" ? formulaAssist.activeFn.descEn : formulaAssist.activeFn.descVi}
-                </span>
-              </div>
-            )}
-            {formulaAssist.suggestions.length > 0 && (
-              <div style={{ maxHeight: 240, overflowY: "auto" }}>
-                <div style={{ padding: "4px 10px", fontSize: 10.5, color: "var(--text-muted)", background: "var(--bg-surface-2)", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between" }}>
-                  <span>{t("Gợi ý hàm Excel (Bấm hoặc nhấn Tab để chèn)", "Excel Formula Suggestions (Click or Tab to insert)")}</span>
-                  <span>↑ ↓ / Tab</span>
+      {/* Non-blocking Docked Formula & Parameter Guide Bar (NEVER covers any spreadsheet cell!) */}
+      {editing && (formulaAssist.activeFn || formulaAssist.suggestions.length > 0) && (
+        <div
+          className="no-print"
+          style={{
+            background: "var(--bg-surface)",
+            borderBottom: "2px solid var(--accent)",
+            padding: "6px 12px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 5,
+            flexShrink: 0,
+          }}
+        >
+          {/* Active Function Parameter Guide with live highlighted argument */}
+          {formulaAssist.activeFn && (() => {
+            const fn = formulaAssist.activeFn;
+            const params = getFormulaParams(fn, lang);
+            const activeParam = params[Math.min(formulaAssist.activeArgIdx, Math.max(0, params.length - 1))];
+            return (
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, fontSize: 12.5 }}>
+                <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 4 }}>
+                  <span style={{ fontStyle: "italic", fontWeight: 800, color: "var(--accent)" }}>fx</span>
+                  <strong style={{ color: "var(--accent)", fontFamily: "Consolas, monospace" }}>{fn.name}(</strong>
+                  {params.map((p, i) => {
+                    const isCur = i === Math.min(formulaAssist.activeArgIdx, params.length - 1);
+                    return (
+                      <span key={i} style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                        <span
+                          style={{
+                            padding: isCur ? "2px 7px" : "1px 3px",
+                            borderRadius: 5,
+                            background: isCur ? "#fde047" : "transparent",
+                            color: isCur ? "#111827" : "var(--text-secondary)",
+                            fontWeight: isCur ? 800 : 500,
+                            fontFamily: "Consolas, monospace",
+                            border: isCur ? "1px solid #eab308" : "none",
+                          }}
+                        >
+                          {p}
+                        </span>
+                        {i < params.length - 1 && <span style={{ color: "var(--text-muted)" }}>,</span>}
+                      </span>
+                    );
+                  })}
+                  <strong style={{ color: "var(--accent)", fontFamily: "Consolas, monospace" }}>)</strong>
+                  <span style={{ color: "var(--text-muted)", marginLeft: 6, fontSize: 11.5 }}>
+                    — {lang === "en" ? fn.descEn : fn.descVi}
+                  </span>
                 </div>
+                <div style={{ fontSize: 11.5, color: "var(--text-muted)", display: "flex", alignItems: "center", gap: 8 }}>
+                  {activeParam && (
+                    <span>
+                      {t("Đang nhập:", "Current arg:")} <strong style={{ color: "var(--accent)" }}>{activeParam}</strong>
+                    </span>
+                  )}
+                  <span>• {t("VD:", "Ex:")} <code>{fn.syntax}</code></span>
+                  <span style={{ color: "var(--accent)" }}>• {t("Bấm ô trên bảng để chèn địa chỉ", "Click any cell to insert ref")}</span>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Horizontal Non-Blocking Function Suggestions Strip (before "(") */}
+          {formulaAssist.suggestions.length > 0 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 5, overflowX: "auto", paddingBottom: 2 }}>
+                <span style={{ fontSize: 11, color: "var(--text-muted)", whiteSpace: "nowrap" }}>
+                  {t("Chọn hàm (Tab):", "Functions (Tab):")}
+                </span>
                 {formulaAssist.suggestions.map((fn, idx) => (
-                  <div
+                  <button
                     key={fn.name}
+                    type="button"
                     onMouseDown={(e) => {
                       e.preventDefault();
                       applyFormulaSuggestion(fn.name);
                     }}
                     onMouseEnter={() => setAcIdx(idx)}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 10,
-                      padding: "6px 10px",
-                      cursor: "pointer",
-                      background: idx === acIdx ? "var(--bg-active)" : "transparent",
-                      borderBottom: "1px solid var(--border)",
-                      fontSize: 12,
-                    }}
+                    className={`btn ${idx === acIdx ? "btn-primary" : ""}`}
+                    style={{ padding: "2px 8px", fontSize: 11.5, fontFamily: "Consolas, monospace", fontWeight: 700, whiteSpace: "nowrap" }}
                   >
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-                      <span style={{ fontStyle: "italic", fontWeight: 800, color: "var(--accent)", fontSize: 11 }}>fx</span>
-                      <strong style={{ color: "var(--accent)", minWidth: 88 }}>{fn.name}</strong>
-                      <span style={{ color: "var(--text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {lang === "en" ? fn.descEn : fn.descVi}
-                      </span>
-                    </div>
-                    <code style={{ fontSize: 11, color: "var(--text-muted)", fontFamily: "Consolas, monospace", whiteSpace: "nowrap" }}>
-                      {fn.syntax}
-                    </code>
-                  </div>
+                    {fn.name}
+                  </button>
                 ))}
               </div>
-            )}
-          </div>
-        )}
-      </div>
+              {formulaAssist.suggestions[acIdx] && (
+                <div style={{ fontSize: 11.5, color: "var(--text-secondary)", display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  <strong style={{ color: "var(--accent)" }}>{formulaAssist.suggestions[acIdx].name}</strong>
+                  <span>{lang === "en" ? formulaAssist.suggestions[acIdx].descEn : formulaAssist.suggestions[acIdx].descVi}</span>
+                  <code style={{ color: "var(--text-muted)", fontFamily: "Consolas, monospace" }}>{formulaAssist.suggestions[acIdx].syntax}</code>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="sheet-main-split">
         <div className="grid-scroller">
@@ -819,7 +875,13 @@ export function SheetModule({
                         <td
                           key={c}
                           style={{ width: sheet.col_widths[c] ?? 110, background: cell?.style.bg || undefined }}
-                          onMouseDown={() => {
+                          onMouseDown={(e) => {
+                            // Click-a-cell-to-insert-reference while typing a formula (like real Excel!)
+                            if (editing && editValue.startsWith("=") && /[=(,;+\-*/&<>:]\s*$/.test(editValue) && !(r === activePos.r && c === activePos.c)) {
+                              e.preventDefault();
+                              setEditValue((prev) => `${prev}${cellKey(r, c)}`);
+                              return;
+                            }
                             if (editing) { setEditing(false); commitCellValue(activePos.r, activePos.c, editValue); }
                             setActivePos({ r, c }); setSelEnd({ r, c }); setDraggingSel(true);
                           }}
