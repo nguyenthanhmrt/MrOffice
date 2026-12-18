@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, Crosshair, FileText, Layers, X } from "lucide-react";
 import { SlideData } from "./slideApi";
 import { useT } from "../../lib/i18n";
@@ -15,6 +15,8 @@ export function PresenterOverlay({ slides, startIndex, onExit }: PresenterOverla
   const [stepMode, setStepMode] = useState(false);
   const [revealCount, setRevealCount] = useState(999);
   const [laser, setLaser] = useState(false);
+  const [laserPos, setLaserPos] = useState<{ x: number; y: number } | null>(null);
+  const [screenBlank, setScreenBlank] = useState<"none" | "black" | "white">("none");
   const [showNotes, setShowNotes] = useState(false);
   const [elapsed, setElapsed] = useState(0);
 
@@ -29,28 +31,47 @@ export function PresenterOverlay({ slides, startIndex, onExit }: PresenterOverla
     return () => window.clearInterval(timer);
   }, []);
 
-  const advance = () => {
+  const advance = useCallback(() => {
+    if (screenBlank !== "none") {
+      setScreenBlank("none");
+      return;
+    }
     if (stepMode && revealCount < slide.elements.length) {
       setRevealCount((c) => c + 1);
     } else {
       setIdx((i) => Math.min(slides.length - 1, i + 1));
     }
-  };
+  }, [screenBlank, stepMode, revealCount, slide.elements.length, slides.length]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onExit();
-      else if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") {
+      if (e.key === "Escape") {
+        if (screenBlank !== "none") setScreenBlank("none");
+        else onExit();
+      } else if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") {
         e.preventDefault();
         advance();
       } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
         e.preventDefault();
+        setScreenBlank("none");
         setIdx((i) => Math.max(0, i - 1));
+      } else if (e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        setScreenBlank((s) => (s === "black" ? "none" : "black"));
+      } else if (e.key.toLowerCase() === "w") {
+        e.preventDefault();
+        setScreenBlank((s) => (s === "white" ? "none" : "white"));
+      } else if (e.key.toLowerCase() === "l") {
+        e.preventDefault();
+        setLaser((v) => !v);
+      } else if (e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        setShowNotes((v) => !v);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, [advance, onExit, screenBlank]);
 
   const mins = String(Math.floor(elapsed / 60)).padStart(2, "0");
   const secs = String(elapsed % 60).padStart(2, "0");
@@ -58,7 +79,11 @@ export function PresenterOverlay({ slides, startIndex, onExit }: PresenterOverla
   return (
     <div
       className="presenter-overlay"
-      style={{ cursor: laser ? "crosshair" : "default" }}
+      style={{ cursor: laser ? "none" : "default" }}
+      onMouseMove={(e) => {
+        if (laser) setLaserPos({ x: e.clientX, y: e.clientY });
+      }}
+      onMouseLeave={() => setLaserPos(null)}
       onClick={advance}
     >
       <div
@@ -108,7 +133,45 @@ export function PresenterOverlay({ slides, startIndex, onExit }: PresenterOverla
         ))}
       </div>
 
-      {showNotes && (
+      {/* Blackout (B) / Whiteout (W) Screen like PowerPoint */}
+      {screenBlank !== "none" && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: screenBlank === "black" ? "#000000" : "#ffffff",
+            zIndex: 2510,
+            display: "flex",
+            alignItems: "flex-end",
+            justifyContent: "center",
+            paddingBottom: 24,
+            color: screenBlank === "black" ? "rgba(255,255,255,0.45)" : "rgba(0,0,0,0.45)",
+            fontSize: 12,
+          }}
+        >
+          {t("Bấm chuột hoặc nhấn B / W / Esc để tiếp tục trình chiếu", "Click or press B / W / Esc to resume presentation")}
+        </div>
+      )}
+
+      {/* Real Glowing Red Laser Pointer Dot */}
+      {laser && laserPos && (
+        <div
+          style={{
+            position: "fixed",
+            left: laserPos.x - 7,
+            top: laserPos.y - 7,
+            width: 14,
+            height: 14,
+            borderRadius: "50%",
+            background: "radial-gradient(circle, #ffffff 0%, #ff2e2e 45%, rgba(239,68,68,0.1) 100%)",
+            boxShadow: "0 0 14px 5px rgba(239,68,68,0.85)",
+            pointerEvents: "none",
+            zIndex: 2600,
+          }}
+        />
+      )}
+
+      {showNotes && screenBlank === "none" && (
         <div
           onClick={(e) => e.stopPropagation()}
           style={{
@@ -123,6 +186,7 @@ export function PresenterOverlay({ slides, startIndex, onExit }: PresenterOverla
             borderRadius: 10,
             fontSize: 13,
             border: "1px solid rgba(255,255,255,0.16)",
+            zIndex: 2520,
           }}
         >
           <strong>{t("Ghi chú diễn giả:", "Speaker Notes:")}</strong>{" "}
@@ -130,7 +194,7 @@ export function PresenterOverlay({ slides, startIndex, onExit }: PresenterOverla
         </div>
       )}
 
-      <div className="presenter-hud" onClick={(e) => e.stopPropagation()}>
+      <div className="presenter-hud" onClick={(e) => e.stopPropagation()} style={{ zIndex: 2530, cursor: "default" }}>
         <button type="button" className="btn btn-icon" style={{ background: "rgba(255,255,255,0.12)", color: "#fff", borderColor: "transparent" }} onClick={() => setIdx((i) => Math.max(0, i - 1))}>
           <ChevronLeft size={15} />
         </button>
@@ -148,10 +212,16 @@ export function PresenterOverlay({ slides, startIndex, onExit }: PresenterOverla
         >
           <Layers size={14} />
         </button>
-        <button type="button" className={`btn btn-icon ${laser ? "btn-primary" : ""}`} style={{ borderColor: "transparent" }} onClick={() => setLaser((v) => !v)} title={t("Con trỏ Laser", "Laser Pointer")}>
+        <button type="button" className={`btn btn-icon ${laser ? "btn-primary" : ""}`} style={{ borderColor: "transparent" }} onClick={() => setLaser((v) => !v)} title={t("Con trỏ Laser đỏ (Phím L)", "Red Laser Pointer (L)")}>
           <Crosshair size={14} />
         </button>
-        <button type="button" className={`btn btn-icon ${showNotes ? "btn-primary" : ""}`} style={{ borderColor: "transparent" }} onClick={() => setShowNotes((v) => !v)} title={t("Hiện Ghi chú diễn giả", "Toggle Speaker Notes")}>
+        <button type="button" className={`btn btn-icon ${screenBlank === "black" ? "btn-primary" : ""}`} style={{ borderColor: "transparent", fontWeight: 800, fontSize: 11 }} onClick={() => setScreenBlank((s) => (s === "black" ? "none" : "black"))} title={t("Màn hình đen (Phím B)", "Black Screen (B)")}>
+          B
+        </button>
+        <button type="button" className={`btn btn-icon ${screenBlank === "white" ? "btn-primary" : ""}`} style={{ borderColor: "transparent", fontWeight: 800, fontSize: 11 }} onClick={() => setScreenBlank((s) => (s === "white" ? "none" : "white"))} title={t("Màn hình trắng (Phím W)", "White Screen (W)")}>
+          W
+        </button>
+        <button type="button" className={`btn btn-icon ${showNotes ? "btn-primary" : ""}`} style={{ borderColor: "transparent" }} onClick={() => setShowNotes((v) => !v)} title={t("Hiện Ghi chú diễn giả (Phím N)", "Toggle Speaker Notes (N)")}>
           <FileText size={14} />
         </button>
         <button type="button" className="btn btn-icon" style={{ background: "#dc2626", color: "#fff", borderColor: "transparent" }} onClick={onExit} title="Esc">

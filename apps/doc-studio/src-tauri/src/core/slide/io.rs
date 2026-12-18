@@ -2,6 +2,7 @@ use crate::core::slide::model::{DeckData, SlideData, SlideElement};
 use base64::Engine;
 use quick_xml::events::Event;
 use quick_xml::Reader;
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::Path;
@@ -61,6 +62,78 @@ pub fn open_deck(path: &str) -> Result<DeckData, String> {
     Ok(deck)
 }
 
+fn parse_data_url_image(data_url: &str) -> Option<(&'static str, Vec<u8>)> {
+    let rest = data_url.strip_prefix("data:")?;
+    let (meta, b64) = rest.split_once(";base64,")?;
+    let ext = match meta.to_lowercase().as_str() {
+        "image/jpeg" | "image/jpg" => "jpg",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        "image/png" => "png",
+        _ => "png",
+    };
+    let bytes = base64::engine::general_purpose::STANDARD.decode(b64.trim()).ok()?;
+    Some((ext, bytes))
+}
+
+fn parse_rels_map(xml: &str) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    let mut reader = Reader::from_str(xml);
+    let mut buf = Vec::new();
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
+                if e.name().local_name().as_ref() == b"Relationship" {
+                    let mut id = String::new();
+                    let mut target = String::new();
+                    for attr in e.attributes().flatten() {
+                        let k = attr.key.local_name();
+                        let v = String::from_utf8_lossy(&attr.value).to_string();
+                        if k.as_ref() == b"Id" { id = v; }
+                        else if k.as_ref() == b"Target" { target = v; }
+                    }
+                    if !id.is_empty() && !target.is_empty() {
+                        map.insert(id, target);
+                    }
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+    map
+}
+
+fn extract_plain_xml_text(xml: &str) -> String {
+    let mut reader = Reader::from_str(xml);
+    let mut buf = Vec::new();
+    let mut in_t = false;
+    let mut lines: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(ref e)) => {
+                if e.name().local_name().as_ref() == b"t" { in_t = true; }
+            }
+            Ok(Event::Text(e)) if in_t => {
+                if let Ok(t) = e.unescape() { cur.push_str(&t); }
+            }
+            Ok(Event::End(ref e)) => {
+                let loc = e.name().local_name();
+                if loc.as_ref() == b"t" { in_t = false; }
+                else if loc.as_ref() == b"p" && !cur.trim().is_empty() {
+                    lines.push(std::mem::take(&mut cur));
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+    lines.join("\n")
+}
+
 /// Imports an OpenXML PowerPoint (.pptx) presentation into editable MrOffice Slide format.
 pub fn import_pptx(path: &str) -> Result<DeckData, String> {
     let file = File::open(path).map_err(|e| format!("Không mở được tệp PPTX: {}", e))?;
@@ -88,13 +161,35 @@ pub fn import_pptx(path: &str) -> Result<DeckData, String> {
     let canvas_h = 6_858_000.0_f64;
     let mut slides = Vec::new();
 
-    for (s_idx, (_, entry_name)) in slide_entries.into_iter().enumerate() {
+    for (s_idx, (slide_num, entry_name)) in slide_entries.into_iter().enumerate() {
         let mut xml = String::new();
         archive
             .by_name(&entry_name)
             .map_err(|e| e.to_string())?
             .read_to_string(&mut xml)
             .map_err(|e| e.to_string())?;
+
+        // Read per-slide relationships for resolving embedded images
+        let rels_path = format!("ppt/slides/_rels/slide{}.xml.rels", slide_num);
+        let rels_map = archive
+            .by_name(&rels_path)
+            .ok()
+            .and_then(|mut f| {
+                let mut s = String::new();
+                f.read_to_string(&mut s).ok().map(|_| parse_rels_map(&s))
+            })
+            .unwrap_or_default();
+
+        // Read speaker notes if present
+        let notes_path = format!("ppt/notesSlides/notesSlide{}.xml", slide_num);
+        let slide_notes = archive
+            .by_name(&notes_path)
+            .ok()
+            .and_then(|mut f| {
+                let mut s = String::new();
+                f.read_to_string(&mut s).ok().map(|_| extract_plain_xml_text(&s))
+            })
+            .unwrap_or_default();
 
         let mut reader = Reader::from_str(&xml);
         reader.config_mut().trim_text(false);
@@ -103,6 +198,7 @@ pub fn import_pptx(path: &str) -> Result<DeckData, String> {
         let mut bg = "#ffffff".to_string();
         let mut in_bg = false;
         let mut in_sp = false;
+        let mut in_pic = false;
         let mut in_tx = false;
         let mut in_t = false;
 
@@ -120,16 +216,30 @@ pub fn import_pptx(path: &str) -> Result<DeckData, String> {
         let mut cur_color = "#111827".to_string();
         let mut cur_fill: Option<String> = None;
         let mut cur_shape = "rect".to_string();
+        let mut cur_pic_rid: Option<String> = None;
 
         loop {
             match reader.read_event_into(&mut buf) {
                 Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
-                    let is_empty = matches!(reader.buffer_position(), _) && false;
-                    let _ = is_empty;
                     let qname = e.name();
                     let local = String::from_utf8_lossy(qname.local_name().as_ref()).to_string();
                     match local.as_str() {
                         "bg" => in_bg = true,
+                        "pic" => {
+                            in_pic = true;
+                            cur_x = 15.0;
+                            cur_y = 15.0;
+                            cur_w = 50.0;
+                            cur_h = 50.0;
+                            cur_pic_rid = None;
+                        }
+                        "blip" if in_pic => {
+                            for attr in e.attributes().flatten() {
+                                if attr.key.local_name().as_ref() == b"embed" {
+                                    cur_pic_rid = Some(String::from_utf8_lossy(&attr.value).to_string());
+                                }
+                            }
+                        }
                         "sp" => {
                             in_sp = true;
                             cur_x = 8.0;
@@ -147,7 +257,7 @@ pub fn import_pptx(path: &str) -> Result<DeckData, String> {
                             cur_shape = "rect".to_string();
                         }
                         "txBody" if in_sp => in_tx = true,
-                        "off" if in_sp => {
+                        "off" if in_sp || in_pic => {
                             for attr in e.attributes().flatten() {
                                 let k = String::from_utf8_lossy(attr.key.local_name().as_ref()).to_string();
                                 let v = String::from_utf8_lossy(&attr.value).parse::<f64>().unwrap_or(0.0);
@@ -155,7 +265,7 @@ pub fn import_pptx(path: &str) -> Result<DeckData, String> {
                                 if k == "y" { cur_y = ((v / canvas_h) * 100.0).clamp(0.0, 95.0); }
                             }
                         }
-                        "ext" if in_sp => {
+                        "ext" if in_sp || in_pic => {
                             for attr in e.attributes().flatten() {
                                 let k = String::from_utf8_lossy(attr.key.local_name().as_ref()).to_string();
                                 let v = String::from_utf8_lossy(&attr.value).parse::<f64>().unwrap_or(0.0);
@@ -235,6 +345,64 @@ pub fn import_pptx(path: &str) -> Result<DeckData, String> {
                             cur_lines.push(std::mem::take(&mut cur_para));
                         }
                         "txBody" => in_tx = false,
+                        "pic" => {
+                            in_pic = false;
+                            if let Some(rid) = cur_pic_rid.take() {
+                                if let Some(target) = rels_map.get(&rid) {
+                                    let norm = target.trim_start_matches("../").trim_start_matches('/');
+                                    let zip_key = if norm.starts_with("ppt/") {
+                                        norm.to_string()
+                                    } else {
+                                        format!("ppt/{}", norm)
+                                    };
+                                    if let Ok(mut img_entry) = archive.by_name(&zip_key) {
+                                        let mut img_bytes = Vec::new();
+                                        if img_entry.read_to_end(&mut img_bytes).is_ok() && !img_bytes.is_empty() {
+                                            let ext = Path::new(&zip_key)
+                                                .extension()
+                                                .and_then(|s| s.to_str())
+                                                .unwrap_or("png")
+                                                .to_lowercase();
+                                            let mime = match ext.as_str() {
+                                                "jpg" | "jpeg" => "image/jpeg",
+                                                "gif" => "image/gif",
+                                                "webp" => "image/webp",
+                                                _ => "image/png",
+                                            };
+                                            let data_url = format!(
+                                                "data:{};base64,{}",
+                                                mime,
+                                                base64::engine::general_purpose::STANDARD.encode(&img_bytes)
+                                            );
+                                            elements.push(SlideElement {
+                                                id: format!("imp_img_{}_{}", s_idx + 1, elements.len() + 1),
+                                                kind: "image".into(),
+                                                x: (cur_x * 10.0).round() / 10.0,
+                                                y: (cur_y * 10.0).round() / 10.0,
+                                                w: (cur_w * 10.0).round() / 10.0,
+                                                h: (cur_h * 10.0).round() / 10.0,
+                                                text: String::new(),
+                                                src: Some(data_url),
+                                                shape: Some("rect".into()),
+                                                font_size: 16.0,
+                                                bold: false,
+                                                italic: false,
+                                                underline: false,
+                                                align: "center".into(),
+                                                color: "#111827".into(),
+                                                bg: None,
+                                                border_color: None,
+                                                border_radius: Some(6.0),
+                                                opacity: Some(1.0),
+                                                animation: "zoomPop".into(),
+                                                anim_delay: 0.05,
+                                                anim_duration: 0.45,
+                                            });
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         "sp" => {
                             in_sp = false;
                             let text = cur_lines.join("\n").trim().to_string();
@@ -280,7 +448,7 @@ pub fn import_pptx(path: &str) -> Result<DeckData, String> {
             background: bg,
             transition: "fade".into(),
             transition_duration: 0.45,
-            notes: String::new(),
+            notes: slide_notes,
             elements,
         });
     }
@@ -361,6 +529,10 @@ pub fn export_pptx(path: &str, deck: &DeckData) -> Result<String, String> {
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
+  <Default Extension="png" ContentType="image/png"/>
+  <Default Extension="jpg" ContentType="image/jpeg"/>
+  <Default Extension="gif" ContentType="image/gif"/>
+  <Default Extension="webp" ContentType="image/webp"/>
   <Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>
   <Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>
   <Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>
@@ -450,18 +622,16 @@ pub fn export_pptx(path: &str, deck: &DeckData) -> Result<String, String> {
     zip.start_file("ppt/theme/theme1.xml", opts).map_err(|e| e.to_string())?;
     zip.write_all(theme_xml.as_bytes()).map_err(|e| e.to_string())?;
 
-    let slide_rels = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>
-</Relationships>"#;
-
     let canvas_w: f64 = 12_192_000.0;
     let canvas_h: f64 = 6_858_000.0;
+    let mut media_counter: usize = 0;
 
     for (idx, slide) in deck.slides.iter().enumerate() {
         let s_num = idx + 1;
         let bg_hex = extract_hex6(&slide.background, "FFFFFF");
         let mut shapes_xml = String::new();
+        let mut extra_rels = String::new();
+        let mut next_rid: usize = 2;
 
         for (eidx, el) in slide.elements.iter().enumerate() {
             let sp_id = eidx + 2;
@@ -469,6 +639,31 @@ pub fn export_pptx(path: &str, deck: &DeckData) -> Result<String, String> {
             let y = ((el.y / 100.0) * canvas_h).max(0.0) as i64;
             let w = ((el.w / 100.0) * canvas_w).max(100_000.0) as i64;
             let h = ((el.h / 100.0) * canvas_h).max(100_000.0) as i64;
+
+            if el.kind == "image" {
+                if let Some(src) = el.src.as_deref() {
+                    if let Some((ext, bytes)) = parse_data_url_image(src) {
+                        media_counter += 1;
+                        let media_name = format!("image{media_counter}.{ext}");
+                        zip.start_file(format!("ppt/media/{media_name}"), opts).map_err(|e| e.to_string())?;
+                        zip.write_all(&bytes).map_err(|e| e.to_string())?;
+                        let rid = format!("rId{next_rid}");
+                        next_rid += 1;
+                        extra_rels.push_str(&format!(
+                            r#"<Relationship Id="{rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/{media_name}"/>"#
+                        ));
+                        shapes_xml.push_str(&format!(
+                            r#"<p:pic>
+  <p:nvPicPr><p:cNvPr id="{sp_id}" name="Image {sp_id}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>
+  <p:blipFill><a:blip r:embed="{rid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>
+  <p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>
+</p:pic>"#
+                        ));
+                        continue;
+                    }
+                }
+            }
+
             let geom = match el.shape.as_deref() {
                 Some("circle") => "ellipse",
                 Some("rounded") | Some("pill") => "roundRect",
@@ -536,8 +731,15 @@ pub fn export_pptx(path: &str, deck: &DeckData) -> Result<String, String> {
         zip.start_file(format!("ppt/slides/slide{s_num}.xml"), opts).map_err(|e| e.to_string())?;
         zip.write_all(slide_xml.as_bytes()).map_err(|e| e.to_string())?;
 
+        let slide_rels_xml = format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>
+  {extra_rels}
+</Relationships>"#
+        );
         zip.start_file(format!("ppt/slides/_rels/slide{s_num}.xml.rels"), opts).map_err(|e| e.to_string())?;
-        zip.write_all(slide_rels.as_bytes()).map_err(|e| e.to_string())?;
+        zip.write_all(slide_rels_xml.as_bytes()).map_err(|e| e.to_string())?;
     }
 
     zip.finish().map_err(|e| e.to_string())?;
@@ -622,30 +824,56 @@ mod tests {
                 transition: "fade".into(),
                 transition_duration: 0.45,
                 notes: "Ghi chú diễn giả".into(),
-                elements: vec![SlideElement {
-                    id: "e1".into(),
-                    kind: "text".into(),
-                    x: 8.0,
-                    y: 20.0,
-                    w: 84.0,
-                    h: 25.0,
-                    text: "Xin chào MrOffice Slide".into(),
-                    src: None,
-                    shape: Some("rounded".into()),
-                    font_size: 40.0,
-                    bold: true,
-                    italic: false,
-                    underline: false,
-                    align: "center".into(),
-                    color: "#ffffff".into(),
-                    bg: Some("#ea580c".into()),
-                    border_color: None,
-                    border_radius: Some(12.0),
-                    opacity: Some(1.0),
-                    animation: "flyUp".into(),
-                    anim_delay: 0.1,
-                    anim_duration: 0.5,
-                }],
+                elements: vec![
+                    SlideElement {
+                        id: "e1".into(),
+                        kind: "text".into(),
+                        x: 8.0,
+                        y: 20.0,
+                        w: 84.0,
+                        h: 25.0,
+                        text: "Xin chào MrOffice Slide".into(),
+                        src: None,
+                        shape: Some("rounded".into()),
+                        font_size: 40.0,
+                        bold: true,
+                        italic: false,
+                        underline: false,
+                        align: "center".into(),
+                        color: "#ffffff".into(),
+                        bg: Some("#ea580c".into()),
+                        border_color: None,
+                        border_radius: Some(12.0),
+                        opacity: Some(1.0),
+                        animation: "flyUp".into(),
+                        anim_delay: 0.1,
+                        anim_duration: 0.5,
+                    },
+                    SlideElement {
+                        id: "e2".into(),
+                        kind: "image".into(),
+                        x: 35.0,
+                        y: 52.0,
+                        w: 30.0,
+                        h: 30.0,
+                        text: String::new(),
+                        src: Some("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==".into()),
+                        shape: Some("rect".into()),
+                        font_size: 16.0,
+                        bold: false,
+                        italic: false,
+                        underline: false,
+                        align: "center".into(),
+                        color: "#111827".into(),
+                        bg: None,
+                        border_color: None,
+                        border_radius: Some(6.0),
+                        opacity: Some(1.0),
+                        animation: "zoomPop".into(),
+                        anim_delay: 0.1,
+                        anim_duration: 0.5,
+                    },
+                ],
             }],
         }
     }
@@ -673,12 +901,16 @@ mod tests {
         let html_content = fs::read_to_string(&html_path).unwrap();
         assert!(html_content.contains("Xin chào MrOffice Slide"));
 
-        // Verify roundtrip PPTX import
+        // Verify roundtrip PPTX import (text + embedded image)
         let imported = open_deck(pptx_path.to_str().unwrap()).unwrap();
         assert_eq!(imported.slides.len(), 1);
         assert!(imported.slides[0]
             .elements
             .iter()
             .any(|e| e.text.contains("Xin chào MrOffice Slide")));
+        assert!(imported.slides[0]
+            .elements
+            .iter()
+            .any(|e| e.kind == "image" && e.src.as_deref().unwrap_or("").starts_with("data:image/png;base64,")));
     }
 }

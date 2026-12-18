@@ -321,14 +321,45 @@
 
 .resize-handle {
   position: absolute;
-  right: -5px;
-  bottom: -5px;
-  width: 11px;
-  height: 11px;
+  width: 10px;
+  height: 10px;
   border-radius: 2px;
   background: var(--accent);
   border: 1.5px solid #fff;
-  cursor: nwse-resize;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  z-index: 12;
+}
+.resize-handle.rh-nw { left: -5px; top: -5px; cursor: nwse-resize; }
+.resize-handle.rh-n  { left: 50%; top: -5px; transform: translateX(-50%); cursor: ns-resize; }
+.resize-handle.rh-ne { right: -5px; top: -5px; cursor: nesw-resize; }
+.resize-handle.rh-e  { right: -5px; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
+.resize-handle.rh-se { right: -5px; bottom: -5px; cursor: nwse-resize; }
+.resize-handle.rh-s  { left: 50%; bottom: -5px; transform: translateX(-50%); cursor: ns-resize; }
+.resize-handle.rh-sw { left: -5px; bottom: -5px; cursor: nesw-resize; }
+.resize-handle.rh-w  { left: -5px; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
+
+.slide-print-deck {
+  display: none;
+}
+
+@media print {
+  .slide-workspace,
+  .slide-statusbar {
+    display: none !important;
+  }
+  .slide-print-deck {
+    display: block !important;
+  }
+  .slide-print-page {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    page-break-after: always;
+    break-after: page;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
 }
 
 .notes-bar {
