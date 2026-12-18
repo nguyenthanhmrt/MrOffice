@@ -70,7 +70,26 @@ function shiftFormulaRefs(formula: string, dRow: number, dCol: number): string {
   });
 }
 
-/** Smart Excel-style Auto-Fill value generator (formulas, 2-cell series, STT numbers, text+number suffixes). */
+function parseVnDateStr(s: string): Date | null {
+  const m = s.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!m) return null;
+  const d = parseInt(m[1], 10);
+  const mo = parseInt(m[2], 10);
+  const y = parseInt(m[3], 10);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || y < 1900 || y > 2999) return null;
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+  return dt;
+}
+
+function formatVnDateObj(dt: Date): string {
+  const dd = String(dt.getUTCDate()).padStart(2, "0");
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const yyyy = dt.getUTCFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+/** Smart Office-style Auto-Fill value generator (formulas, dates, 2-cell series, STT numbers, text+number suffixes). */
 function computeSmartFillValue(
   srcSeries: string[],
   stepIndex: number, // 1, 2, 3... past the end of srcSeries
@@ -88,6 +107,18 @@ function computeSmartFillValue(
     return shiftFormulaRefs(baseRaw, dRow, dCol);
   }
   if (copyOnly) return baseRaw;
+
+  // Date series (dd/mm/yyyy): multi-cell step or single-cell +1 day
+  const parsedDates = srcSeries.map(parseVnDateStr);
+  if (parsedDates.every((d): d is Date => d !== null)) {
+    const lastDate = parsedDates[n - 1];
+    const dayStep =
+      n >= 2
+        ? Math.round((parsedDates[n - 1].getTime() - parsedDates[n - 2].getTime()) / 86400000)
+        : 1;
+    const nextDate = new Date(lastDate.getTime() + dayStep * stepIndex * 86400000);
+    return formatVnDateObj(nextDate);
+  }
 
   // Multi-cell numeric series (e.g. 1, 2 -> 3, 4; 10, 20 -> 30, 40; 01, 02 -> 03, 04)
   if (n >= 2) {
@@ -265,6 +296,7 @@ export function SheetModule({
   const [activePos, setActivePos] = useState<{ r: number; c: number }>({ r: 0, c: 0 });
   const [selEnd, setSelEnd] = useState<{ r: number; c: number }>({ r: 0, c: 0 });
   const [draggingSel, setDraggingSel] = useState(false);
+  const headerDragRef = useRef<{ kind: "col" | "row"; start: number } | null>(null);
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState("");
   const [acIdx, setAcIdx] = useState(0);
@@ -323,7 +355,7 @@ export function SheetModule({
   const [findIdx, setFindIdx] = useState(0);
   const [undoSnapshot, setUndoSnapshot] = useState<SheetData | null>(null);
   const [statusMsg, setStatusMsg] = useState(() =>
-    lang === "en" ? "Ready — 58 Formula Functions" : "Sẵn sàng — 58 hàm tính toán"
+    lang === "en" ? "Ready — 69 Formula Functions" : "Sẵn sàng — 69 hàm tính toán"
   );
 
   useEffect(() => {
@@ -548,11 +580,35 @@ export function SheetModule({
     const c1 = Math.min(activePos.c, selEnd.c);
     const c2 = Math.max(activePos.c, selEnd.c);
     await updateCurrentSheet((s) => {
-      for (let r = r1; r <= r2; r++) {
-        for (let c = c1; c <= c2; c++) {
-          const k = cellKey(r, c);
-          const prev: CellData = s.cells[k] ?? { raw: "", display: "", style: { bold: false, italic: false } };
-          s.cells[k] = { ...prev, style: { ...prev.style, ...patch } };
+      if (r2 - r1 > 100) {
+        // Fast whole-column / whole-sheet styling: style all existing cells in range + top working rows
+        let maxUsedRow = 0;
+        for (const k of Object.keys(s.cells)) {
+          const m = k.match(/^([A-Z]+)(\d+)$/);
+          if (!m) continue;
+          const cc = colLetterToIdx(m[1]);
+          const rr = parseInt(m[2], 10) - 1;
+          if (rr >= r1 && rr <= r2 && cc >= c1 && cc <= c2) {
+            if (rr > maxUsedRow) maxUsedRow = rr;
+            const prev = s.cells[k];
+            s.cells[k] = { ...prev, style: { ...prev.style, ...patch } };
+          }
+        }
+        const fillLimit = Math.min(r2, Math.max(maxUsedRow + 25, 80));
+        for (let r = r1; r <= fillLimit; r++) {
+          for (let c = c1; c <= c2; c++) {
+            const k = cellKey(r, c);
+            const prev: CellData = s.cells[k] ?? { raw: "", display: "", style: { bold: false, italic: false } };
+            s.cells[k] = { ...prev, style: { ...prev.style, ...patch } };
+          }
+        }
+      } else {
+        for (let r = r1; r <= r2; r++) {
+          for (let c = c1; c <= c2; c++) {
+            const k = cellKey(r, c);
+            const prev: CellData = s.cells[k] ?? { raw: "", display: "", style: { bold: false, italic: false } };
+            s.cells[k] = { ...prev, style: { ...prev.style, ...patch } };
+          }
         }
       }
       return s;
@@ -686,10 +742,11 @@ export function SheetModule({
     [updateCurrentSheet, t]
   );
 
-  // Global mouseup so dragging a formula range, fill handle, or selection never gets stuck
+  // Global mouseup so dragging a formula range, fill handle, header, or selection never gets stuck
   useEffect(() => {
     const onWinMouseUp = () => {
       setDraggingSel(false);
+      headerDragRef.current = null;
       if (fillDragRef.current) {
         const fd = fillDragRef.current;
         setFillDrag(null);
@@ -892,23 +949,42 @@ export function SheetModule({
     const r2 = Math.max(activePos.r, selEnd.r);
     const c1 = Math.min(activePos.c, selEnd.c);
     const c2 = Math.max(activePos.c, selEnd.c);
+    const totalCells = (r2 - r1 + 1) * (c2 - c1 + 1);
+    let clearedCount = 0;
     await updateCurrentSheet((s) => {
-      for (let r = r1; r <= r2; r++) {
-        for (let c = c1; c <= c2; c++) {
-          const k = cellKey(r, c);
+      if (totalCells > 500) {
+        for (const k of Object.keys(s.cells)) {
+          const m = k.match(/^([A-Z]+)(\d+)$/);
+          if (!m) continue;
+          const c = colLetterToIdx(m[1]);
+          const r = parseInt(m[2], 10) - 1;
+          if (r < r1 || r > r2 || c < c1 || c > c2) continue;
           const prev = s.cells[k];
-          if (!prev) continue;
+          clearedCount++;
           if (!prev.style.bg && !prev.style.bold && !prev.style.italic) {
             delete s.cells[k];
           } else {
             s.cells[k] = { ...prev, raw: "", display: "" };
           }
         }
+      } else {
+        for (let r = r1; r <= r2; r++) {
+          for (let c = c1; c <= c2; c++) {
+            const k = cellKey(r, c);
+            const prev = s.cells[k];
+            if (!prev) continue;
+            clearedCount++;
+            if (!prev.style.bg && !prev.style.bold && !prev.style.italic) {
+              delete s.cells[k];
+            } else {
+              s.cells[k] = { ...prev, raw: "", display: "" };
+            }
+          }
+        }
       }
       return s;
     }, true);
-    const count = (r2 - r1 + 1) * (c2 - c1 + 1);
-    if (count > 1) setStatusMsg(t(`Đã xóa nội dung ${count} ô`, `Cleared ${count} cells`));
+    if (clearedCount > 1) setStatusMsg(t(`Đã xóa nội dung ${clearedCount} ô`, `Cleared ${clearedCount} cells`));
   }, [activePos, selEnd, updateCurrentSheet, t]);
 
   const handleCutSelection = useCallback(async () => {
@@ -1063,11 +1139,42 @@ export function SheetModule({
     }
   }, [findMatches]);
 
+  const handleInsertCurrentDateOrTime = useCallback(
+    async (mode: "date" | "time") => {
+      const now = new Date();
+      const dd = String(now.getDate()).padStart(2, "0");
+      const mm = String(now.getMonth() + 1).padStart(2, "0");
+      const yyyy = now.getFullYear();
+      const hh = String(now.getHours()).padStart(2, "0");
+      const mi = String(now.getMinutes()).padStart(2, "0");
+      const ss = String(now.getSeconds()).padStart(2, "0");
+      const val = mode === "date" ? `${dd}/${mm}/${yyyy}` : `${hh}:${mi}:${ss}`;
+      const fmt: CellStyle["num_format"] = mode === "date" ? "date_vn" : "time_vn";
+      const k = cellKey(activePos.r, activePos.c);
+      await updateCurrentSheet((s) => {
+        const prev = s.cells[k] ?? { raw: "", display: "", style: { bold: false, italic: false } };
+        s.cells[k] = { raw: val, display: val, style: { ...prev.style, num_format: fmt, align: "center" } };
+        return s;
+      }, true);
+      setStatusMsg(
+        mode === "date"
+          ? t(`Đã chèn ngày hôm nay (${val}) — Ctrl+;`, `Inserted today's date (${val}) — Ctrl+;`)
+          : t(`Đã chèn giờ hiện tại (${val}) — Ctrl+Shift+;`, `Inserted current time (${val}) — Ctrl+Shift+;`)
+      );
+    },
+    [activePos, updateCurrentSheet, t]
+  );
+
   useEffect(() => {
     if (!active) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.key.toLowerCase() === "s") { e.preventDefault(); handleSave(); return; }
       if (e.ctrlKey && e.key.toLowerCase() === "f") { e.preventDefault(); setFindOpen(true); return; }
+      if (e.ctrlKey && !editing && (e.key === ";" || e.key === ":" || e.code === "Semicolon")) {
+        e.preventDefault();
+        handleInsertCurrentDateOrTime(e.shiftKey || e.key === ":" ? "time" : "date");
+        return;
+      }
       if (e.ctrlKey && e.key.toLowerCase() === "z" && !editing) { e.preventDefault(); handleUndo(); return; }
       if (e.ctrlKey && e.key.toLowerCase() === "y" && !editing) { e.preventDefault(); handleRedo(); return; }
       if (e.ctrlKey && e.key.toLowerCase() === "c" && !editing) { e.preventDefault(); handleCopySelection(); return; }
@@ -1086,7 +1193,7 @@ export function SheetModule({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [active, editing, sheet.rows, sheet.cols, activePos, activeCell, handleSave, handleUndo, handleRedo, handleCopySelection, handleCutSelection, handlePasteSelection, handleClearSelection, startEditing]);
+  }, [active, editing, sheet.rows, sheet.cols, activePos, activeCell, handleSave, handleUndo, handleRedo, handleCopySelection, handleCutSelection, handlePasteSelection, handleClearSelection, handleInsertCurrentDateOrTime, startEditing]);
 
   const selStats = useMemo(() => {
     const r1 = Math.min(activePos.r, selEnd.r);
@@ -1108,6 +1215,7 @@ export function SheetModule({
   }, [activePos, selEnd, sheet.cells]);
 
   const startColResize = (col: number) => (e: React.MouseEvent) => {
+    e.stopPropagation();
     e.preventDefault();
     const startX = e.clientX;
     const startW = sheet.col_widths[col] ?? 110;
@@ -1122,6 +1230,26 @@ export function SheetModule({
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
   };
+
+  const autoFitColumn = useCallback(
+    (col: number) => {
+      let maxLen = 6;
+      for (const [k, cell] of Object.entries(sheet.cells)) {
+        const m = k.match(/^([A-Z]+)(\d+)$/);
+        if (!m || colLetterToIdx(m[1]) !== col) continue;
+        const len = (cell.display || cell.raw || "").length;
+        if (len > maxLen) maxLen = len;
+      }
+      const nextW = Math.max(65, Math.min(360, maxLen * 8 + 26));
+      setWb((prev) => ({
+        ...prev,
+        sheets: prev.sheets.map((s, i) => (i === sheetIdx ? { ...s, col_widths: { ...s.col_widths, [col]: nextW } } : s)),
+      }));
+      setDirty(true);
+      setStatusMsg(t(`Đã tự động vừa độ rộng cột ${colToLetter(col)} (${nextW}px)`, `Auto-fitted column ${colToLetter(col)} (${nextW}px)`));
+    },
+    [sheet.cells, sheetIdx, t]
+  );
 
   const handleRunMacroCode = useCallback(
     (code: string) => {
@@ -1526,11 +1654,27 @@ export function SheetModule({
         <button type="button" className="btn btn-icon" onClick={() => applyStyleToSelection({ align: "center" })}><AlignCenter size={14} /></button>
         <button type="button" className="btn btn-icon" onClick={() => applyStyleToSelection({ align: "right" })}><AlignRight size={14} /></button>
 
-        <select className="input-field" value={activeCell?.style.num_format ?? "general"} onChange={(e) => applyStyleToSelection({ num_format: e.target.value as CellStyle["num_format"], align: e.target.value === "general" ? undefined : "right" })}>
+        <select
+          className="input-field"
+          value={activeCell?.style.num_format ?? "general"}
+          onChange={(e) => {
+            const fmt = e.target.value as CellStyle["num_format"];
+            const nextAlign =
+              fmt === "general"
+                ? undefined
+                : fmt === "date_vn" || fmt === "datetime_vn" || fmt === "time_vn"
+                  ? "center"
+                  : "right";
+            applyStyleToSelection({ num_format: fmt, align: nextAlign });
+          }}
+        >
           <option value="general">{t("Chung", "General")}</option>
           <option value="currency_vnd">{t("Tiền tệ (₫)", "Currency (₫)")}</option>
           <option value="percent">{t("Phần trăm (%)", "Percent (%)")}</option>
           <option value="number">{t("Số", "Number")}</option>
+          <option value="date_vn">{t("Ngày (dd/mm/yyyy)", "Date (dd/mm/yyyy)")}</option>
+          <option value="datetime_vn">{t("Ngày giờ (dd/mm/yyyy HH:mm)", "DateTime (dd/mm/yyyy HH:mm)")}</option>
+          <option value="time_vn">{t("Giờ (HH:mm:ss)", "Time (HH:mm:ss)")}</option>
         </select>
 
         <input type="color" title={t("Màu nền ô", "Fill")} defaultValue="#fef9c3" onChange={(e) => applyStyleToSelection({ bg: e.target.value })} style={{ width: 24, height: 24, padding: 1, border: "1px solid var(--border)", borderRadius: 4 }} />
@@ -1545,7 +1689,7 @@ export function SheetModule({
 
         <span className="office-sep" />
 
-        <button type="button" className="btn" onClick={() => setFormulaModalOpen(true)}><FunctionSquare size={14} /> {t("Hàm (62)", "Fn (62)")}</button>
+        <button type="button" className="btn" onClick={() => setFormulaModalOpen(true)}><FunctionSquare size={14} /> {t("Hàm (69)", "Fn (69)")}</button>
         <button type="button" className={`btn ${macroOpen ? "btn-primary" : ""}`} onClick={() => { setMacroOpen((v) => !v); setAiOpen(false); }}><Code2 size={14} /> Macro</button>
         <button type="button" className="btn" onClick={() => setPivotOpen(true)}><Table2 size={14} /> Pivot</button>
         <button type="button" className="btn" onClick={() => setChartOpen(true)}><BarChart3 size={14} /> {t("Biểu đồ", "Chart")}</button>
@@ -1586,7 +1730,7 @@ export function SheetModule({
           className="btn btn-icon"
           style={{ fontStyle: "italic", fontWeight: 800, color: "var(--accent)", height: 26, minWidth: 28 }}
           onMouseDown={(e) => { e.preventDefault(); setFormulaModalOpen(true); }}
-          title={t("Thư viện 58 Hàm Excel", "58 Excel Functions")}
+          title={t("Thư viện 69 Hàm tính toán", "69 Spreadsheet Functions")}
         >
           fx
         </button>
@@ -1595,7 +1739,7 @@ export function SheetModule({
           className="input-field"
           style={{ flex: 1, fontFamily: "Consolas, monospace" }}
           value={editing ? editValue : activeCell?.raw ?? ""}
-          placeholder={t("Nhập giá trị hoặc gõ dấu = để hiện 58 hàm Excel & kéo chọn vùng ô...", "Enter value or type = for 58 Excel functions & drag-select ranges...")}
+          placeholder={t("Nhập giá trị hoặc gõ dấu = để hiện 69 hàm tính toán • Ctrl+; chèn ngày hôm nay • Ctrl+Shift+; chèn giờ", "Enter value or type = for 69 functions • Ctrl+; today • Ctrl+Shift+; time")}
           onFocus={() => {
             lastEditorRef.current = "formula";
             if (!editing) {
@@ -1758,13 +1902,72 @@ export function SheetModule({
           <table className="sheet-table">
             <thead>
               <tr>
-                <th className="corner-cell" />
-                {Array.from({ length: sheet.cols }, (_, c) => (
-                  <th key={c} style={{ width: sheet.col_widths[c] ?? 110 }}>
-                    {colToLetter(c)}
-                    <div className="col-resizer" onMouseDown={startColResize(c)} />
-                  </th>
-                ))}
+                <th
+                  className="corner-cell"
+                  title={t("Chọn toàn bộ bảng tính", "Select all cells")}
+                  onClick={() => {
+                    setCtxMenu(null);
+                    if (editing) finishEditing(true, false);
+                    setActivePos({ r: 0, c: 0 });
+                    setSelEnd({ r: sheet.rows - 1, c: sheet.cols - 1 });
+                    setStatusMsg(t("Đã chọn toàn bộ bảng tính", "Selected entire sheet"));
+                  }}
+                />
+                {Array.from({ length: sheet.cols }, (_, c) => {
+                  const hdrC1 = Math.min(activePos.c, selEnd.c);
+                  const hdrC2 = Math.max(activePos.c, selEnd.c);
+                  const colHighlighted = !isFormulaPickMode && c >= hdrC1 && c <= hdrC2;
+                  return (
+                    <th
+                      key={c}
+                      className={colHighlighted ? "hdr-selected" : undefined}
+                      style={{ width: sheet.col_widths[c] ?? 110 }}
+                      title={t(`Nhấp để chọn cả cột ${colToLetter(c)} • Chuột phải để thêm/xóa/Auto-Fit`, `Click to select column ${colToLetter(c)} • Right-click for options`)}
+                      onMouseDown={(e) => {
+                        setCtxMenu(null);
+                        if (e.button === 2) return;
+                        if (editing) finishEditing(true, false);
+                        if (e.shiftKey) {
+                          setSelEnd({ r: sheet.rows - 1, c });
+                        } else {
+                          headerDragRef.current = { kind: "col", start: c };
+                          setActivePos({ r: 0, c });
+                          setSelEnd({ r: sheet.rows - 1, c });
+                        }
+                      }}
+                      onMouseEnter={() => {
+                        if (headerDragRef.current?.kind === "col") {
+                          setActivePos({ r: 0, c: headerDragRef.current.start });
+                          setSelEnd({ r: sheet.rows - 1, c });
+                        }
+                      }}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        const alreadyWholeCol =
+                          Math.min(activePos.r, selEnd.r) === 0 &&
+                          Math.max(activePos.r, selEnd.r) === sheet.rows - 1 &&
+                          c >= hdrC1 &&
+                          c <= hdrC2;
+                        if (!alreadyWholeCol) {
+                          setActivePos({ r: 0, c });
+                          setSelEnd({ r: sheet.rows - 1, c });
+                        }
+                        setCtxMenu({ x: Math.min(e.clientX, window.innerWidth - 220), y: Math.min(e.clientY, window.innerHeight - 320), r: 0, c });
+                      }}
+                    >
+                      {colToLetter(c)}
+                      <div
+                        className="col-resizer"
+                        title={t("Kéo để đổi độ rộng • Nhấp đúp để tự động vừa chữ (Auto-Fit)", "Drag to resize • Double-click to Auto-Fit")}
+                        onMouseDown={startColResize(c)}
+                        onDoubleClick={(e) => {
+                          e.stopPropagation();
+                          autoFitColumn(c);
+                        }}
+                      />
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>
@@ -1793,9 +1996,48 @@ export function SheetModule({
                     }
                     if (!match) return null;
                   }
+                  const rowHdrSelected =
+                    !isFormulaPickMode &&
+                    r >= Math.min(activePos.r, selEnd.r) &&
+                    r <= Math.max(activePos.r, selEnd.r);
                   return (
                     <tr key={r} className={sheet.freeze_header && r === 0 ? "frozen-row" : undefined}>
-                      <th className="row-hdr">{r + 1}</th>
+                      <th
+                        className={`row-hdr ${rowHdrSelected ? "hdr-selected" : ""}`}
+                        title={t(`Nhấp để chọn cả dòng ${r + 1} • Chuột phải để chèn/xóa dòng`, `Click to select row ${r + 1} • Right-click for options`)}
+                        onMouseDown={(e) => {
+                          setCtxMenu(null);
+                          if (e.button === 2) return;
+                          if (editing) finishEditing(true, false);
+                          if (e.shiftKey) {
+                            setSelEnd({ r, c: sheet.cols - 1 });
+                          } else {
+                            headerDragRef.current = { kind: "row", start: r };
+                            setActivePos({ r, c: 0 });
+                            setSelEnd({ r, c: sheet.cols - 1 });
+                          }
+                        }}
+                        onMouseEnter={() => {
+                          if (headerDragRef.current?.kind === "row") {
+                            setActivePos({ r: headerDragRef.current.start, c: 0 });
+                            setSelEnd({ r, c: sheet.cols - 1 });
+                          }
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          const alreadyWholeRow =
+                            Math.min(activePos.c, selEnd.c) === 0 &&
+                            Math.max(activePos.c, selEnd.c) === sheet.cols - 1 &&
+                            rowHdrSelected;
+                          if (!alreadyWholeRow) {
+                            setActivePos({ r, c: 0 });
+                            setSelEnd({ r, c: sheet.cols - 1 });
+                          }
+                          setCtxMenu({ x: Math.min(e.clientX, window.innerWidth - 220), y: Math.min(e.clientY, window.innerHeight - 320), r, c: 0 });
+                        }}
+                      >
+                        {r + 1}
+                      </th>
                       {Array.from({ length: sheet.cols }, (_, c) => {
                         const rcKey = `${r}:${c}`;
                         if (!filterLower && mergeLookup.covered.has(rcKey)) return null;
@@ -2129,6 +2371,7 @@ export function SheetModule({
           <div style={{ height: 1, background: "var(--border)", margin: "3px 0" }} />
           <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setCtxMenu(null); handleInsertRow(ctxMenu.r); }}>+ {t("Chèn dòng phía trên", "Insert Row Above")}</button>
           <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12, color: "var(--danger)" }} onClick={() => { setCtxMenu(null); handleDeleteRow(ctxMenu.r); }}>− {t("Xóa dòng hiện tại", "Delete Row")}</button>
+          <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setCtxMenu(null); autoFitColumn(ctxMenu.c); }}>↔ {t(`Tự động vừa độ rộng cột ${colToLetter(ctxMenu.c)}`, `Auto-Fit Column ${colToLetter(ctxMenu.c)}`)}</button>
           <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setCtxMenu(null); handleInsertCol(ctxMenu.c); }}>+ {t("Chèn cột bên trái", "Insert Column Left")}</button>
           <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12, color: "var(--danger)" }} onClick={() => { setCtxMenu(null); handleDeleteCol(ctxMenu.c); }}>− {t("Xóa cột hiện tại", "Delete Column")}</button>
         </div>

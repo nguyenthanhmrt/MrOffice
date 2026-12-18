@@ -88,12 +88,32 @@
   font-weight: 600;
   font-size: 12px;
   text-align: center;
+  cursor: pointer;
+  transition: background-color 80ms ease, color 80ms ease;
+}
+
+.sheet-table thead th:hover,
+.sheet-table tbody th.row-hdr:hover {
+  background: var(--bg-hover, rgba(37, 99, 235, 0.08));
+}
+
+.sheet-table thead th.hdr-selected,
+.sheet-table tbody th.row-hdr.hdr-selected {
+  background: rgba(37, 99, 235, 0.18);
+  color: var(--accent);
+  font-weight: 800;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.sheet-table tbody th.row-hdr.hdr-selected {
+  box-shadow: inset -2px 0 0 var(--accent);
 }
 
 .sheet-table thead th.corner-cell {
   left: 0;
   z-index: 20;
   width: 44px;
+  cursor: pointer;
 }
 
 .sheet-table tbody th.row-hdr {
@@ -106,6 +126,8 @@
   font-size: 12px;
   text-align: center;
   width: 44px;
+  cursor: pointer;
+  transition: background-color 80ms ease, color 80ms ease;
 }
 
 .sheet-table tbody tr.frozen-row td,

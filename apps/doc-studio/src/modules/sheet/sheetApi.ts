@@ -6,7 +6,7 @@ export interface CellStyle {
   align?: "left" | "center" | "right" | null;
   bg?: string | null;
   color?: string | null;
-  num_format?: "general" | "currency_vnd" | "percent" | "number" | null;
+  num_format?: "general" | "currency_vnd" | "percent" | "number" | "date_vn" | "datetime_vn" | "time_vn" | null;
 }
 
 export interface CellData {

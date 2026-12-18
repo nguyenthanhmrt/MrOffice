@@ -101,7 +101,7 @@ pub fn open_workbook(path: &str) -> Result<WorkbookData, String> {
                                 Data::Int(i) => i.to_string(),
                                 Data::Bool(b) => if *b { "TRUE".into() } else { "FALSE".into() },
                                 Data::Error(e) => format!("{:?}", e),
-                                Data::DateTime(dt) => dt.to_string(),
+                                Data::DateTime(dt) => format!("{}", dt.as_f64()),
                                 Data::DateTimeIso(s) | Data::DurationIso(s) => s.clone(),
                             };
                             if !raw_str.is_empty() {
@@ -245,6 +245,9 @@ pub fn save_workbook(path: &str, wb: &mut WorkbookData, format: &str) -> Result<
                         Some("currency_vnd") => fmt = fmt.set_num_format("#,##0 \"₫\""),
                         Some("percent") => fmt = fmt.set_num_format("0.0%"),
                         Some("number") => fmt = fmt.set_num_format("#,##0.00"),
+                        Some("date_vn") => fmt = fmt.set_num_format("dd/mm/yyyy"),
+                        Some("datetime_vn") => fmt = fmt.set_num_format("dd/mm/yyyy hh:mm"),
+                        Some("time_vn") => fmt = fmt.set_num_format("hh:mm:ss"),
                         _ => {}
                     }
 
@@ -319,6 +322,17 @@ fn normalize_xlsx_argb(val: &str) -> Option<String> {
 fn classify_xlsx_num_format(num_fmt_id: u32, custom_code: Option<&str>) -> Option<String> {
     if let Some(code) = custom_code {
         let lower = code.to_lowercase();
+        let has_date = lower.contains("yy") || (lower.contains("dd") && lower.contains("mm"));
+        let has_time = lower.contains("hh") || lower.contains("h:mm") || lower.contains("mm:ss");
+        if has_date && has_time {
+            return Some("datetime_vn".to_string());
+        }
+        if has_date {
+            return Some("date_vn".to_string());
+        }
+        if has_time {
+            return Some("time_vn".to_string());
+        }
         if lower.contains('₫') || lower.contains("vnd") || lower.contains('$') {
             return Some("currency_vnd".to_string());
         }
@@ -330,6 +344,9 @@ fn classify_xlsx_num_format(num_fmt_id: u32, custom_code: Option<&str>) -> Optio
         }
     }
     match num_fmt_id {
+        14..=17 => Some("date_vn".to_string()),
+        18..=21 | 45..=47 => Some("time_vn".to_string()),
+        22 => Some("datetime_vn".to_string()),
         9 | 10 => Some("percent".to_string()),
         3 | 4 | 37 | 38 | 39 | 40 => Some("number".to_string()),
         5 | 6 | 7 | 8 | 41 | 42 | 43 | 44 => Some("currency_vnd".to_string()),

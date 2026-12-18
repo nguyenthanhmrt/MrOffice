@@ -7,7 +7,7 @@ export interface FormulaDoc {
 }
 
 export const FORMULA_CATEGORIES: Array<{ id: FormulaDoc["category"] | "all"; vi: string; en: string }> = [
-  { id: "all", vi: "Tất cả (62)", en: "All (62)" },
+  { id: "all", vi: "Tất cả (69)", en: "All (69)" },
   { id: "stt", vi: "Số thứ tự (STT)", en: "Serial / Index" },
   { id: "math", vi: "Toán học", en: "Math" },
   { id: "stat", vi: "Thống kê", en: "Statistics" },
@@ -93,11 +93,18 @@ export const FORMULA_CATALOG: FormulaDoc[] = [
   { name: "VALUE", category: "text", syntax: "=VALUE(A2)", descVi: "Chuyển chuỗi số thành số thực.", descEn: "Converts a text string to a number." },
   // Date
   { name: "TODAY", category: "date", syntax: "=TODAY()", descVi: "Ngày hiện tại (dd/mm/yyyy).", descEn: "Current date (dd/mm/yyyy)." },
-  { name: "NOW", category: "date", syntax: "=NOW()", descVi: "Ngày và giờ hiện tại.", descEn: "Current date and time." },
-  { name: "YEAR", category: "date", syntax: "=YEAR(A2)", descVi: "Lấy năm từ chuỗi ngày.", descEn: "Extracts the year from a date." },
-  { name: "MONTH", category: "date", syntax: "=MONTH(A2)", descVi: "Lấy tháng (1-12) từ chuỗi ngày.", descEn: "Extracts the month (1-12) from a date." },
-  { name: "DAY", category: "date", syntax: "=DAY(A2)", descVi: "Lấy ngày trong tháng từ chuỗi ngày.", descEn: "Extracts the day of month." },
+  { name: "NOW", category: "date", syntax: "=NOW()", descVi: "Ngày và giờ hiện tại (dd/mm/yyyy HH:mm).", descEn: "Current date and time." },
+  { name: "DATE", category: "date", syntax: "=DATE(2026, 12, 18)", descVi: "Tạo giá trị ngày chính xác từ Năm, Tháng, Ngày.", descEn: "Creates a date from year, month, day." },
+  { name: "TIME", category: "date", syntax: "=TIME(14, 30, 0)", descVi: "Tạo giá trị giờ chính xác từ Giờ, Phút, Giây.", descEn: "Creates a time from hour, minute, second." },
+  { name: "YEAR", category: "date", syntax: "=YEAR(A2)", descVi: "Lấy năm từ ngày.", descEn: "Extracts the year from a date." },
+  { name: "MONTH", category: "date", syntax: "=MONTH(A2)", descVi: "Lấy tháng (1-12) từ ngày.", descEn: "Extracts the month (1-12) from a date." },
+  { name: "DAY", category: "date", syntax: "=DAY(A2)", descVi: "Lấy ngày trong tháng.", descEn: "Extracts the day of month." },
+  { name: "HOUR", category: "date", syntax: "=HOUR(A2)", descVi: "Lấy giờ (0-23) từ thời gian.", descEn: "Extracts hour (0-23) from time." },
+  { name: "MINUTE", category: "date", syntax: "=MINUTE(A2)", descVi: "Lấy phút (0-59) từ thời gian.", descEn: "Extracts minute (0-59) from time." },
+  { name: "SECOND", category: "date", syntax: "=SECOND(A2)", descVi: "Lấy giây (0-59) từ thời gian.", descEn: "Extracts second (0-59) from time." },
   { name: "WEEKDAY", category: "date", syntax: "=WEEKDAY(A2)", descVi: "Thứ trong tuần (1=CN, 2=T2...7=T7).", descEn: "Day of week (1=Sun..7=Sat)." },
+  { name: "EDATE", category: "date", syntax: "=EDATE(A2, 3)", descVi: "Cộng/trừ số tháng từ ngày bắt đầu.", descEn: "Adds or subtracts months from a date." },
+  { name: "EOMONTH", category: "date", syntax: "=EOMONTH(A2, 0)", descVi: "Lấy ngày cuối cùng của tháng.", descEn: "Last day of the month after offset." },
   { name: "DATEDIF", category: "date", syntax: '=DATEDIF("01/01/2026", TODAY(), "D")', descVi: "Khoảng cách giữa 2 ngày (D/M/Y).", descEn: "Difference between two dates (D/M/Y)." },
   // Financial
   { name: "PMT", category: "finance", syntax: "=PMT(0.08/12, 60, -500000000)", descVi: "Tính tiền trả góp định kỳ (lãi suất, kỳ, vốn).", descEn: "Periodic loan payment (rate, nper, pv)." },
@@ -153,6 +160,10 @@ export const FORMULA_PARAMS: Record<string, { vi: string[]; en: string[] }> = {
   SUBSTITUTE: { vi: ["chuỗi_gốc", "đoạn_cũ", "đoạn_mới"], en: ["text", "old_text", "new_text"] },
   REPLACE: { vi: ["chuỗi_gốc", "vị_trí_bắt_đầu", "số_ký_tự_thay", "chuỗi_mới"], en: ["old_text", "start_num", "num_chars", "new_text"] },
   REPT: { vi: ["chuỗi_lặp", "số_lần_lặp"], en: ["text", "number_times"] },
+  DATE: { vi: ["năm (vd 2026)", "tháng (1-12)", "ngày (1-31)"], en: ["year", "month", "day"] },
+  TIME: { vi: ["giờ (0-23)", "phút (0-59)", "giây (0-59)"], en: ["hour", "minute", "second"] },
+  EDATE: { vi: ["ngày_bắt_đầu", "số_tháng_cộng_trừ"], en: ["start_date", "months"] },
+  EOMONTH: { vi: ["ngày_bắt_đầu", "số_tháng (0 = cuối tháng này)"], en: ["start_date", "months"] },
   DATEDIF: { vi: ["ngày_bắt_đầu", "ngày_kết_thúc", "đơn_vị (\"D\"/\"M\"/\"Y\")"], en: ["start_date", "end_date", "unit (\"D\"/\"M\"/\"Y\")"] },
   PMT: { vi: ["lãi_suất_mỗi_kỳ (vd 0.08/12)", "tổng_số_kỳ (tháng)", "số_tiền_vay (âm)"], en: ["rate", "nper", "pv"] },
   FV: { vi: ["lãi_suất_mỗi_kỳ", "số_kỳ", "tiền_gửi_mỗi_kỳ", "[vốn_ban_đầu]"], en: ["rate", "nper", "pmt", "[pv]"] },

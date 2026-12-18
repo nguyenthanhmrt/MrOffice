@@ -86,15 +86,91 @@ fn format_with_thousands(n: f64, decimals: usize, sep: char, dec: char) -> Strin
     }
 }
 
+fn excel_serial_to_date_hms(serial: f64) -> Option<(NaiveDate, u32, u32, u32)> {
+    if !serial.is_finite() || serial < 0.0 || serial > 2_958_465.0 {
+        return None;
+    }
+    let epoch = NaiveDate::from_ymd_opt(1899, 12, 30)?;
+    let days = serial.floor() as i64;
+    let frac = (serial - serial.floor()).max(0.0);
+    let total_secs = (frac * 86_400.0).round() as u32;
+    let extra_days = (total_secs / 86_400) as i64;
+    let rem = total_secs % 86_400;
+    let date = epoch.checked_add_signed(chrono::Duration::days(days + extra_days))?;
+    Some((date, rem / 3600, (rem % 3600) / 60, rem % 60))
+}
+
+fn parse_time_hms(s: &str) -> Option<(u32, u32, u32)> {
+    let t = s.trim();
+    if t.is_empty() {
+        let now = Local::now();
+        return Some((now.hour(), now.minute(), now.second()));
+    }
+    if let Ok(serial) = t.replace(',', "").parse::<f64>() {
+        if let Some((_, h, m, sec)) = excel_serial_to_date_hms(serial) {
+            return Some((h, m, sec));
+        }
+    }
+    // Extract time part after space or 'T' if datetime string
+    let time_part = t
+        .split(|c| c == ' ' || c == 'T')
+        .find(|p| p.contains(':'))
+        .unwrap_or(t);
+    let parts: Vec<&str> = time_part.split(':').collect();
+    if parts.len() >= 2 {
+        let h = parts[0].trim().parse::<u32>().ok()?;
+        let m = parts[1].trim().parse::<u32>().ok()?;
+        let sec = parts.get(2).and_then(|v| v.split('.').next()?.trim().parse::<u32>().ok()).unwrap_or(0);
+        if h < 24 && m < 60 && sec < 60 {
+            return Some((h, m, sec));
+        }
+    }
+    None
+}
+
 pub fn format_val_with_style(val: &Val, style: &CellStyle) -> String {
-    match val {
-        Val::Num(n) => match style.num_format.as_deref() {
-            Some("currency_vnd") => format!("{} ₫", format_with_thousands(*n, 0, '.', ',')),
-            Some("percent") => format!("{}%", format_plain_num(*n * 100.0)),
-            Some("number") => format_with_thousands(*n, 2, ',', '.'),
-            _ => format_plain_num(*n),
+    match style.num_format.as_deref() {
+        Some("date_vn") => match val {
+            Val::Num(n) => excel_serial_to_date_hms(*n)
+                .map(|(d, _, _, _)| d.format("%d/%m/%Y").to_string())
+                .unwrap_or_else(|| format_plain_num(*n)),
+            Val::Text(s) => parse_date_arg(s)
+                .map(|d| d.format("%d/%m/%Y").to_string())
+                .unwrap_or_else(|| s.clone()),
+            _ => val.as_text(),
         },
-        _ => val.as_text(),
+        Some("datetime_vn") => match val {
+            Val::Num(n) => excel_serial_to_date_hms(*n)
+                .map(|(d, h, m, _)| format!("{} {:02}:{:02}", d.format("%d/%m/%Y"), h, m))
+                .unwrap_or_else(|| format_plain_num(*n)),
+            Val::Text(s) => {
+                if let Some(d) = parse_date_arg(s) {
+                    let (h, m, _) = parse_time_hms(s).unwrap_or((0, 0, 0));
+                    format!("{} {:02}:{:02}", d.format("%d/%m/%Y"), h, m)
+                } else {
+                    s.clone()
+                }
+            }
+            _ => val.as_text(),
+        },
+        Some("time_vn") => match val {
+            Val::Num(n) => excel_serial_to_date_hms(*n)
+                .map(|(_, h, m, s)| format!("{:02}:{:02}:{:02}", h, m, s))
+                .unwrap_or_else(|| format_plain_num(*n)),
+            Val::Text(s) => parse_time_hms(s)
+                .map(|(h, m, sec)| format!("{:02}:{:02}:{:02}", h, m, sec))
+                .unwrap_or_else(|| s.clone()),
+            _ => val.as_text(),
+        },
+        _ => match val {
+            Val::Num(n) => match style.num_format.as_deref() {
+                Some("currency_vnd") => format!("{} ₫", format_with_thousands(*n, 0, '.', ',')),
+                Some("percent") => format!("{}%", format_plain_num(*n * 100.0)),
+                Some("number") => format_with_thousands(*n, 2, ',', '.'),
+                _ => format_plain_num(*n),
+            },
+            _ => val.as_text(),
+        },
     }
 }
 
@@ -1343,6 +1419,28 @@ impl<'a> Evaluator<'a> {
             },
             // Date & Time
             "NOW" => Val::Text(Local::now().format("%d/%m/%Y %H:%M").to_string()),
+            "DATE" => {
+                let y = match first_val(0).as_num() { Ok(v) => v.round() as i32, Err(e) => return Val::Err(e) };
+                let m = match first_val(1).as_num() { Ok(v) => v.round() as i32, Err(e) => return Val::Err(e) };
+                let d = match first_val(2).as_num() { Ok(v) => v.round() as i32, Err(e) => return Val::Err(e) };
+                // Excel-compatible month/day overflow arithmetic
+                let total_months = y * 12 + (m - 1);
+                let norm_y = total_months.div_euclid(12);
+                let norm_m = (total_months.rem_euclid(12) + 1) as u32;
+                match NaiveDate::from_ymd_opt(norm_y, norm_m, 1)
+                    .and_then(|base| base.checked_add_signed(chrono::Duration::days((d - 1) as i64)))
+                {
+                    Some(dt) => Val::Text(dt.format("%d/%m/%Y").to_string()),
+                    None => Val::Err("#NUM!".to_string()),
+                }
+            }
+            "TIME" => {
+                let h = first_val(0).as_num().unwrap_or(0.0).round() as i64;
+                let m = first_val(1).as_num().unwrap_or(0.0).round() as i64;
+                let s = first_val(2).as_num().unwrap_or(0.0).round() as i64;
+                let total = (h * 3600 + m * 60 + s).rem_euclid(86_400);
+                Val::Text(format!("{:02}:{:02}:{:02}", total / 3600, (total % 3600) / 60, total % 60))
+            }
             "YEAR" => match parse_date_arg(&first_val(0).as_text()) {
                 Some(d) => Val::Num(d.year() as f64),
                 None => Val::Err("#VALUE!".to_string()),
@@ -1359,8 +1457,51 @@ impl<'a> Evaluator<'a> {
                 Some(d) => Val::Num((d.weekday().num_days_from_sunday() + 1) as f64),
                 None => Val::Err("#VALUE!".to_string()),
             },
-            "HOUR" => Val::Num(Local::now().hour() as f64),
-            "MINUTE" => Val::Num(Local::now().minute() as f64),
+            "HOUR" => {
+                let arg = if args.is_empty() { String::new() } else { first_val(0).as_text() };
+                match parse_time_hms(&arg) {
+                    Some((h, _, _)) => Val::Num(h as f64),
+                    None => Val::Err("#VALUE!".to_string()),
+                }
+            }
+            "MINUTE" => {
+                let arg = if args.is_empty() { String::new() } else { first_val(0).as_text() };
+                match parse_time_hms(&arg) {
+                    Some((_, m, _)) => Val::Num(m as f64),
+                    None => Val::Err("#VALUE!".to_string()),
+                }
+            }
+            "SECOND" => {
+                let arg = if args.is_empty() { String::new() } else { first_val(0).as_text() };
+                match parse_time_hms(&arg) {
+                    Some((_, _, s)) => Val::Num(s as f64),
+                    None => Val::Err("#VALUE!".to_string()),
+                }
+            }
+            "EDATE" => {
+                let d1 = match parse_date_arg(&first_val(0).as_text()) { Some(d) => d, None => return Val::Err("#VALUE!".to_string()) };
+                let months = match first_val(1).as_num() { Ok(v) => v.round() as i32, Err(e) => return Val::Err(e) };
+                let total_m = d1.year() * 12 + (d1.month() as i32 - 1) + months;
+                let ny = total_m.div_euclid(12);
+                let nm = (total_m.rem_euclid(12) + 1) as u32;
+                let mut nd = d1.day();
+                while nd > 28 && NaiveDate::from_ymd_opt(ny, nm, nd).is_none() { nd -= 1; }
+                match NaiveDate::from_ymd_opt(ny, nm, nd) {
+                    Some(dt) => Val::Text(dt.format("%d/%m/%Y").to_string()),
+                    None => Val::Err("#NUM!".to_string()),
+                }
+            }
+            "EOMONTH" => {
+                let d1 = match parse_date_arg(&first_val(0).as_text()) { Some(d) => d, None => return Val::Err("#VALUE!".to_string()) };
+                let months = match first_val(1).as_num() { Ok(v) => v.round() as i32, Err(e) => return Val::Err(e) };
+                let total_m = d1.year() * 12 + (d1.month() as i32 - 1) + months + 1;
+                let ny = total_m.div_euclid(12);
+                let nm = (total_m.rem_euclid(12) + 1) as u32;
+                match NaiveDate::from_ymd_opt(ny, nm, 1).and_then(|d| d.pred_opt()) {
+                    Some(dt) => Val::Text(dt.format("%d/%m/%Y").to_string()),
+                    None => Val::Err("#NUM!".to_string()),
+                }
+            }
             "DATEDIF" => {
                 let d1 = match parse_date_arg(&first_val(0).as_text()) { Some(d) => d, None => return Val::Err("#VALUE!".to_string()) };
                 let d2 = match parse_date_arg(&first_val(1).as_text()) { Some(d) => d, None => return Val::Err("#VALUE!".to_string()) };
@@ -1421,8 +1562,15 @@ fn parse_date_arg(s: &str) -> Option<NaiveDate> {
     if t.is_empty() {
         return Some(Local::now().date_naive());
     }
-    let date_part = t.split_whitespace().next().unwrap_or(t);
-    for fmt in ["%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y", "%Y/%m/%d"] {
+    if let Ok(serial) = t.replace(',', "").parse::<f64>() {
+        if serial >= 1.0 {
+            if let Some((d, _, _, _)) = excel_serial_to_date_hms(serial) {
+                return Some(d);
+            }
+        }
+    }
+    let date_part = t.split(|c| c == ' ' || c == 'T').next().unwrap_or(t);
+    for fmt in ["%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y", "%Y/%m/%d", "%m/%d/%Y"] {
         if let Ok(d) = NaiveDate::parse_from_str(date_part, fmt) {
             return Some(d);
         }
