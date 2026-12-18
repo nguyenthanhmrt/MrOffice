@@ -69,6 +69,21 @@ export function PdfModule({
     }
   }, [externalFilePath, loadPdfFromPath, onExternalFileConsumed]);
 
+  // Keyboard page flipping when viewing PDF
+  useEffect(() => {
+    if (!pdfBytes || directEditorOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (document.activeElement?.tagName === "INPUT" || document.activeElement?.tagName === "TEXTAREA") return;
+      if (e.key === "ArrowRight" || e.key === "PageDown") {
+        setPageNum((p) => Math.min(Math.max(1, pageCount), p + 1));
+      } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
+        setPageNum((p) => Math.max(1, p - 1));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pdfBytes, directEditorOpen, pageCount]);
+
   const handleOpenPdf = async () => {
     const selected = await open({
       multiple: false,
@@ -110,8 +125,8 @@ export function PdfModule({
   const handleExportPdfToDocx = async () => {
     if (!pdfBytes) return;
     const out = await save({
-      defaultPath: "pdf-chuyen-sang-word.docx",
-      filters: [{ name: "Word Document (.docx)", extensions: ["docx"] }],
+      defaultPath: "pdf-chuyen-sang-van-ban.docx",
+      filters: [{ name: "Văn bản (.docx)", extensions: ["docx"] }],
     });
     if (!out) return;
     try {
@@ -257,9 +272,9 @@ export function PdfModule({
           className="btn"
           disabled={!pdfBytes}
           onClick={handleExportPdfToDocx}
-          title={t("Chuyển toàn bộ văn bản trong PDF sang file Word (.docx) để chỉnh sửa", "Convert PDF text to editable Word (.docx)")}
+          title={t("Chuyển toàn bộ văn bản trong PDF sang tệp .docx để chỉnh sửa", "Convert PDF text to editable .docx")}
         >
-          <FileText size={13} /> PDF → Word
+          <FileText size={13} /> PDF → .docx
         </button>
 
         <button
@@ -273,7 +288,15 @@ export function PdfModule({
         </button>
       </div>
 
-      <div style={{ flex: 1, minHeight: 0, display: "flex", overflow: "hidden" }}>
+      <div
+        style={{ flex: 1, minHeight: 0, display: "flex", overflow: "hidden" }}
+        onWheel={(e) => {
+          if (e.ctrlKey && pdfBytes) {
+            e.preventDefault();
+            setScale((s) => Math.max(0.5, Math.min(2.5, +(s + (e.deltaY < 0 ? 0.12 : -0.12)).toFixed(2))));
+          }
+        }}
+      >
         <PdfViewer
           bytes={pdfBytes}
           pageNum={pageNum}

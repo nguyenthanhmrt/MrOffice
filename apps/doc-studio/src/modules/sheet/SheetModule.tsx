@@ -26,6 +26,8 @@ import {
   Printer,
   Redo2,
   Save,
+  Scissors,
+  Search,
   Sparkles,
   Table2,
   Trash2,
@@ -315,6 +317,10 @@ export function SheetModule({
   const fillDragRef = useRef(fillDrag);
   fillDragRef.current = fillDrag;
   const [sttMenuOpen, setSttMenuOpen] = useState(false);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; r: number; c: number } | null>(null);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findIdx, setFindIdx] = useState(0);
   const [undoSnapshot, setUndoSnapshot] = useState<SheetData | null>(null);
   const [statusMsg, setStatusMsg] = useState(() =>
     lang === "en" ? "Ready — 58 Formula Functions" : "Sẵn sàng — 58 hàm tính toán"
@@ -881,15 +887,193 @@ export function SheetModule({
     }
   }, [wb, locale, t]);
 
+  const handleClearSelection = useCallback(async () => {
+    const r1 = Math.min(activePos.r, selEnd.r);
+    const r2 = Math.max(activePos.r, selEnd.r);
+    const c1 = Math.min(activePos.c, selEnd.c);
+    const c2 = Math.max(activePos.c, selEnd.c);
+    await updateCurrentSheet((s) => {
+      for (let r = r1; r <= r2; r++) {
+        for (let c = c1; c <= c2; c++) {
+          const k = cellKey(r, c);
+          const prev = s.cells[k];
+          if (!prev) continue;
+          if (!prev.style.bg && !prev.style.bold && !prev.style.italic) {
+            delete s.cells[k];
+          } else {
+            s.cells[k] = { ...prev, raw: "", display: "" };
+          }
+        }
+      }
+      return s;
+    }, true);
+    const count = (r2 - r1 + 1) * (c2 - c1 + 1);
+    if (count > 1) setStatusMsg(t(`Đã xóa nội dung ${count} ô`, `Cleared ${count} cells`));
+  }, [activePos, selEnd, updateCurrentSheet, t]);
+
+  const handleCutSelection = useCallback(async () => {
+    handleCopySelection();
+    await handleClearSelection();
+    setStatusMsg(t("Đã cắt vùng chọn (Ctrl+V để dán)", "Cut selection (Ctrl+V to paste)"));
+  }, [handleCopySelection, handleClearSelection, t]);
+
+  const handleToggleMerge = useCallback(async () => {
+    const r1 = Math.min(activePos.r, selEnd.r);
+    const r2 = Math.max(activePos.r, selEnd.r);
+    const c1 = Math.min(activePos.c, selEnd.c);
+    const c2 = Math.max(activePos.c, selEnd.c);
+    const existing = sheet.merges ?? [];
+    const overlaps = existing.filter((ref) => {
+      const m = ref.match(/^([A-Z]+)(\d+):([A-Z]+)(\d+)$/i);
+      if (!m) return false;
+      const mc1 = colLetterToIdx(m[1]), mr1 = parseInt(m[2], 10) - 1;
+      const mc2 = colLetterToIdx(m[3]), mr2 = parseInt(m[4], 10) - 1;
+      return !(mr2 < r1 || mr1 > r2 || mc2 < c1 || mc1 > c2);
+    });
+    if (overlaps.length > 0) {
+      await updateCurrentSheet((s) => ({
+        ...s,
+        merges: (s.merges ?? []).filter((ref) => !overlaps.includes(ref)),
+      }), false);
+      setStatusMsg(t("Đã bỏ gộp ô", "Unmerged cells"));
+      return;
+    }
+    if (r1 === r2 && c1 === c2) {
+      setStatusMsg(t("Hãy bôi đen ít nhất 2 ô để gộp.", "Select at least 2 cells to merge."));
+      return;
+    }
+    const newRef = `${cellKey(r1, c1)}:${cellKey(r2, c2)}`;
+    await updateCurrentSheet((s) => {
+      const anchorKey = cellKey(r1, c1);
+      const anchor = s.cells[anchorKey] ?? { raw: "", display: "", style: { bold: false, italic: false } };
+      s.cells[anchorKey] = { ...anchor, style: { ...anchor.style, align: "center" } };
+      for (let r = r1; r <= r2; r++) {
+        for (let c = c1; c <= c2; c++) {
+          if (r !== r1 || c !== c1) delete s.cells[cellKey(r, c)];
+        }
+      }
+      return { ...s, merges: [...(s.merges ?? []), newRef] };
+    }, true);
+    setStatusMsg(t(`Đã gộp & căn giữa vùng ${newRef}`, `Merged & centered ${newRef}`));
+  }, [activePos, selEnd, sheet.merges, updateCurrentSheet, t]);
+
+  const handleInsertRow = useCallback(async (atRow: number) => {
+    await updateCurrentSheet((s) => {
+      const nextCells: Record<string, CellData> = {};
+      for (const [k, cell] of Object.entries(s.cells)) {
+        const m = k.match(/^([A-Z]+)(\d+)$/);
+        if (!m) continue;
+        const c = colLetterToIdx(m[1]);
+        const r = parseInt(m[2], 10) - 1;
+        if (r >= atRow) {
+          nextCells[cellKey(r + 1, c)] = { ...cell, raw: shiftFormulaRefs(cell.raw, 1, 0) };
+        } else {
+          nextCells[k] = cell;
+        }
+      }
+      return { ...s, rows: s.rows + 1, cells: nextCells };
+    }, true);
+    setStatusMsg(t(`Đã chèn dòng mới tại dòng ${atRow + 1}`, `Inserted row at ${atRow + 1}`));
+  }, [updateCurrentSheet, t]);
+
+  const handleDeleteRow = useCallback(async (atRow: number) => {
+    if (sheet.rows <= 2) return;
+    await updateCurrentSheet((s) => {
+      const nextCells: Record<string, CellData> = {};
+      for (const [k, cell] of Object.entries(s.cells)) {
+        const m = k.match(/^([A-Z]+)(\d+)$/);
+        if (!m) continue;
+        const c = colLetterToIdx(m[1]);
+        const r = parseInt(m[2], 10) - 1;
+        if (r === atRow) continue;
+        if (r > atRow) {
+          nextCells[cellKey(r - 1, c)] = { ...cell, raw: shiftFormulaRefs(cell.raw, -1, 0) };
+        } else {
+          nextCells[k] = cell;
+        }
+      }
+      return { ...s, rows: Math.max(10, s.rows - 1), cells: nextCells };
+    }, true);
+    setStatusMsg(t(`Đã xóa dòng ${atRow + 1}`, `Deleted row ${atRow + 1}`));
+  }, [sheet.rows, updateCurrentSheet, t]);
+
+  const handleInsertCol = useCallback(async (atCol: number) => {
+    await updateCurrentSheet((s) => {
+      const nextCells: Record<string, CellData> = {};
+      for (const [k, cell] of Object.entries(s.cells)) {
+        const m = k.match(/^([A-Z]+)(\d+)$/);
+        if (!m) continue;
+        const c = colLetterToIdx(m[1]);
+        const r = parseInt(m[2], 10) - 1;
+        if (c >= atCol) {
+          nextCells[cellKey(r, c + 1)] = { ...cell, raw: shiftFormulaRefs(cell.raw, 0, 1) };
+        } else {
+          nextCells[k] = cell;
+        }
+      }
+      return { ...s, cols: s.cols + 1, cells: nextCells };
+    }, true);
+    setStatusMsg(t(`Đã chèn cột mới tại cột ${colToLetter(atCol)}`, `Inserted column ${colToLetter(atCol)}`));
+  }, [updateCurrentSheet, t]);
+
+  const handleDeleteCol = useCallback(async (atCol: number) => {
+    if (sheet.cols <= 2) return;
+    await updateCurrentSheet((s) => {
+      const nextCells: Record<string, CellData> = {};
+      for (const [k, cell] of Object.entries(s.cells)) {
+        const m = k.match(/^([A-Z]+)(\d+)$/);
+        if (!m) continue;
+        const c = colLetterToIdx(m[1]);
+        const r = parseInt(m[2], 10) - 1;
+        if (c === atCol) continue;
+        if (c > atCol) {
+          nextCells[cellKey(r, c - 1)] = { ...cell, raw: shiftFormulaRefs(cell.raw, 0, -1) };
+        } else {
+          nextCells[k] = cell;
+        }
+      }
+      return { ...s, cols: Math.max(6, s.cols - 1), cells: nextCells };
+    }, true);
+    setStatusMsg(t(`Đã xóa cột ${colToLetter(atCol)}`, `Deleted column ${colToLetter(atCol)}`));
+  }, [sheet.cols, updateCurrentSheet, t]);
+
+  const findMatches = useMemo(() => {
+    const q = findQuery.trim().toLowerCase();
+    if (!q) return [] as Array<{ r: number; c: number; key: string }>;
+    const hits: Array<{ r: number; c: number; key: string }> = [];
+    for (const [k, cell] of Object.entries(sheet.cells)) {
+      if ((cell.display || "").toLowerCase().includes(q) || (cell.raw || "").toLowerCase().includes(q)) {
+        const m = k.match(/^([A-Z]+)(\d+)$/);
+        if (m) hits.push({ r: parseInt(m[2], 10) - 1, c: colLetterToIdx(m[1]), key: k });
+      }
+    }
+    hits.sort((a, b) => a.r - b.r || a.c - b.c);
+    return hits;
+  }, [findQuery, sheet.cells]);
+
+  const jumpToFindMatch = useCallback((nextIdx: number) => {
+    if (findMatches.length === 0) return;
+    const idx = ((nextIdx % findMatches.length) + findMatches.length) % findMatches.length;
+    const hit = findMatches[idx];
+    setFindIdx(idx);
+    setActivePos({ r: hit.r, c: hit.c });
+    setSelEnd({ r: hit.r, c: hit.c });
+    if (gridScrollerRef.current) {
+      gridScrollerRef.current.scrollTop = Math.max(0, hit.r * 26 - 120);
+    }
+  }, [findMatches]);
+
   useEffect(() => {
     if (!active) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.key.toLowerCase() === "s") { e.preventDefault(); handleSave(); return; }
+      if (e.ctrlKey && e.key.toLowerCase() === "f") { e.preventDefault(); setFindOpen(true); return; }
       if (e.ctrlKey && e.key.toLowerCase() === "z" && !editing) { e.preventDefault(); handleUndo(); return; }
       if (e.ctrlKey && e.key.toLowerCase() === "y" && !editing) { e.preventDefault(); handleRedo(); return; }
       if (e.ctrlKey && e.key.toLowerCase() === "c" && !editing) { e.preventDefault(); handleCopySelection(); return; }
+      if (e.ctrlKey && e.key.toLowerCase() === "x" && !editing) { e.preventDefault(); handleCutSelection(); return; }
       if (e.ctrlKey && e.key.toLowerCase() === "v" && !editing) { e.preventDefault(); handlePasteSelection(); return; }
-      if (e.key === "Escape" && !editing) { setClipBounds(null); setSttMenuOpen(false); return; }
+      if (e.key === "Escape" && !editing) { setClipBounds(null); setSttMenuOpen(false); setCtxMenu(null); setFindOpen(false); return; }
       if (editing) return;
       if (document.activeElement?.tagName === "INPUT" || document.activeElement?.tagName === "TEXTAREA") return;
       if (e.key === "ArrowDown") { e.preventDefault(); setActivePos((p) => { const n = { r: Math.min(sheet.rows - 1, p.r + 1), c: p.c }; setSelEnd(n); return n; }); }
@@ -897,12 +1081,12 @@ export function SheetModule({
       else if (e.key === "ArrowRight" || e.key === "Tab") { e.preventDefault(); setActivePos((p) => { const n = { r: p.r, c: Math.min(sheet.cols - 1, p.c + 1) }; setSelEnd(n); return n; }); }
       else if (e.key === "ArrowLeft") { e.preventDefault(); setActivePos((p) => { const n = { r: p.r, c: Math.max(0, p.c - 1) }; setSelEnd(n); return n; }); }
       else if (e.key === "Enter" || e.key === "F2") { e.preventDefault(); startEditing(activePos.r, activePos.c, activeCell?.raw ?? "", "cell"); }
-      else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); commitCellValue(activePos.r, activePos.c, ""); }
+      else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); handleClearSelection(); }
       else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); startEditing(activePos.r, activePos.c, e.key, "cell"); }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [active, editing, sheet.rows, sheet.cols, activePos, activeCell, handleSave, handleUndo, handleRedo, handleCopySelection, handlePasteSelection, commitCellValue, startEditing]);
+  }, [active, editing, sheet.rows, sheet.cols, activePos, activeCell, handleSave, handleUndo, handleRedo, handleCopySelection, handleCutSelection, handlePasteSelection, handleClearSelection, startEditing]);
 
   const selStats = useMemo(() => {
     const r1 = Math.min(activePos.r, selEnd.r);
@@ -1284,8 +1468,11 @@ export function SheetModule({
         <button type="button" className="btn btn-icon" onClick={() => window.print()} title={t("In", "Print")}><Printer size={14} /></button>
         <button type="button" className="btn btn-icon" disabled={undoStack.length === 0} onClick={handleUndo} title="Undo (Ctrl+Z)"><Undo2 size={14} /></button>
         <button type="button" className="btn btn-icon" disabled={redoStack.length === 0} onClick={handleRedo} title="Redo (Ctrl+Y)"><Redo2 size={14} /></button>
+        <button type="button" className="btn btn-icon" onClick={handleCutSelection} title={t("Cắt vùng chọn (Ctrl+X)", "Cut (Ctrl+X)")}><Scissors size={14} /></button>
         <button type="button" className="btn btn-icon" onClick={handleCopySelection} title={t("Sao chép ô / công thức (Ctrl+C)", "Copy cells / formula (Ctrl+C)")}><Copy size={14} /></button>
         <button type="button" className="btn btn-icon" disabled={!clipGrid} onClick={handlePasteSelection} title={t("Dán & tự dịch công thức (Ctrl+V)", "Paste with relative formula shift (Ctrl+V)")}><ClipboardPaste size={14} /></button>
+        <button type="button" className="btn" onClick={handleToggleMerge} title={t("Gộp & căn giữa hoặc bỏ gộp ô đang chọn", "Merge & Center / Unmerge selection")}>{t("Gộp ô", "Merge")}</button>
+        <button type="button" className={`btn btn-icon ${findOpen ? "active" : ""}`} onClick={() => setFindOpen((v) => !v)} title={t("Tìm kiếm nhanh trong bảng (Ctrl+F)", "Quick Find (Ctrl+F)")}><Search size={14} /></button>
         <button type="button" className="btn" onClick={handleAutoFillDown} title={t("Điền tự động công thức/số xuống vùng bôi đen (hoặc kéo chấm vuông góc dưới-phải)", "Auto-Fill formulas/series down (or drag fill handle)")}>Auto-Fill</button>
         <div style={{ position: "relative" }}>
           <button
@@ -1365,10 +1552,10 @@ export function SheetModule({
         <button type="button" className={`btn ${dataBars ? "active" : ""}`} onClick={() => setDataBars((v) => !v)} title={t("Thanh dữ liệu trực quan", "Conditional Data Bars")}>Bars</button>
         <button type="button" className={`btn ${aiOpen ? "btn-primary" : ""}`} onClick={() => { setAiOpen((v) => !v); setMacroOpen(false); }}><Sparkles size={14} /> AI</button>
         {onSendTableToWord && (
-          <button type="button" className="btn" onClick={handleSendToWord} title={t("Chèn bảng đang chọn sang Word", "Send table to Word")}><FileText size={13} /> → Word</button>
+          <button type="button" className="btn" onClick={handleSendToWord} title={t("Chèn bảng đang chọn sang Văn bản", "Send table to Docs")}><FileText size={13} /> → {t("Văn bản", "Docs")}</button>
         )}
         {onSendTableToSlide && (
-          <button type="button" className="btn" onClick={handleSendToSlide} title={t("Gửi bảng sang Slide PowerPoint", "Send table to PowerPoint Slide")}><Presentation size={13} /> → Slide</button>
+          <button type="button" className="btn" onClick={handleSendToSlide} title={t("Gửi bảng sang Trình chiếu", "Send table to Slides")}><Presentation size={13} /> → Slide</button>
         )}
       </div>
 
@@ -1423,7 +1610,29 @@ export function SheetModule({
           onKeyDown={(e) => handleFormulaKeyDown(e, false)}
         />
         {showFilter && (
-          <input className="input-field" style={{ width: 190 }} placeholder={t("Lọc dòng...", "Filter rows...")} value={filterText} onChange={(e) => setFilterText(e.target.value)} />
+          <input className="input-field" style={{ width: 170 }} placeholder={t("Lọc dòng...", "Filter rows...")} value={filterText} onChange={(e) => setFilterText(e.target.value)} />
+        )}
+        {findOpen && (
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+            <input
+              autoFocus
+              className="input-field"
+              style={{ width: 165, height: 26, fontSize: 12 }}
+              placeholder={t("Tìm ô (Enter)...", "Find cell (Enter)...")}
+              value={findQuery}
+              onChange={(e) => { setFindQuery(e.target.value); setFindIdx(0); }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") { e.preventDefault(); jumpToFindMatch(e.shiftKey ? findIdx - 1 : findIdx + 1); }
+                else if (e.key === "Escape") setFindOpen(false);
+              }}
+            />
+            <span style={{ fontSize: 11, color: "var(--text-muted)", minWidth: 38, textAlign: "center" }}>
+              {findMatches.length > 0 ? `${(findIdx % findMatches.length) + 1}/${findMatches.length}` : "0/0"}
+            </span>
+            <button type="button" className="btn btn-icon" style={{ height: 24, width: 24 }} onClick={() => jumpToFindMatch(findIdx - 1)}>▲</button>
+            <button type="button" className="btn btn-icon" style={{ height: 24, width: 24 }} onClick={() => jumpToFindMatch(findIdx + 1)}>▼</button>
+            <button type="button" className="btn btn-icon" style={{ height: 24, width: 24 }} onClick={() => setFindOpen(false)}><X size={12} /></button>
+          </div>
         )}
       </div>
 
@@ -1630,7 +1839,17 @@ export function SheetModule({
                             rowSpan={mSpan?.rowSpan}
                             colSpan={mSpan?.colSpan}
                             style={{ width: sheet.col_widths[c] ?? 110, background: cell?.style.bg || undefined }}
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              if (!isSelected(r, c)) {
+                                setActivePos({ r, c });
+                                setSelEnd({ r, c });
+                              }
+                              setCtxMenu({ x: Math.min(e.clientX, window.innerWidth - 210), y: Math.min(e.clientY, window.innerHeight - 290), r, c });
+                            }}
                             onMouseDown={(e) => {
+                              setCtxMenu(null);
+                              if (e.button === 2) return;
                               // Click or drag cells to pick/replace formula parameter
                               if (handleFormulaCellPickDown(r, c)) {
                                 e.preventDefault();
@@ -1879,6 +2098,41 @@ export function SheetModule({
         onClose={() => setPivotOpen(false)}
       />
       <FormulaPickerModal open={formulaModalOpen} activeCellKey={activeKey} onInsert={(f) => commitCellValue(activePos.r, activePos.c, f)} onClose={() => setFormulaModalOpen(false)} />
+
+      {/* Right-Click Context Menu */}
+      {ctxMenu && (
+        <div
+          className="no-print"
+          style={{
+            position: "fixed",
+            left: ctxMenu.x,
+            top: ctxMenu.y,
+            zIndex: 1200,
+            minWidth: 195,
+            background: "var(--bg-surface)",
+            border: "1px solid var(--border)",
+            borderRadius: 8,
+            padding: 5,
+            display: "flex",
+            flexDirection: "column",
+            gap: 2,
+            boxShadow: "0 14px 32px rgba(0,0,0,0.22)",
+          }}
+          onMouseLeave={() => setCtxMenu(null)}
+        >
+          <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setCtxMenu(null); handleCutSelection(); }}><Scissors size={12} /> {t("Cắt (Ctrl+X)", "Cut (Ctrl+X)")}</button>
+          <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setCtxMenu(null); handleCopySelection(); }}><Copy size={12} /> {t("Sao chép (Ctrl+C)", "Copy (Ctrl+C)")}</button>
+          <button type="button" className="btn" disabled={!clipGrid} style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setCtxMenu(null); handlePasteSelection(); }}><ClipboardPaste size={12} /> {t("Dán công thức (Ctrl+V)", "Paste (Ctrl+V)")}</button>
+          <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setCtxMenu(null); handleClearSelection(); }}><Trash2 size={12} /> {t("Xóa nội dung (Del)", "Clear Contents (Del)")}</button>
+          <div style={{ height: 1, background: "var(--border)", margin: "3px 0" }} />
+          <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setCtxMenu(null); handleToggleMerge(); }}>{t("Gộp / Bỏ gộp ô", "Merge / Unmerge")}</button>
+          <div style={{ height: 1, background: "var(--border)", margin: "3px 0" }} />
+          <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setCtxMenu(null); handleInsertRow(ctxMenu.r); }}>+ {t("Chèn dòng phía trên", "Insert Row Above")}</button>
+          <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12, color: "var(--danger)" }} onClick={() => { setCtxMenu(null); handleDeleteRow(ctxMenu.r); }}>− {t("Xóa dòng hiện tại", "Delete Row")}</button>
+          <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setCtxMenu(null); handleInsertCol(ctxMenu.c); }}>+ {t("Chèn cột bên trái", "Insert Column Left")}</button>
+          <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12, color: "var(--danger)" }} onClick={() => { setCtxMenu(null); handleDeleteCol(ctxMenu.c); }}>− {t("Xóa cột hiện tại", "Delete Column")}</button>
+        </div>
+      )}
     </div>
   );
 }
