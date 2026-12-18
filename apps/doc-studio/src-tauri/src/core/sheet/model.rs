@@ -8,13 +8,23 @@ pub struct CellStyle {
     #[serde(default)]
     pub italic: bool,
     #[serde(default)]
+    pub underline: bool,
+    #[serde(default)]
+    pub wrap_text: bool,
+    #[serde(default)]
+    pub font_size: Option<u32>,
+    #[serde(default)]
+    pub border: Option<String>, // "all" | "outer" | "bottom" | "bottom_double" | "none"
+    #[serde(default)]
+    pub decimals: Option<u8>,
+    #[serde(default)]
     pub align: Option<String>, // "left" | "center" | "right"
     #[serde(default)]
     pub bg: Option<String>, // "#RRGGBB"
     #[serde(default)]
     pub color: Option<String>, // "#RRGGBB"
     #[serde(default)]
-    pub num_format: Option<String>, // "general" | "currency_vnd" | "percent" | "number"
+    pub num_format: Option<String>, // "general" | "currency_vnd" | "currency_usd" | "integer" | "percent" | "number" | "date_vn" | "datetime_vn" | "time_vn"
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -35,6 +45,8 @@ pub struct SheetData {
     #[serde(default)]
     pub col_widths: HashMap<usize, u32>,
     #[serde(default)]
+    pub row_heights: HashMap<usize, u32>,
+    #[serde(default)]
     pub freeze_header: bool,
     #[serde(default)]
     pub merges: Vec<String>, // e.g. ["A1:D1", "B2:B4"]
@@ -48,6 +60,7 @@ impl SheetData {
             cols: 20,
             cells: HashMap::new(),
             col_widths: HashMap::new(),
+            row_heights: HashMap::new(),
             freeze_header: true,
             merges: Vec::new(),
         }

@@ -256,7 +256,7 @@ export function StartScreen({
                     <FileSpreadsheet size={22} />
                   </span>
                   <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Bảng tính (Sheets)", "MrOffice Sheets")}</div>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("Tương thích .xlsx • 58 hàm tính toán & AI", "Compatible .xlsx • 58 functions & AI")}</div>
+                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("Tương thích .xlsx • 97 hàm tính toán & AI", "Compatible .xlsx • 97 functions & AI")}</div>
                 </button>
 
                 <button type="button" className="quick-card" onClick={() => onOpenMode("slide")}>
@@ -560,7 +560,7 @@ export function StartScreen({
                     {t("Cập nhật tự động qua GitHub Releases", "Auto-Update via GitHub Releases")}
                   </div>
                   <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                    {t("Phiên bản hiện tại: v3.7.1 Pro • Kho: nguyenthanhmrt/MrOffice", "Current version: v3.7.1 Pro • Repo: nguyenthanhmrt/MrOffice")}
+                    {t("Phiên bản hiện tại: v3.8.0 Pro • Kho: nguyenthanhmrt/MrOffice", "Current version: v3.8.0 Pro • Repo: nguyenthanhmrt/MrOffice")}
                   </div>
                 </div>
                 <div style={{ display: "flex", gap: 6 }}>

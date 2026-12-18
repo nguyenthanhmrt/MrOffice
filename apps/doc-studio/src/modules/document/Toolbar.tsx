@@ -21,6 +21,7 @@ import {
   FileSpreadsheet,
   FolderOpen,
   Highlighter,
+  History,
   ImagePlus,
   IndentDecrease,
   IndentIncrease,
@@ -103,6 +104,7 @@ interface ToolbarProps {
   onToggleOutline: () => void;
   rightPanel: "none" | "ai" | "script" | "comments";
   onToggleRightPanel: (panel: "ai" | "script" | "comments") => void;
+  onOpenHistory: () => void;
   voiceListening: boolean;
   onToggleVoice: () => void;
   showRuler: boolean;
@@ -141,6 +143,7 @@ export function Toolbar({
   onToggleOutline,
   rightPanel,
   onToggleRightPanel,
+  onOpenHistory,
   voiceListening,
   onToggleVoice,
   showRuler,
@@ -171,6 +174,7 @@ export function Toolbar({
   const [tab, setTab] = useState<RibbonTab>("home");
   const [collapsed, setCollapsed] = useState(false);
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
+  const [editMenuOpen, setEditMenuOpen] = useState(false);
   const [symbolsOpen, setSymbolsOpen] = useState(false);
   const [symbolsAnchor, setSymbolsAnchor] = useState<{ top: number; left: number }>({ top: 120, left: 120 });
   const [tablePickerOpen, setTablePickerOpen] = useState(false);
@@ -180,6 +184,7 @@ export function Toolbar({
   const [customCols, setCustomCols] = useState(5);
   const [tableHeaderRow, setTableHeaderRow] = useState(true);
   const fileMenuRef = useRef<HTMLDivElement | null>(null);
+  const editMenuRef = useRef<HTMLDivElement | null>(null);
   const tablePickerRef = useRef<HTMLDivElement | null>(null);
   const tableBtnRef = useRef<HTMLButtonElement | null>(null);
   const symbolsRef = useRef<HTMLDivElement | null>(null);
@@ -188,11 +193,14 @@ export function Toolbar({
   const t = UI_TEXT[lang];
 
   useEffect(() => {
-    if (!fileMenuOpen && !tablePickerOpen && !symbolsOpen) return;
+    if (!fileMenuOpen && !editMenuOpen && !tablePickerOpen && !symbolsOpen) return;
     const onOutside = (e: MouseEvent) => {
       const target = e.target as Node;
       if (fileMenuOpen && fileMenuRef.current && !fileMenuRef.current.contains(target)) {
         setFileMenuOpen(false);
+      }
+      if (editMenuOpen && editMenuRef.current && !editMenuRef.current.contains(target)) {
+        setEditMenuOpen(false);
       }
       if (tablePickerOpen && tablePickerRef.current && !tablePickerRef.current.contains(target)) {
         setTablePickerOpen(false);
@@ -203,7 +211,7 @@ export function Toolbar({
     };
     window.addEventListener("mousedown", onOutside);
     return () => window.removeEventListener("mousedown", onOutside);
-  }, [fileMenuOpen, tablePickerOpen, symbolsOpen]);
+  }, [fileMenuOpen, editMenuOpen, tablePickerOpen, symbolsOpen]);
 
   if (!editor) return null;
 
@@ -297,6 +305,21 @@ export function Toolbar({
     fn();
   };
 
+  const runEditAction = (fn: () => void) => {
+    setEditMenuOpen(false);
+    fn();
+  };
+
+  const insertTabStop = () => {
+    if (!editor) return;
+    const { selection } = editor.state;
+    if (!selection.empty || selection.$from.parentOffset === 0) {
+      editor.chain().focus().indent().run();
+    } else {
+      editor.chain().focus().insertContent("\u00A0\u00A0\u00A0\u00A0").run();
+    }
+  };
+
   return (
     <div className="ribbon-shell no-print">
       {/* Row 1: File Menu + Ribbon Tabs + Quick Access Right */}
@@ -344,6 +367,94 @@ export function Toolbar({
             )}
           </div>
 
+          <div ref={editMenuRef} style={{ position: "relative" }}>
+            <button
+              type="button"
+              className={`ribbon-tab-btn ${editMenuOpen ? "active" : ""}`}
+              onClick={() => setEditMenuOpen((v) => !v)}
+              title={lang === "en" ? "Edit menu (Undo, Redo, History, Tab...)" : "Menu Chỉnh sửa (Hoàn tác, Làm lại, Lịch sử, Tab...)"}
+            >
+              {lang === "en" ? "Edit ▾" : "Chỉnh sửa ▾"}
+            </button>
+            {editMenuOpen && (
+              <div className="file-menu-popover" style={{ minWidth: 245 }}>
+                <button
+                  type="button"
+                  className="file-menu-item"
+                  disabled={!editor.can().undo()}
+                  onClick={() => runEditAction(() => editor.chain().focus().undo().run())}
+                >
+                  <span className="file-menu-item-left"><Undo2 size={14} /> {lang === "en" ? "Undo" : "Hoàn tác"}</span>
+                  <span className="file-menu-shortcut">Ctrl+Z</span>
+                </button>
+                <button
+                  type="button"
+                  className="file-menu-item"
+                  disabled={!editor.can().redo()}
+                  onClick={() => runEditAction(() => editor.chain().focus().redo().run())}
+                >
+                  <span className="file-menu-item-left"><Redo2 size={14} /> {lang === "en" ? "Redo" : "Phục hồi / Làm lại"}</span>
+                  <span className="file-menu-shortcut">Ctrl+Y</span>
+                </button>
+                <button
+                  type="button"
+                  className="file-menu-item"
+                  onClick={() => runEditAction(onOpenHistory)}
+                >
+                  <span className="file-menu-item-left"><History size={14} /> {lang === "en" ? "Edit History & Versions" : "Lịch sử chỉnh sửa"}</span>
+                  <span className="file-menu-shortcut">Ctrl+Alt+H</span>
+                </button>
+                <div className="file-menu-sep" />
+                <button type="button" className="file-menu-item" onClick={() => runEditAction(() => document.execCommand("cut"))}>
+                  <span className="file-menu-item-left"><Scissors size={14} /> {lang === "en" ? "Cut" : "Cắt"}</span>
+                  <span className="file-menu-shortcut">Ctrl+X</span>
+                </button>
+                <button type="button" className="file-menu-item" onClick={() => runEditAction(() => document.execCommand("copy"))}>
+                  <span className="file-menu-item-left"><Copy size={14} /> {lang === "en" ? "Copy" : "Sao chép"}</span>
+                  <span className="file-menu-shortcut">Ctrl+C</span>
+                </button>
+                <button
+                  type="button"
+                  className="file-menu-item"
+                  onClick={() =>
+                    runEditAction(async () => {
+                      try {
+                        const txt = await navigator.clipboard.readText();
+                        if (txt) editor.chain().focus().insertContent(txt).run();
+                      } catch {
+                        document.execCommand("paste");
+                      }
+                    })
+                  }
+                >
+                  <span className="file-menu-item-left"><ClipboardPaste size={14} /> {lang === "en" ? "Paste" : "Dán"}</span>
+                  <span className="file-menu-shortcut">Ctrl+V</span>
+                </button>
+                <div className="file-menu-sep" />
+                <button type="button" className="file-menu-item" onClick={() => runEditAction(insertTabStop)}>
+                  <span className="file-menu-item-left"><IndentIncrease size={14} /> {lang === "en" ? "Insert Tab / Indent" : "Chèn Tab / Thụt đầu dòng"}</span>
+                  <span className="file-menu-shortcut">Tab</span>
+                </button>
+                <button type="button" className="file-menu-item" onClick={() => runEditAction(() => editor.chain().focus().outdent().run())}>
+                  <span className="file-menu-item-left"><IndentDecrease size={14} /> {lang === "en" ? "Outdent" : "Giảm thụt lề"}</span>
+                  <span className="file-menu-shortcut">Shift+Tab</span>
+                </button>
+                <div className="file-menu-sep" />
+                <button type="button" className="file-menu-item" onClick={() => runEditAction(() => editor.chain().focus().selectAll().run())}>
+                  <span className="file-menu-item-left"><CheckCheck size={14} /> {lang === "en" ? "Select All" : "Chọn tất cả"}</span>
+                  <span className="file-menu-shortcut">Ctrl+A</span>
+                </button>
+                <button type="button" className="file-menu-item" onClick={() => runEditAction(onToggleFind)}>
+                  <span className="file-menu-item-left"><Search size={14} /> {lang === "en" ? "Find & Replace" : "Tìm & Thay thế"}</span>
+                  <span className="file-menu-shortcut">Ctrl+F</span>
+                </button>
+                <button type="button" className="file-menu-item" onClick={() => runEditAction(() => editor.chain().focus().unsetAllMarks().clearNodes().run())}>
+                  <span className="file-menu-item-left"><Eraser size={14} /> {lang === "en" ? "Clear Formatting" : "Xóa định dạng"}</span>
+                </button>
+              </div>
+            )}
+          </div>
+
           {(
             [
               ["home", t.tabHome],
@@ -370,6 +481,32 @@ export function Toolbar({
 
         {/* Quick Access Toolbar on Right */}
         <div className="ribbon-quick-right">
+          <button
+            type="button"
+            className="btn btn-icon ribbon-icon-sm"
+            onClick={() => editor.chain().focus().undo().run()}
+            disabled={!editor.can().undo()}
+            title={lang === "en" ? "Undo (Ctrl+Z)" : "Hoàn tác (Ctrl+Z)"}
+          >
+            <Undo2 size={14} />
+          </button>
+          <button
+            type="button"
+            className="btn btn-icon ribbon-icon-sm"
+            onClick={() => editor.chain().focus().redo().run()}
+            disabled={!editor.can().redo()}
+            title={lang === "en" ? "Redo (Ctrl+Y)" : "Phục hồi / Làm lại (Ctrl+Y)"}
+          >
+            <Redo2 size={14} />
+          </button>
+          <button
+            type="button"
+            className="btn ribbon-btn-sm"
+            onClick={onOpenHistory}
+            title={lang === "en" ? "Edit History & Versions (Ctrl+Alt+H)" : "Lịch sử chỉnh sửa & Phiên bản (Ctrl+Alt+H)"}
+          >
+            <History size={13} /> {lang === "en" ? "History" : "Lịch sử"}
+          </button>
           <button type="button" className="btn btn-primary ribbon-btn-sm" onClick={onSave} title="Ctrl+S">
             <Save size={13} /> {t.quickSave}
           </button>
@@ -621,9 +758,10 @@ export function Toolbar({
                   <option value="12">{lang === "en" ? "Relaxed (12pt)" : "Thoáng (12pt)"}</option>
                   <option value="18">{lang === "en" ? "Wide (18pt)" : "Rộng (18pt)"}</option>
                 </select>
-                <button type="button" className="btn btn-icon ribbon-icon-sm" onClick={() => editor.chain().focus().outdent().run()} title="Giảm thụt lề"><IndentDecrease size={14} /></button>
-                <button type="button" className="btn btn-icon ribbon-icon-sm" onClick={() => editor.chain().focus().indent().run()} title="Tăng thụt lề"><IndentIncrease size={14} /></button>
-                <button type="button" className="btn ribbon-btn-sm" onClick={() => editor.chain().focus().toggleFirstLineIndent().run()} title="Thụt dòng đầu đoạn 1.27cm (chuẩn NĐ30)">⇥ 1.27cm</button>
+                <button type="button" className="btn btn-icon ribbon-icon-sm" onClick={() => editor.chain().focus().outdent().run()} title={lang === "en" ? "Outdent (Shift+Tab)" : "Giảm thụt lề (Shift+Tab)"}><IndentDecrease size={14} /></button>
+                <button type="button" className="btn btn-icon ribbon-icon-sm" onClick={() => editor.chain().focus().indent().run()} title={lang === "en" ? "Indent (Tab)" : "Tăng thụt lề (Tab)"}><IndentIncrease size={14} /></button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={insertTabStop} title={lang === "en" ? "Insert Tab stop (Tab)" : "Chèn nút Tab / thụt lề (Tab)"}>Tab ⇥</button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={() => editor.chain().focus().toggleFirstLineIndent().run()} title="Thụt dòng đầu đoạn 1.27cm (chuẩn NĐ30)">1.27cm</button>
               </div>
             </div>
             <div className="ribbon-group-label">{t.grpParagraph}</div>

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Editor } from "@tiptap/react";
 import { Check, GitCompare, History, MessageSquarePlus, RotateCcw, Trash2, X } from "lucide-react";
 import { DocComment, DocVersion } from "../../lib/tauriApi";
@@ -51,6 +51,7 @@ function computeWordDiff(oldHtml: string, newHtml: string): Array<{ type: "same"
 
 interface CommentsVersionsPanelProps {
   open: boolean;
+  initialSubTab?: "comments" | "versions";
   editor: Editor | null;
   comments: DocComment[];
   versions: DocVersion[];
@@ -64,6 +65,7 @@ interface CommentsVersionsPanelProps {
 
 export function CommentsVersionsPanel({
   open,
+  initialSubTab = "comments",
   editor,
   comments,
   versions,
@@ -75,10 +77,14 @@ export function CommentsVersionsPanel({
   onClose,
 }: CommentsVersionsPanelProps) {
   const t = useT();
-  const [subTab, setSubTab] = useState<"comments" | "versions">("comments");
+  const [subTab, setSubTab] = useState<"comments" | "versions">(initialSubTab);
   const [commentText, setCommentText] = useState("");
   const [versionLabel, setVersionLabel] = useState("");
   const [diffVersion, setDiffVersion] = useState<DocVersion | null>(null);
+
+  useEffect(() => {
+    if (open) setSubTab(initialSubTab);
+  }, [open, initialSubTab]);
 
   if (!open) return null;
 

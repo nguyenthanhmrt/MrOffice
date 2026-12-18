@@ -1,5 +1,6 @@
 use crate::core::sheet::model::{make_cell_key, parse_cell_key, CellStyle, SheetData, WorkbookData};
 use chrono::{Datelike, Local, NaiveDate, Timelike};
+use rand::Rng;
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -205,10 +206,24 @@ pub fn format_val_with_style(val: &Val, style: &CellStyle) -> String {
         },
         _ => match val {
             Val::Num(n) => match style.num_format.as_deref() {
-                Some("currency_vnd") => format!("{} ₫", format_with_thousands(*n, 0, '.', ',')),
-                Some("percent") => format!("{}%", format_plain_num(*n * 100.0)),
-                Some("number") => format_with_thousands(*n, 2, ',', '.'),
-                _ => format_plain_num(*n),
+                Some("currency_vnd") => format!(
+                    "{} ₫",
+                    format_with_thousands(*n, style.decimals.unwrap_or(0) as usize, '.', ',')
+                ),
+                Some("currency_usd") => format!(
+                    "${}",
+                    format_with_thousands(*n, style.decimals.unwrap_or(2) as usize, ',', '.')
+                ),
+                Some("integer") => format_with_thousands(*n, style.decimals.unwrap_or(0) as usize, '.', ','),
+                Some("percent") => match style.decimals {
+                    Some(d) => format!("{:.*}%", d as usize, *n * 100.0),
+                    None => format!("{}%", format_plain_num(*n * 100.0)),
+                },
+                Some("number") => format_with_thousands(*n, style.decimals.unwrap_or(2) as usize, ',', '.'),
+                _ => match style.decimals {
+                    Some(d) => format!("{:.*}", d as usize, *n),
+                    None => format_plain_num(*n),
+                },
             },
             _ => val.as_text(),
         },
@@ -284,15 +299,22 @@ fn tokenize(expr: &str) -> Result<Vec<Tok>, String> {
             continue;
         }
         if c == '\'' {
-            // Quoted sheet name reference: 'Tháng 12'!A1 or 'Tháng 12'!A1:B5
+            // Quoted sheet name reference: 'Tháng 12'!A1 or 'O''Brien'!A1:B5
             i += 1;
             let mut sname = String::new();
-            while i < chars.len() && chars[i] != '\'' {
-                sname.push(chars[i]);
-                i += 1;
-            }
-            if i < chars.len() && chars[i] == '\'' {
-                i += 1;
+            while i < chars.len() {
+                if chars[i] == '\'' {
+                    if i + 1 < chars.len() && chars[i + 1] == '\'' {
+                        sname.push('\'');
+                        i += 2;
+                    } else {
+                        i += 1;
+                        break;
+                    }
+                } else {
+                    sname.push(chars[i]);
+                    i += 1;
+                }
             }
             if i < chars.len() && chars[i] == '!' {
                 i += 1;
@@ -409,17 +431,53 @@ struct Evaluator<'a> {
     current_key: String,
 }
 
-fn parse_plain_sheet_num(raw: &str) -> Option<f64> {
+pub fn parse_plain_sheet_num(raw: &str) -> Option<f64> {
     let t = raw.trim();
     if t.is_empty() {
         return None;
     }
-    // Preserve leading-zero identifiers like Vietnamese phone numbers ("0912345678") or codes ("0012")
-    let unsigned = t.strip_prefix('-').or_else(|| t.strip_prefix('+')).unwrap_or(t);
-    if unsigned.len() > 1 && unsigned.starts_with('0') && !unsigned.starts_with("0.") {
+    // Percentage input: "15%" -> 0.15, "-2.5%" -> -0.025
+    if let Some(pct_body) = t.strip_suffix('%') {
+        let cleaned = pct_body.trim().replace(',', ".");
+        if let Ok(n) = cleaned.parse::<f64>() {
+            if n.is_finite() {
+                return Some(n / 100.0);
+            }
+        }
         return None;
     }
-    let cleaned = t.replace(',', "");
+    // Preserve leading-zero identifiers like Vietnamese phone numbers ("0912345678") or codes ("0012")
+    let unsigned = t.strip_prefix('-').or_else(|| t.strip_prefix('+')).unwrap_or(t);
+    if unsigned.len() > 1 && unsigned.starts_with('0') && !unsigned.starts_with("0.") && !unsigned.starts_with("0,") {
+        return None;
+    }
+    // Vietnamese currency/thousands with dot separator: "4.500.000" or "4.500.000 ₫"
+    let stripped_vnd = t.trim_end_matches('₫').trim();
+    if !stripped_vnd.contains(',') {
+        let parts: Vec<&str> = stripped_vnd
+            .strip_prefix('-')
+            .or_else(|| stripped_vnd.strip_prefix('+'))
+            .unwrap_or(stripped_vnd)
+            .split('.')
+            .collect();
+        if parts.len() >= 2
+            && !parts[0].is_empty()
+            && parts[0].len() <= 3
+            && parts[0].chars().all(|c| c.is_ascii_digit())
+            && parts[1..].iter().all(|p| p.len() == 3 && p.chars().all(|c| c.is_ascii_digit()))
+        {
+            // Disambiguate 2-part "1.234" only when explicitly VND or 3+ parts ("4.500.000")
+            if parts.len() >= 3 || t.contains('₫') {
+                let joined = stripped_vnd.replace('.', "");
+                if let Ok(n) = joined.parse::<f64>() {
+                    if n.is_finite() {
+                        return Some(n);
+                    }
+                }
+            }
+        }
+    }
+    let cleaned = stripped_vnd.replace(',', "");
     match cleaned.parse::<f64>() {
         Ok(n) if n.is_finite() => Some(n),
         _ => None,
@@ -431,7 +489,8 @@ impl<'a> Evaluator<'a> {
         let Some(sheets) = self.all_sheets else {
             return Val::Err("#REF!".to_string());
         };
-        let Some(target) = sheets.iter().find(|s| s.name.eq_ignore_ascii_case(sheet_name)) else {
+        let target_low = sheet_name.to_lowercase();
+        let Some(target) = sheets.iter().find(|s| s.name.to_lowercase() == target_low) else {
             return Val::Err("#REF!".to_string());
         };
         let up = key.to_uppercase();
@@ -1322,8 +1381,8 @@ impl<'a> Evaluator<'a> {
                 Err(e) => Val::Err(e),
             },
             "RAND" => {
-                let ns = Local::now().timestamp_subsec_nanos() as f64;
-                Val::Num((ns % 1_000_000.0) / 1_000_000.0)
+                let v: f64 = rand::thread_rng().gen();
+                Val::Num(v)
             }
             "RANDBETWEEN" => {
                 let lo = match first_val(0).as_num() { Ok(v) if v.is_finite() => v.ceil() as i64, Ok(_) => return Val::Err("#NUM!".to_string()), Err(e) => return Val::Err(e) };
@@ -1331,9 +1390,155 @@ impl<'a> Evaluator<'a> {
                 if lo > hi {
                     Val::Err("#NUM!".to_string())
                 } else {
-                    let span = (hi as i128 - lo as i128 + 1).max(1) as u128;
-                    let ns = Local::now().timestamp_subsec_nanos() as u128;
-                    Val::Num((lo as i128 + (ns % span) as i128) as f64)
+                    let v = rand::thread_rng().gen_range(lo..=hi);
+                    Val::Num(v as f64)
+                }
+            }
+            "MROUND" => {
+                let n = match first_val(0).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let mult = match first_val(1).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                if mult.abs() < f64::EPSILON {
+                    Val::Num(0.0)
+                } else if (n > 0.0 && mult < 0.0) || (n < 0.0 && mult > 0.0) {
+                    Val::Err("#NUM!".to_string())
+                } else {
+                    Val::Num((n / mult).round() * mult)
+                }
+            }
+            "IFNA" => {
+                let v = first_val(0);
+                if matches!(&v, Val::Err(e) if e == "#N/A") {
+                    first_val(1)
+                } else {
+                    v
+                }
+            }
+            "ISERROR" => Val::Bool(matches!(first_val(0), Val::Err(_))),
+            "ISNA" => Val::Bool(matches!(first_val(0), Val::Err(e) if e == "#N/A")),
+            "TEXT" => {
+                let v = first_val(0);
+                let fmt = first_val(1).as_text().trim().to_string();
+                let low = fmt.to_lowercase();
+                if low.contains("dd") || low.contains("mm") || low.contains("yyyy") || low.contains("hh") {
+                    if let Some(d) = parse_date_arg(&v.as_text()) {
+                        let (h, m, s) = parse_time_hms(&v.as_text()).unwrap_or((0, 0, 0));
+                        let hm = format!("{:02}:{:02}", h, m);
+                        let out = fmt
+                            .replace("HH:mm", &hm)
+                            .replace("hh:mm", &hm)
+                            .replace("HH:MM", &hm)
+                            .replace("hh:MM", &hm)
+                            .replace("yyyy", &format!("{:04}", d.year()))
+                            .replace("YYYY", &format!("{:04}", d.year()))
+                            .replace("yy", &format!("{:02}", d.year() % 100))
+                            .replace("dd", &format!("{:02}", d.day()))
+                            .replace("DD", &format!("{:02}", d.day()))
+                            .replace("hh", &format!("{:02}", h))
+                            .replace("HH", &format!("{:02}", h))
+                            .replace("ss", &format!("{:02}", s))
+                            .replace("SS", &format!("{:02}", s))
+                            .replace("MM", &format!("{:02}", d.month()))
+                            .replace("mm", &format!("{:02}", d.month()));
+                        return Val::Text(out);
+                    }
+                }
+                if let Ok(n) = v.as_num() {
+                    if low.contains('%') {
+                        let dec = low.split('.').nth(1).map(|p| p.chars().filter(|&c| c == '0').count()).unwrap_or(0);
+                        return Val::Text(format!("{:.*}%", dec, n * 100.0));
+                    }
+                    if low.contains("#,##0") || low.contains("#.##0") {
+                        let dec = fmt.split('.').nth(1).map(|p| p.chars().filter(|&c| c == '0').count()).unwrap_or(0);
+                        return Val::Text(format_with_thousands(n, dec, '.', ','));
+                    }
+                }
+                Val::Text(v.as_text())
+            }
+            "SUMIFS" => {
+                if args.len() < 3 || args.len() % 2 == 0 {
+                    return Val::Err("#VALUE!".to_string());
+                }
+                let sum_vals: Vec<Val> = match &args[0] {
+                    Arg::Grid(g) => g.iter().flatten().cloned().collect(),
+                    Arg::Single(v) => vec![v.clone()],
+                };
+                let mut pairs: Vec<(Vec<Val>, Val)> = Vec::new();
+                let mut idx = 1;
+                while idx + 1 < args.len() {
+                    let r_vals: Vec<Val> = match &args[idx] {
+                        Arg::Grid(g) => g.iter().flatten().cloned().collect(),
+                        Arg::Single(v) => vec![v.clone()],
+                    };
+                    pairs.push((r_vals, first_val(idx + 1)));
+                    idx += 2;
+                }
+                let mut total = 0.0;
+                for (i, sv) in sum_vals.iter().enumerate() {
+                    if pairs.iter().all(|(rv, crit)| rv.get(i).map(|v| matches_criteria(v, crit)).unwrap_or(false)) {
+                        if let Ok(n) = sv.as_num() {
+                            total += n;
+                        }
+                    }
+                }
+                Val::Num(total)
+            }
+            "COUNTIFS" => {
+                if args.len() < 2 || args.len() % 2 != 0 {
+                    return Val::Err("#VALUE!".to_string());
+                }
+                let mut pairs: Vec<(Vec<Val>, Val)> = Vec::new();
+                let mut idx = 0;
+                while idx + 1 < args.len() {
+                    let r_vals: Vec<Val> = match &args[idx] {
+                        Arg::Grid(g) => g.iter().flatten().cloned().collect(),
+                        Arg::Single(v) => vec![v.clone()],
+                    };
+                    pairs.push((r_vals, first_val(idx + 1)));
+                    idx += 2;
+                }
+                let len = pairs.first().map(|(v, _)| v.len()).unwrap_or(0);
+                let mut count = 0usize;
+                for i in 0..len {
+                    if pairs.iter().all(|(rv, crit)| rv.get(i).map(|v| matches_criteria(v, crit)).unwrap_or(false)) {
+                        count += 1;
+                    }
+                }
+                Val::Num(count as f64)
+            }
+            "AVERAGEIFS" | "MAXIFS" | "MINIFS" => {
+                if args.len() < 3 || args.len() % 2 == 0 {
+                    return Val::Err("#VALUE!".to_string());
+                }
+                let target_vals: Vec<Val> = match &args[0] {
+                    Arg::Grid(g) => g.iter().flatten().cloned().collect(),
+                    Arg::Single(v) => vec![v.clone()],
+                };
+                let mut pairs: Vec<(Vec<Val>, Val)> = Vec::new();
+                let mut idx = 1;
+                while idx + 1 < args.len() {
+                    let r_vals: Vec<Val> = match &args[idx] {
+                        Arg::Grid(g) => g.iter().flatten().cloned().collect(),
+                        Arg::Single(v) => vec![v.clone()],
+                    };
+                    pairs.push((r_vals, first_val(idx + 1)));
+                    idx += 2;
+                }
+                let mut matched = Vec::new();
+                for (i, tv) in target_vals.iter().enumerate() {
+                    if pairs.iter().all(|(rv, crit)| rv.get(i).map(|v| matches_criteria(v, crit)).unwrap_or(false)) {
+                        if let Ok(n) = tv.as_num() {
+                            matched.push(n);
+                        }
+                    }
+                }
+                if matched.is_empty() {
+                    if name == "AVERAGEIFS" { Val::Err("#DIV/0!".to_string()) } else { Val::Num(0.0) }
+                } else if name == "AVERAGEIFS" {
+                    Val::Num(matched.iter().sum::<f64>() / matched.len() as f64)
+                } else if name == "MAXIFS" {
+                    Val::Num(matched.into_iter().fold(f64::NEG_INFINITY, f64::max))
+                } else {
+                    Val::Num(matched.into_iter().fold(f64::INFINITY, f64::min))
                 }
             }
             // Statistics
@@ -1566,9 +1771,81 @@ impl<'a> Evaluator<'a> {
                 None => Val::Err("#VALUE!".to_string()),
             },
             "WEEKDAY" => match parse_date_arg(&first_val(0).as_text()) {
-                Some(d) => Val::Num((d.weekday().num_days_from_sunday() + 1) as f64),
+                Some(d) => {
+                    let ret_type = if args.len() >= 2 { first_val(1).as_num().unwrap_or(1.0).round() as i32 } else { 1 };
+                    let v = match ret_type {
+                        2 => d.weekday().number_from_monday(),
+                        3 => d.weekday().num_days_from_monday(),
+                        _ => d.weekday().num_days_from_sunday() + 1,
+                    };
+                    Val::Num(v as f64)
+                }
                 None => Val::Err("#VALUE!".to_string()),
             },
+            "WEEKNUM" => match parse_date_arg(&first_val(0).as_text()) {
+                Some(d) => Val::Num(d.iso_week().week() as f64),
+                None => Val::Err("#VALUE!".to_string()),
+            },
+            "DAYS" => {
+                let end_d = match parse_date_arg(&first_val(0).as_text()) { Some(d) => d, None => return Val::Err("#VALUE!".to_string()) };
+                let start_d = match parse_date_arg(&first_val(1).as_text()) { Some(d) => d, None => return Val::Err("#VALUE!".to_string()) };
+                Val::Num((end_d - start_d).num_days() as f64)
+            }
+            "NETWORKDAYS" => {
+                let d1 = match parse_date_arg(&first_val(0).as_text()) { Some(d) => d, None => return Val::Err("#VALUE!".to_string()) };
+                let d2 = match parse_date_arg(&first_val(1).as_text()) { Some(d) => d, None => return Val::Err("#VALUE!".to_string()) };
+                let mut holidays = HashSet::new();
+                if let Some(h_arg) = args.get(2) {
+                    let h_vals: Vec<Val> = match h_arg {
+                        Arg::Grid(g) => g.iter().flatten().cloned().collect(),
+                        Arg::Single(v) => vec![v.clone()],
+                    };
+                    for hv in h_vals {
+                        if let Some(hd) = parse_date_strict(&hv.as_text()) {
+                            holidays.insert(hd);
+                        }
+                    }
+                }
+                let sign = if d2 >= d1 { 1 } else { -1 };
+                let (lo, hi) = if d2 >= d1 { (d1, d2) } else { (d2, d1) };
+                let mut count = 0i64;
+                let mut cur = lo;
+                while cur <= hi {
+                    let wd = cur.weekday().number_from_monday();
+                    if wd <= 5 && !holidays.contains(&cur) {
+                        count += 1;
+                    }
+                    match cur.succ_opt() { Some(n) => cur = n, None => break }
+                }
+                Val::Num((count * sign) as f64)
+            }
+            "WORKDAY" => {
+                let mut cur = match parse_date_arg(&first_val(0).as_text()) { Some(d) => d, None => return Val::Err("#VALUE!".to_string()) };
+                let mut rem = match first_val(1).as_num() { Ok(v) => v.trunc() as i64, Err(e) => return Val::Err(e) };
+                let mut holidays = HashSet::new();
+                if let Some(h_arg) = args.get(2) {
+                    let h_vals: Vec<Val> = match h_arg {
+                        Arg::Grid(g) => g.iter().flatten().cloned().collect(),
+                        Arg::Single(v) => vec![v.clone()],
+                    };
+                    for hv in h_vals {
+                        if let Some(hd) = parse_date_strict(&hv.as_text()) {
+                            holidays.insert(hd);
+                        }
+                    }
+                }
+                let step: i64 = if rem >= 0 { 1 } else { -1 };
+                while rem != 0 {
+                    cur = match cur.checked_add_signed(chrono::Duration::days(step)) {
+                        Some(n) => n,
+                        None => return Val::Err("#NUM!".to_string()),
+                    };
+                    if cur.weekday().number_from_monday() <= 5 && !holidays.contains(&cur) {
+                        rem -= step;
+                    }
+                }
+                Val::Text(cur.format("%d/%m/%Y").to_string())
+            }
             "HOUR" => {
                 let h = if args.is_empty() {
                     Some(Local::now().hour())
@@ -1769,27 +2046,80 @@ fn vals_equal(a: &Val, b: &Val) -> bool {
     }
 }
 
+fn wildcard_match(text: &str, pattern: &str) -> bool {
+    let t: Vec<char> = text.to_lowercase().chars().collect();
+    let p: Vec<char> = pattern.to_lowercase().chars().collect();
+    let (mut ti, mut pi) = (0usize, 0usize);
+    let (mut star_p, mut star_t) = (None::<usize>, 0usize);
+    while ti < t.len() {
+        if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) {
+            ti += 1;
+            pi += 1;
+        } else if pi < p.len() && p[pi] == '*' {
+            star_p = Some(pi);
+            star_t = ti;
+            pi += 1;
+        } else if let Some(sp) = star_p {
+            pi = sp + 1;
+            star_t += 1;
+            ti = star_t;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == '*' {
+        pi += 1;
+    }
+    pi == p.len()
+}
+
 fn matches_criteria(val: &Val, criteria: &Val) -> bool {
     let crit_str = criteria.as_text();
     let trimmed = crit_str.trim();
     if let Some(rest) = trimmed.strip_prefix(">=") {
-        if let (Ok(v), Ok(c)) = (val.as_num(), rest.trim().parse::<f64>()) {
+        let r = rest.trim();
+        if let (Ok(v), Ok(c)) = (val.as_num(), r.parse::<f64>()) {
             return v >= c;
         }
+        if let (Some(d1), Some(d2)) = (parse_date_strict(&val.as_text()), parse_date_strict(r)) {
+            return d1 >= d2;
+        }
     } else if let Some(rest) = trimmed.strip_prefix("<=") {
-        if let (Ok(v), Ok(c)) = (val.as_num(), rest.trim().parse::<f64>()) {
+        let r = rest.trim();
+        if let (Ok(v), Ok(c)) = (val.as_num(), r.parse::<f64>()) {
             return v <= c;
         }
+        if let (Some(d1), Some(d2)) = (parse_date_strict(&val.as_text()), parse_date_strict(r)) {
+            return d1 <= d2;
+        }
     } else if let Some(rest) = trimmed.strip_prefix("<>") {
-        return !val.as_text().eq_ignore_ascii_case(rest.trim());
+        let r = rest.trim();
+        if let (Some(d1), Some(d2)) = (parse_date_strict(&val.as_text()), parse_date_strict(r)) {
+            return d1 != d2;
+        }
+        return !wildcard_match(&val.as_text(), r);
     } else if let Some(rest) = trimmed.strip_prefix('>') {
-        if let (Ok(v), Ok(c)) = (val.as_num(), rest.trim().parse::<f64>()) {
+        let r = rest.trim();
+        if let (Ok(v), Ok(c)) = (val.as_num(), r.parse::<f64>()) {
             return v > c;
         }
+        if let (Some(d1), Some(d2)) = (parse_date_strict(&val.as_text()), parse_date_strict(r)) {
+            return d1 > d2;
+        }
     } else if let Some(rest) = trimmed.strip_prefix('<') {
-        if let (Ok(v), Ok(c)) = (val.as_num(), rest.trim().parse::<f64>()) {
+        let r = rest.trim();
+        if let (Ok(v), Ok(c)) = (val.as_num(), r.parse::<f64>()) {
             return v < c;
         }
+        if let (Some(d1), Some(d2)) = (parse_date_strict(&val.as_text()), parse_date_strict(r)) {
+            return d1 < d2;
+        }
+    }
+    if trimmed.contains('*') || trimmed.contains('?') {
+        return wildcard_match(&val.as_text(), trimmed);
+    }
+    if let (Some(d1), Some(d2)) = (parse_date_strict(&val.as_text()), parse_date_strict(trimmed)) {
+        return d1 == d2;
     }
     vals_equal(val, criteria)
 }
@@ -2002,5 +2332,64 @@ mod tests {
         };
         recalculate_workbook(&mut wb);
         assert_eq!(wb.sheets[1].cells["B1"].display, "450");
+    }
+
+    #[test]
+    fn test_qa_v380_edge_cases() {
+        let mut s = SheetData::new("QA");
+        s.cells.insert("A1".into(), cell("15%"));
+        s.cells.insert("A2".into(), cell("4.500.000"));
+        s.cells.insert("A3".into(), cell("0912345678"));
+        s.cells.insert("B1".into(), cell("SP01-Laptop"));
+        s.cells.insert("B2".into(), cell("SP02-Phone"));
+        s.cells.insert("B3".into(), cell("SP03-Laptop"));
+        s.cells.insert("C1".into(), cell("100"));
+        s.cells.insert("C2".into(), cell("200"));
+        s.cells.insert("C3".into(), cell("300"));
+        s.cells.insert("D1".into(), cell("HN"));
+        s.cells.insert("D2".into(), cell("HCM"));
+        s.cells.insert("D3".into(), cell("HN"));
+
+        s.cells.insert("E1".into(), cell("=A1*100"));
+        s.cells.insert("E2".into(), cell("=A2+500000"));
+        s.cells.insert("E3".into(), cell("=SUMIFS(C1:C3, B1:B3, \"*Laptop\", D1:D3, \"HN\")"));
+        s.cells.insert("E4".into(), cell("=COUNTIFS(B1:B3, \"SP??-*\", C1:C3, \">=200\")"));
+        s.cells.insert("E5".into(), cell("=AVERAGEIFS(C1:C3, D1:D3, \"HN\")"));
+        s.cells.insert("E6".into(), cell("=MAXIFS(C1:C3, D1:D3, \"HN\")"));
+        s.cells.insert("E7".into(), cell("=MINIFS(C1:C3, D1:D3, \"HN\")"));
+        s.cells.insert("E8".into(), cell("=TEXT(\"18/12/2026 09:30\", \"dd/mm/yyyy HH:mm\")"));
+        s.cells.insert("E9".into(), cell("=IFNA(VLOOKUP(\"NONE\", B1:C3, 2, FALSE), \"Khong co\")"));
+        s.cells.insert("E10".into(), cell("=IFNA(1/0, \"Khong bat\")"));
+        s.cells.insert("E11".into(), cell("=ISERROR(1/0)"));
+        s.cells.insert("E12".into(), cell("=ISNA(VLOOKUP(\"NONE\", B1:C3, 2, FALSE))"));
+        s.cells.insert("E13".into(), cell("=MROUND(1234, 500)"));
+        s.cells.insert("E14".into(), cell("=NETWORKDAYS(\"01/06/2026\", \"07/06/2026\")"));
+        s.cells.insert("E15".into(), cell("=WORKDAY(\"01/06/2026\", 5)"));
+        s.cells.insert("E16".into(), cell("=WEEKDAY(\"01/06/2026\", 2)"));
+        s.cells.insert("E17".into(), cell("=DAYS(\"18/12/2026\", \"01/12/2026\")"));
+        s.cells.insert("E18".into(), cell("=RAND()"));
+        s.cells.insert("E19".into(), cell("=RAND()"));
+
+        recalculate_sheet(&mut s);
+
+        assert_eq!(s.cells["A3"].display, "0912345678");
+        assert_eq!(s.cells["E1"].display, "15");
+        assert_eq!(s.cells["E2"].display, "5000000");
+        assert_eq!(s.cells["E3"].display, "400");
+        assert_eq!(s.cells["E4"].display, "2");
+        assert_eq!(s.cells["E5"].display, "200");
+        assert_eq!(s.cells["E6"].display, "300");
+        assert_eq!(s.cells["E7"].display, "100");
+        assert_eq!(s.cells["E8"].display, "18/12/2026 09:30");
+        assert_eq!(s.cells["E9"].display, "Khong co");
+        assert_eq!(s.cells["E10"].display, "#DIV/0!");
+        assert_eq!(s.cells["E11"].display, "TRUE");
+        assert_eq!(s.cells["E12"].display, "TRUE");
+        assert_eq!(s.cells["E13"].display, "1000");
+        assert_eq!(s.cells["E14"].display, "5");
+        assert_eq!(s.cells["E15"].display, "08/06/2026");
+        assert_eq!(s.cells["E16"].display, "1");
+        assert_eq!(s.cells["E17"].display, "17");
+        assert_ne!(s.cells["E18"].display, s.cells["E19"].display);
     }
 }

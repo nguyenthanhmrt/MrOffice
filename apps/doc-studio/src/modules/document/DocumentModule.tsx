@@ -197,6 +197,15 @@ export function DocumentModule({
   const [findOpen, setFindOpen] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [rightPanel, setRightPanel] = useState<"none" | "ai" | "script" | "comments">("none");
+  const [commentsInitialTab, setCommentsInitialTab] = useState<"comments" | "versions">("comments");
+  const [pendingInsertImg, setPendingInsertImg] = useState<{
+    dataUrl: string;
+    naturalW: number;
+    naturalH: number;
+    widthPx: number;
+    useFullWidth: boolean;
+    align: "center" | "in-front" | "float-left" | "float-right";
+  } | null>(null);
   const [slashOpen, setSlashOpen] = useState(false);
   const [vnImeMode, setVnImeMode] = useState<VnImeMode>(defaultIme);
   const vnImeRef = useRef<VnImeMode>(defaultIme);
@@ -770,13 +779,21 @@ export function DocumentModule({
     if (typeof selected === "string") {
       try {
         const info = await tauriApi.imageInspect(selected);
-        editor.chain().focus().setImage({ src: info.data_url }).run();
-        updateActiveTab({ html: editor.getHTML(), dirty: true });
+        const natW = info.width || 480;
+        const natH = info.height || 320;
+        setPendingInsertImg({
+          dataUrl: info.data_url,
+          naturalW: natW,
+          naturalH: natH,
+          widthPx: Math.max(80, Math.min(460, natW)),
+          useFullWidth: false,
+          align: "center",
+        });
       } catch (err) {
         await message(String(err), { title: "Lỗi chèn ảnh", kind: "error" });
       }
     }
-  }, [editor, updateActiveTab]);
+  }, [editor]);
 
   const handleExportPdf = useCallback(() => {
     window.print();
@@ -1241,6 +1258,17 @@ export function DocumentModule({
           return;
         }
       }
+      if (e.ctrlKey && e.altKey && e.key.toLowerCase() === "h") {
+        e.preventDefault();
+        setCommentsInitialTab("versions");
+        setRightPanel((cur) => (cur === "comments" ? "none" : "comments"));
+        return;
+      }
+      if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "h") {
+        e.preventDefault();
+        setFindOpen(true);
+        return;
+      }
       if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "s") {
         e.preventDefault();
         handleToggleVoice();
@@ -1399,7 +1427,14 @@ export function DocumentModule({
         outlineOpen={outlineOpen}
         onToggleOutline={() => setOutlineOpen((v) => !v)}
         rightPanel={rightPanel}
-        onToggleRightPanel={(p) => setRightPanel((cur) => (cur === p ? "none" : p))}
+        onToggleRightPanel={(p) => {
+          if (p === "comments") setCommentsInitialTab("comments");
+          setRightPanel((cur) => (cur === p ? "none" : p));
+        }}
+        onOpenHistory={() => {
+          setCommentsInitialTab("versions");
+          setRightPanel((cur) => (cur === "comments" && commentsInitialTab === "versions" ? "none" : "comments"));
+        }}
         voiceListening={voiceListening}
         onToggleVoice={handleToggleVoice}
         showRuler={showRuler}
@@ -1715,6 +1750,7 @@ export function DocumentModule({
 
         <CommentsVersionsPanel
           open={rightPanel === "comments"}
+          initialSubTab={commentsInitialTab}
           editor={editor}
           comments={activeTab.comments}
           versions={activeTab.versions}
@@ -1815,17 +1851,164 @@ export function DocumentModule({
       <SignatureModal
         open={signatureOpen}
         onClose={() => setSignatureOpen(false)}
-        onInsert={(dataUrl, blockHtml) => {
+        onInsert={(dataUrl, blockHtml, widthPx) => {
           if (!editor) return;
+          const w = Math.max(48, Math.min(600, widthPx || 180));
           if (blockHtml) {
             editor.chain().focus().insertContent(blockHtml).run();
           } else {
-            editor.chain().focus().insertContent(`<img src="${dataUrl}" data-align="in-front" style="width: 180px" />`).run();
+            editor.chain().focus().insertContent(`<img src="${dataUrl}" data-align="in-front" style="width: ${w}px" />`).run();
           }
           updateActiveTab({ html: editor.getHTML(), dirty: true });
-          setStatusMsg("Đã chèn chữ ký / con dấu (Nổi trên chữ — giữ chuột kéo di chuyển tự do)");
+          setStatusMsg(`Đã chèn chữ ký / con dấu (${w}px — giữ chuột kéo di chuyển hoặc đổi kích thước tự do)`);
         }}
       />
+
+      {/* Insert Image Size & Position Dialog */}
+      {pendingInsertImg && (
+        <div className="modal-backdrop no-print" onClick={() => setPendingInsertImg(null)}>
+          <div
+            className="modal-card"
+            style={{ width: "min(520px, 94vw)", display: "flex", flexDirection: "column" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <span>{t("Chỉnh kích thước & vị trí Ảnh trước khi chèn", "Resize & Position Image Before Insert")}</span>
+              <button type="button" className="btn btn-icon" onClick={() => setPendingInsertImg(null)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <div
+                style={{
+                  background: "var(--bg-surface-2)",
+                  border: "1px dashed var(--border)",
+                  borderRadius: 8,
+                  padding: 12,
+                  display: "flex",
+                  justifyContent: "center",
+                  alignItems: "center",
+                  minHeight: 160,
+                  maxHeight: 240,
+                  overflow: "hidden",
+                }}
+              >
+                <img
+                  src={pendingInsertImg.dataUrl}
+                  alt="Preview"
+                  style={{
+                    width: pendingInsertImg.useFullWidth ? "100%" : `${Math.min(pendingInsertImg.widthPx, 440)}px`,
+                    maxHeight: 215,
+                    objectFit: "contain",
+                    borderRadius: 4,
+                  }}
+                />
+              </div>
+              <div style={{ fontSize: 12, color: "var(--text-muted)", display: "flex", justifyContent: "space-between" }}>
+                <span>{t("Kích thước gốc:", "Original:")} {pendingInsertImg.naturalW} × {pendingInsertImg.naturalH} px</span>
+                <span>
+                  {t("Chèn với chiều rộng:", "Insert width:")}{" "}
+                  <strong>{pendingInsertImg.useFullWidth ? "100%" : `${pendingInsertImg.widthPx} px`}</strong>
+                </span>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <input
+                  type="range"
+                  min={60}
+                  max={720}
+                  step={10}
+                  value={pendingInsertImg.widthPx}
+                  onChange={(e) =>
+                    setPendingInsertImg((p) => (p ? { ...p, widthPx: Number(e.target.value), useFullWidth: false } : null))
+                  }
+                  style={{ flex: 1, minWidth: 120 }}
+                />
+                <input
+                  type="number"
+                  className="input-field"
+                  min={48}
+                  max={900}
+                  value={pendingInsertImg.widthPx}
+                  onChange={(e) =>
+                    setPendingInsertImg((p) =>
+                      p ? { ...p, widthPx: Math.max(48, Math.min(900, Number(e.target.value) || 320)), useFullWidth: false } : null
+                    )
+                  }
+                  style={{ width: 68, height: 28, fontSize: 12, textAlign: "center" }}
+                />
+                <span style={{ fontSize: 12, color: "var(--text-muted)" }}>px</span>
+              </div>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {[
+                  { label: t("Nhỏ (180px)", "Small (180px)"), w: 180, full: false },
+                  { label: t("Vừa (340px)", "Medium (340px)"), w: 340, full: false },
+                  { label: t("Lớn (520px)", "Large (520px)"), w: 520, full: false },
+                  { label: t("Tràn trang (100%)", "Full (100%)"), w: pendingInsertImg.widthPx, full: true },
+                ].map((opt) => (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    className={`btn ${(opt.full ? pendingInsertImg.useFullWidth : !pendingInsertImg.useFullWidth && pendingInsertImg.widthPx === opt.w) ? "btn-primary" : ""}`}
+                    style={{ fontSize: 11.5, padding: "3px 8px" }}
+                    onClick={() => setPendingInsertImg((p) => (p ? { ...p, widthPx: opt.w, useFullWidth: opt.full } : null))}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 12 }}>
+                <span style={{ fontWeight: 600 }}>{t("Kiểu đặt ảnh:", "Placement:")}</span>
+                {(
+                  [
+                    ["center", t("Căn giữa", "Center")],
+                    ["in-front", t("Nổi trên chữ (kéo tự do)", "In Front (Free drag)")],
+                    ["float-left", t("Ôm chữ trái", "Wrap Left")],
+                    ["float-right", t("Ôm chữ phải", "Wrap Right")],
+                  ] as const
+                ).map(([val, lbl]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    className={`btn ${pendingInsertImg.align === val ? "btn-primary" : ""}`}
+                    style={{ fontSize: 11.5, padding: "3px 8px" }}
+                    onClick={() => setPendingInsertImg((p) => (p ? { ...p, align: val } : null))}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
+                <button type="button" className="btn" onClick={() => setPendingInsertImg(null)}>
+                  {t("Hủy", "Cancel")}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    if (!editor || !pendingInsertImg) return;
+                    const styleAttr = pendingInsertImg.useFullWidth ? "" : ` style="width: ${pendingInsertImg.widthPx}px"`;
+                    editor
+                      .chain()
+                      .focus()
+                      .insertContent(`<img src="${pendingInsertImg.dataUrl}" data-align="${pendingInsertImg.align}"${styleAttr} />`)
+                      .run();
+                    updateActiveTab({ html: editor.getHTML(), dirty: true });
+                    setStatusMsg(
+                      t(
+                        `Đã chèn ảnh (${pendingInsertImg.useFullWidth ? "100%" : `${pendingInsertImg.widthPx}px`}) — nhấp vào ảnh để kéo đổi kích thước tiếp`,
+                        `Inserted image (${pendingInsertImg.useFullWidth ? "100%" : `${pendingInsertImg.widthPx}px`})`
+                      )
+                    );
+                    setPendingInsertImg(null);
+                  }}
+                >
+                  {t("Chèn vào văn bản", "Insert Image")}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <MathDiagramModal
         open={mathDiagramOpen}

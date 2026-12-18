@@ -136,6 +136,10 @@
   box-shadow: 0 2px 0 var(--border);
 }
 
+.sheet-table tbody tr.frozen-row td {
+  background: var(--bg-surface);
+}
+
 .sheet-table tbody tr.frozen-row th {
   z-index: 15;
 }
@@ -151,6 +155,27 @@
   align-items: center;
   cursor: cell;
   box-sizing: border-box;
+}
+
+.cell-box.wrap-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  align-items: flex-start;
+  line-height: 1.35;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.sheet-table td.bdr-all {
+  border-color: var(--text-secondary);
+}
+
+.sheet-table td.bdr-bottom {
+  border-bottom: 2px solid var(--text-primary);
+}
+
+.sheet-table td.bdr-bottom-double {
+  border-bottom: 3px double var(--text-primary);
 }
 
 .sheet-table td:hover .cell-box:not(.selected):not(.active-cell) {
@@ -247,6 +272,27 @@
   top: 2px;
   bottom: 2px;
   width: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.row-resizer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -3px;
+  height: 6px;
+  cursor: row-resize;
+  z-index: 12;
+}
+
+.row-resizer:hover::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  top: 2px;
+  height: 2px;
   border-radius: 2px;
   background: var(--accent);
 }

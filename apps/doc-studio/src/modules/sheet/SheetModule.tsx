@@ -19,6 +19,7 @@ import {
   FolderOpen,
   FunctionSquare,
   Hash,
+  History,
   Italic,
   Pin,
   Plus,
@@ -31,7 +32,9 @@ import {
   Sparkles,
   Table2,
   Trash2,
+  Underline,
   Undo2,
+  WrapText,
   X,
 } from "lucide-react";
 import { useAppLang, useT } from "../../lib/i18n";
@@ -60,9 +63,87 @@ function colLetterToIdx(letters: string): number {
   return n - 1;
 }
 
-function shiftFormulaRefs(formula: string, dRow: number, dCol: number): string {
+/** Auto-pick readable ink color when a cell has a custom background fill but no explicit text color (prevents white-on-yellow in Dark themes). */
+function autoContrastForBg(bg?: string | null): string | undefined {
+  if (!bg) return undefined;
+  const m = bg.trim().match(/^#([0-9a-f]{6})$/i);
+  if (!m) return undefined;
+  const n = parseInt(m[1], 16);
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return lum > 0.55 ? "#0f172a" : "#f8fafc";
+}
+
+function transformFormulaCellRefs(
+  formula: string,
+  replacer: (cAbs: string, colStr: string, rAbs: string, rowStr: string) => string
+): string {
   if (!formula.startsWith("=")) return formula;
-  return formula.replace(/(\$?)([A-Z]+)(\$?)(\d+)/g, (_m, cAbs, colStr, rAbs, rowStr) => {
+  // Walk formula skipping quoted strings "..." and sheet prefixes ('Sheet 1'! or Sheet1!)
+  let out = "";
+  let i = 0;
+  const n = formula.length;
+  while (i < n) {
+    const ch = formula[i];
+    if (ch === '"') {
+      let j = i + 1;
+      while (j < n) {
+        if (formula[j] === '"') {
+          if (j + 1 < n && formula[j + 1] === '"') { j += 2; continue; }
+          j++;
+          break;
+        }
+        j++;
+      }
+      out += formula.slice(i, j);
+      i = j;
+      continue;
+    }
+    if (ch === "'") {
+      let j = i + 1;
+      while (j < n) {
+        if (formula[j] === "'") {
+          if (j + 1 < n && formula[j + 1] === "'") { j += 2; continue; }
+          j++;
+          break;
+        }
+        j++;
+      }
+      if (j < n && formula[j] === "!") {
+        out += formula.slice(i, j + 1);
+        i = j + 1;
+        continue;
+      }
+    }
+    const rest = formula.slice(i);
+    // Preserve unquoted sheet prefix like Thang1! or Sheet_2! without shifting its digits
+    const sheetPref = rest.match(/^([A-Za-z0-9_]+!)/);
+    if (sheetPref) {
+      out += sheetPref[1];
+      i += sheetPref[1].length;
+      continue;
+    }
+    const refM = rest.match(/^(\$?)([A-Z]{1,3})(\$?)(\d+)/);
+    if (refM) {
+      const prevCh = i > 0 ? formula[i - 1] : "";
+      const afterIdx = i + refM[0].length;
+      const nextCh = afterIdx < n ? formula[afterIdx] : "";
+      if (!/[A-Za-z0-9_]/.test(prevCh) && !/[A-Za-z0-9_(]/.test(nextCh)) {
+        out += replacer(refM[1], refM[2], refM[3], refM[4]);
+        i = afterIdx;
+        continue;
+      }
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+function shiftFormulaRefs(formula: string, dRow: number, dCol: number): string {
+  return transformFormulaCellRefs(formula, (cAbs, colStr, rAbs, rowStr) => {
     const c = colLetterToIdx(colStr);
     const r = parseInt(rowStr, 10) - 1;
     const nextC = cAbs ? c : Math.max(0, c + dCol);
@@ -71,9 +152,12 @@ function shiftFormulaRefs(formula: string, dRow: number, dCol: number): string {
   });
 }
 
-function detectDateOrTimeInputFormat(raw: string): "date_vn" | "datetime_vn" | "time_vn" | null {
+function detectDateOrTimeInputFormat(raw: string): "date_vn" | "datetime_vn" | "time_vn" | "percent" | null {
   const t = raw.trim();
   if (!t || t.startsWith("=")) return null;
+  if (/^-?\d+(?:[.,]\d+)?\s*%$/.test(t)) {
+    return "percent";
+  }
   if (
     /^\d{1,2}[/.-]\d{1,2}[/.-](\d{2}|\d{4})\s+\d{1,2}:\d{2}(:\d{2})?(\s*(am|pm))?$/i.test(t) ||
     /^\d{4}[/.-]\d{1,2}[/.-]\d{1,2}[ T]\d{1,2}:\d{2}(:\d{2})?$/i.test(t)
@@ -93,8 +177,7 @@ function detectDateOrTimeInputFormat(raw: string): "date_vn" | "datetime_vn" | "
 }
 
 function shiftFormulaRefsAt(formula: string, axis: "row" | "col", threshold: number, delta: number): string {
-  if (!formula.startsWith("=")) return formula;
-  return formula.replace(/(\$?)([A-Z]+)(\$?)(\d+)/g, (_m, cAbs, colStr, rAbs, rowStr) => {
+  return transformFormulaCellRefs(formula, (cAbs, colStr, rAbs, rowStr) => {
     let c = colLetterToIdx(colStr);
     let r = parseInt(rowStr, 10) - 1;
     if (axis === "row" && r >= threshold) r = Math.max(0, r + delta);
@@ -421,7 +504,10 @@ export function SheetModule({
   const [dataBars, setDataBars] = useState(false);
   const [undoStack, setUndoStack] = useState<WorkbookData[]>([]);
   const [redoStack, setRedoStack] = useState<WorkbookData[]>([]);
-  const [clipGrid, setClipGrid] = useState<Array<Array<{ raw: string; style: CellStyle }>> | null>(null);
+  const [editHistory, setEditHistory] = useState<Array<{ id: string; time: string; label: string; wb: WorkbookData }>>([]);
+  const [editMenuOpen, setEditMenuOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [clipGrid, setClipGrid] = useState<Array<Array<{ raw: string; display: string; style: CellStyle }>> | null>(null);
   const [clipOrigin, setClipOrigin] = useState<{ r: number; c: number }>({ r: 0, c: 0 });
   const [clipBounds, setClipBounds] = useState<{ r1: number; r2: number; c1: number; c2: number } | null>(null);
   const [fillDrag, setFillDrag] = useState<{
@@ -433,7 +519,9 @@ export function SheetModule({
   const [sttMenuOpen, setSttMenuOpen] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; r: number; c: number } | null>(null);
   const [findOpen, setFindOpen] = useState(false);
+  const [replaceOpen, setReplaceOpen] = useState(false);
   const [findQuery, setFindQuery] = useState("");
+  const [replaceQuery, setReplaceQuery] = useState("");
   const [findIdx, setFindIdx] = useState(0);
   const [undoSnapshot, setUndoSnapshot] = useState<SheetData | null>(null);
   const [isPrinting, setIsPrinting] = useState(false);
@@ -503,6 +591,15 @@ export function SheetModule({
       const prevWb: WorkbookData = structuredClone(wb);
       setUndoStack((st) => [...st.slice(-29), prevWb]);
       setRedoStack([]);
+      setEditHistory((h) => [
+        {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          time: new Date().toLocaleTimeString(locale),
+          label: `${sheet.name} (${activeKey})`,
+          wb: prevWb,
+        },
+        ...h.slice(0, 24),
+      ]);
 
       const nextSheet = mutator({
         ...sheet,
@@ -555,6 +652,15 @@ export function SheetModule({
       const prevWb: WorkbookData = structuredClone(wb);
       setUndoStack((st) => [...st.slice(-29), prevWb]);
       setRedoStack([]);
+      setEditHistory((h) => [
+        {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          time: new Date().toLocaleTimeString(locale),
+          label: `${(wb.sheets[targetSheetIdx] ?? wb.sheets[0]).name}!${k} = ${raw.slice(0, 24) || "(trống)"}`,
+          wb: prevWb,
+        },
+        ...h.slice(0, 24),
+      ]);
 
       const targetSheet = wb.sheets[targetSheetIdx] ?? wb.sheets[0];
       const nextCells = { ...targetSheet.cells };
@@ -566,7 +672,11 @@ export function SheetModule({
         if (!nextStyle.num_format || nextStyle.num_format === "general") {
           const detected = detectDateOrTimeInputFormat(raw);
           if (detected) {
-            nextStyle = { ...nextStyle, num_format: detected, align: nextStyle.align ?? "center" };
+            nextStyle = {
+              ...nextStyle,
+              num_format: detected,
+              align: nextStyle.align ?? (detected === "percent" ? "right" : "center"),
+            };
           }
         }
         nextCells[k] = { ...prev, raw, display: raw, style: nextStyle };
@@ -719,14 +829,18 @@ export function SheetModule({
     const r2 = Math.max(activePos.r, selEnd.r);
     const c1 = Math.min(activePos.c, selEnd.c);
     const c2 = Math.max(activePos.c, selEnd.c);
-    const grid: Array<Array<{ raw: string; style: CellStyle }>> = [];
+    const grid: Array<Array<{ raw: string; display: string; style: CellStyle }>> = [];
     const tsvLines: string[] = [];
     for (let r = r1; r <= r2; r++) {
-      const row: Array<{ raw: string; style: CellStyle }> = [];
+      const row: Array<{ raw: string; display: string; style: CellStyle }> = [];
       const tsvRow: string[] = [];
       for (let c = c1; c <= c2; c++) {
         const cell = sheet.cells[cellKey(r, c)];
-        row.push({ raw: cell?.raw ?? "", style: cell?.style ? { ...cell.style } : { bold: false, italic: false } });
+        row.push({
+          raw: cell?.raw ?? "",
+          display: cell?.display ?? "",
+          style: cell?.style ? { ...cell.style } : { bold: false, italic: false },
+        });
         tsvRow.push(cell?.display ?? "");
       }
       grid.push(row);
@@ -806,6 +920,152 @@ export function SheetModule({
     }, true);
     setStatusMsg(t("Đã dán & tự động dịch công thức", "Pasted with relative formula shift"));
   }, [clipGrid, clipOrigin, activePos, selEnd, updateCurrentSheet, t]);
+
+  const handlePasteValuesOnly = useCallback(async () => {
+    const dstR1 = Math.min(activePos.r, selEnd.r);
+    const dstR2 = Math.max(activePos.r, selEnd.r);
+    const dstC1 = Math.min(activePos.c, selEnd.c);
+    const dstC2 = Math.max(activePos.c, selEnd.c);
+
+    if (!clipGrid) {
+      await handlePasteSelection();
+      return;
+    }
+    const isSingleToRange =
+      clipGrid.length === 1 && clipGrid[0].length === 1 && (dstR2 > dstR1 || dstC2 > dstC1);
+
+    await updateCurrentSheet((s) => {
+      if (isSingleToRange) {
+        const val = clipGrid[0][0].display;
+        for (let r = dstR1; r <= dstR2; r++) {
+          for (let c = dstC1; c <= dstC2; c++) {
+            if (r >= s.rows) s.rows = r + 10;
+            if (c >= s.cols) s.cols = c + 4;
+            const prevStyle = s.cells[cellKey(r, c)]?.style ?? { bold: false, italic: false };
+            s.cells[cellKey(r, c)] = { raw: val, display: val, style: { ...prevStyle } };
+          }
+        }
+      } else {
+        clipGrid.forEach((row, ri) => {
+          row.forEach((cell, ci) => {
+            const r = dstR1 + ri;
+            const c = dstC1 + ci;
+            if (r >= s.rows) s.rows = r + 10;
+            if (c >= s.cols) s.cols = c + 4;
+            const prevStyle = s.cells[cellKey(r, c)]?.style ?? { bold: false, italic: false };
+            s.cells[cellKey(r, c)] = { raw: cell.display, display: cell.display, style: { ...prevStyle } };
+          });
+        });
+      }
+      return s;
+    }, true);
+    setStatusMsg(t("Đã dán chỉ giá trị (Ctrl+Shift+V)", "Pasted values only (Ctrl+Shift+V)"));
+  }, [clipGrid, activePos, selEnd, handlePasteSelection, updateCurrentSheet, t]);
+
+  const handleAutoSum = useCallback(async () => {
+    const r = activePos.r;
+    const c = activePos.c;
+    // Scan contiguous numeric cells above first
+    let topR = r - 1;
+    while (topR >= 0) {
+      const cell = sheet.cells[cellKey(topR, c)];
+      if (!cell || !Number.isFinite(parseSheetNumber(cell))) break;
+      topR--;
+    }
+    const startR = topR + 1;
+    if (startR <= r - 1) {
+      const formula = `=SUM(${cellKey(startR, c)}:${cellKey(r - 1, c)})`;
+      await commitCellValue(r, c, formula);
+      setStatusMsg(t(`AutoSum: ${formula}`, `AutoSum: ${formula}`));
+      return;
+    }
+    // Otherwise scan contiguous numeric cells to the left
+    let leftC = c - 1;
+    while (leftC >= 0) {
+      const cell = sheet.cells[cellKey(r, leftC)];
+      if (!cell || !Number.isFinite(parseSheetNumber(cell))) break;
+      leftC--;
+    }
+    const startC = leftC + 1;
+    if (startC <= c - 1) {
+      const formula = `=SUM(${cellKey(r, startC)}:${cellKey(r, c - 1)})`;
+      await commitCellValue(r, c, formula);
+      setStatusMsg(t(`AutoSum: ${formula}`, `AutoSum: ${formula}`));
+      return;
+    }
+    startEditing(r, c, "=SUM(", "cell");
+  }, [activePos, sheet.cells, commitCellValue, startEditing, t]);
+
+  const handleRemoveDuplicates = useCallback(async () => {
+    let lastRow = 0;
+    for (const k of Object.keys(sheet.cells)) {
+      const m = k.match(/(\d+)$/);
+      if (m) lastRow = Math.max(lastRow, Number(m[1]) - 1);
+    }
+    if (lastRow < 2) {
+      setStatusMsg(t("Không có đủ dữ liệu để lọc trùng lặp.", "Not enough rows to remove duplicates."));
+      return;
+    }
+    let removed = 0;
+    await updateCurrentSheet((s) => {
+      const seen = new Set<string>();
+      const keptRows: Array<{ origRow: number; map: Record<number, CellData> }> = [];
+      for (let r = 1; r <= lastRow; r++) {
+        const rowMap: Record<number, CellData> = {};
+        const sigParts: string[] = [];
+        let hasAny = false;
+        for (let c = 0; c < s.cols; c++) {
+          const cell = s.cells[cellKey(r, c)];
+          if (cell) {
+            rowMap[c] = { ...cell, style: { ...cell.style } };
+            const txt = (cell.display || cell.raw || "").trim();
+            if (txt) hasAny = true;
+            sigParts.push(txt.toLowerCase());
+          } else {
+            sigParts.push("");
+          }
+        }
+        if (!hasAny) continue;
+        const sig = sigParts.join("\u001f");
+        if (seen.has(sig)) {
+          removed++;
+          continue;
+        }
+        seen.add(sig);
+        keptRows.push({ origRow: r, map: rowMap });
+      }
+      if (removed === 0) return s;
+      for (let r = 1; r <= lastRow; r++) {
+        for (let c = 0; c < s.cols; c++) delete s.cells[cellKey(r, c)];
+      }
+      keptRows.forEach((entry, idx) => {
+        const targetR = idx + 1;
+        const dRow = targetR - entry.origRow;
+        for (const [cStr, cell] of Object.entries(entry.map)) {
+          const shiftedRaw = dRow !== 0 && cell.raw.startsWith("=") ? shiftFormulaRefs(cell.raw, dRow, 0) : cell.raw;
+          s.cells[cellKey(targetR, Number(cStr))] = { ...cell, raw: shiftedRaw };
+        }
+      });
+      return s;
+    }, true);
+    setStatusMsg(
+      removed > 0
+        ? t(`Đã xóa ${removed} dòng trùng lặp (giữ nguyên định dạng)`, `Removed ${removed} duplicate row(s)`)
+        : t("Không có dòng trùng lặp nào.", "No duplicate rows found.")
+    );
+  }, [sheet.cells, updateCurrentSheet, t]);
+
+  const handleAdjustDecimals = useCallback(
+    async (delta: number) => {
+      const curDec = activeCell?.style.decimals ?? (activeCell?.style.num_format === "currency_vnd" || activeCell?.style.num_format === "integer" ? 0 : 2);
+      const nextDec = Math.max(0, Math.min(6, curDec + delta));
+      const fmt = activeCell?.style.num_format;
+      const patch: Partial<CellStyle> =
+        !fmt || fmt === "general" ? { num_format: "number", decimals: nextDec } : { decimals: nextDec };
+      await applyStyleToSelection(patch);
+    },
+    [activeCell, applyStyleToSelection]
+  );
 
   const executeSmartFill = useCallback(
     async (srcR1: number, srcR2: number, srcC1: number, srcC2: number, dstR2: number, dstC2: number, copyOnly: boolean) => {
@@ -967,6 +1227,15 @@ export function SheetModule({
     }
     await executeSmartFill(r1, r1, c1, c2, r2, c2, false);
   }, [activePos, selEnd, executeSmartFill, handleFlashFillDown]);
+
+  const handleFillRight = useCallback(async () => {
+    const r1 = Math.min(activePos.r, selEnd.r);
+    const r2 = Math.max(activePos.r, selEnd.r);
+    const c1 = Math.min(activePos.c, selEnd.c);
+    const c2 = Math.max(activePos.c, selEnd.c);
+    if (c2 <= c1) return;
+    await executeSmartFill(r1, r2, c1, c1, r2, c2, false);
+  }, [activePos, selEnd, executeSmartFill]);
 
   const handleSortCol = async (asc: boolean) => {
     const col = activePos.c;
@@ -1297,6 +1566,45 @@ export function SheetModule({
     }
   }, [findMatches]);
 
+  const handleReplaceCurrent = useCallback(async () => {
+    const q = findQuery.trim();
+    if (!q || findMatches.length === 0) return;
+    const idx = ((findIdx % findMatches.length) + findMatches.length) % findMatches.length;
+    const hit = findMatches[idx];
+    const esc = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(esc, "gi");
+    await updateCurrentSheet((s) => {
+      const cell = s.cells[hit.key];
+      if (cell) {
+        const nextRaw = cell.raw.replace(re, replaceQuery);
+        s.cells[hit.key] = { ...cell, raw: nextRaw, display: nextRaw };
+      }
+      return s;
+    }, true);
+    setStatusMsg(t(`Đã thay thế tại ô ${hit.key}`, `Replaced in ${hit.key}`));
+  }, [findQuery, replaceQuery, findMatches, findIdx, updateCurrentSheet, t]);
+
+  const handleReplaceAll = useCallback(async () => {
+    const q = findQuery.trim();
+    if (!q || findMatches.length === 0) return;
+    const esc = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(esc, "gi");
+    let count = 0;
+    await updateCurrentSheet((s) => {
+      for (const hit of findMatches) {
+        const cell = s.cells[hit.key];
+        if (!cell) continue;
+        const nextRaw = cell.raw.replace(re, replaceQuery);
+        if (nextRaw !== cell.raw) {
+          s.cells[hit.key] = { ...cell, raw: nextRaw, display: nextRaw };
+          count++;
+        }
+      }
+      return s;
+    }, true);
+    setStatusMsg(t(`Đã thay thế tất cả (${count} ô)`, `Replaced all (${count} cell(s))`));
+  }, [findQuery, replaceQuery, findMatches, updateCurrentSheet, t]);
+
   const handleInsertCurrentDateOrTime = useCallback(
     async (mode: "date" | "time") => {
       const now = new Date();
@@ -1327,7 +1635,9 @@ export function SheetModule({
     if (!active) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.key.toLowerCase() === "s") { e.preventDefault(); handleSave(); return; }
-      if (e.ctrlKey && e.key.toLowerCase() === "f") { e.preventDefault(); setFindOpen(true); return; }
+      if (e.ctrlKey && e.key.toLowerCase() === "f") { e.preventDefault(); setFindOpen(true); setReplaceOpen(false); return; }
+      if (e.ctrlKey && e.key.toLowerCase() === "h") { e.preventDefault(); setFindOpen(true); setReplaceOpen(true); return; }
+      if (e.altKey && e.key === "=" && !editing) { e.preventDefault(); handleAutoSum(); return; }
       if (e.ctrlKey && !editing && (e.key === ";" || e.key === ":" || e.code === "Semicolon")) {
         e.preventDefault();
         handleInsertCurrentDateOrTime(e.shiftKey || e.key === ":" ? "time" : "date");
@@ -1337,8 +1647,20 @@ export function SheetModule({
       if (e.ctrlKey && e.key.toLowerCase() === "y" && !editing) { e.preventDefault(); handleRedo(); return; }
       if (e.ctrlKey && e.key.toLowerCase() === "c" && !editing) { e.preventDefault(); handleCopySelection(); return; }
       if (e.ctrlKey && e.key.toLowerCase() === "x" && !editing) { e.preventDefault(); handleCutSelection(); return; }
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "v" && !editing) { e.preventDefault(); handlePasteValuesOnly(); return; }
       if (e.ctrlKey && e.key.toLowerCase() === "v" && !editing) { e.preventDefault(); handlePasteSelection(); return; }
-      if (e.key === "Escape" && !editing) { setClipBounds(null); setSttMenuOpen(false); setCtxMenu(null); setFindOpen(false); return; }
+      if (e.ctrlKey && e.key.toLowerCase() === "b" && !editing) { e.preventDefault(); applyStyleToSelection({ bold: !activeCell?.style.bold }); return; }
+      if (e.ctrlKey && e.key.toLowerCase() === "i" && !editing) { e.preventDefault(); applyStyleToSelection({ italic: !activeCell?.style.italic }); return; }
+      if (e.ctrlKey && e.key.toLowerCase() === "u" && !editing) { e.preventDefault(); applyStyleToSelection({ underline: !activeCell?.style.underline }); return; }
+      if (e.ctrlKey && e.key.toLowerCase() === "d" && !editing) { e.preventDefault(); handleAutoFillDown(); return; }
+      if (e.ctrlKey && e.key.toLowerCase() === "r" && !editing) { e.preventDefault(); handleFillRight(); return; }
+      if (e.ctrlKey && e.key.toLowerCase() === "a" && !editing && document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "TEXTAREA") {
+        e.preventDefault();
+        setActivePos({ r: 0, c: 0 });
+        setSelEnd({ r: sheet.rows - 1, c: sheet.cols - 1 });
+        return;
+      }
+      if (e.key === "Escape" && !editing) { setClipBounds(null); setSttMenuOpen(false); setCtxMenu(null); setFindOpen(false); setReplaceOpen(false); return; }
       if (editing) return;
       if (document.activeElement?.tagName === "INPUT" || document.activeElement?.tagName === "TEXTAREA") return;
       const moveFocus = (nextR: number, nextC: number, extend: boolean) => {
@@ -1397,13 +1719,29 @@ export function SheetModule({
       } else if (e.key === "Tab") {
         e.preventDefault();
         moveFocus(activePos.r, activePos.c + (e.shiftKey ? -1 : 1), false);
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        moveFocus(e.ctrlKey ? 0 : activePos.r, 0, e.shiftKey);
+      } else if (e.key === "End") {
+        e.preventDefault();
+        let lastC = 0;
+        for (let cc = sheet.cols - 1; cc >= 0; cc--) {
+          if ((sheet.cells[cellKey(activePos.r, cc)]?.raw ?? "").trim()) { lastC = cc; break; }
+        }
+        moveFocus(activePos.r, lastC, e.shiftKey);
+      } else if (e.key === "PageDown") {
+        e.preventDefault();
+        moveFocus(base.r + 15, base.c, e.shiftKey);
+      } else if (e.key === "PageUp") {
+        e.preventDefault();
+        moveFocus(base.r - 15, base.c, e.shiftKey);
       } else if (e.key === "Enter" || e.key === "F2") { e.preventDefault(); startEditing(activePos.r, activePos.c, activeCell?.raw ?? "", "cell"); }
       else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); handleClearSelection(); }
       else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); startEditing(activePos.r, activePos.c, e.key, "cell"); }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [active, editing, sheet.rows, sheet.cols, sheet.cells, activePos, selEnd, activeCell, handleSave, handleUndo, handleRedo, handleCopySelection, handleCutSelection, handlePasteSelection, handleClearSelection, handleInsertCurrentDateOrTime, startEditing]);
+  }, [active, editing, sheet.rows, sheet.cols, sheet.cells, activePos, selEnd, activeCell, handleSave, handleUndo, handleRedo, handleCopySelection, handleCutSelection, handlePasteSelection, handlePasteValuesOnly, handleAutoSum, handleAutoFillDown, handleFillRight, applyStyleToSelection, handleClearSelection, handleInsertCurrentDateOrTime, startEditing]);
 
   const selStats = useMemo(() => {
     const r1 = Math.min(activePos.r, selEnd.r);
@@ -1483,6 +1821,56 @@ export function SheetModule({
       setStatusMsg(t(`Đã tự động vừa độ rộng cột ${colToLetter(col)} (${nextW}px)`, `Auto-fitted column ${colToLetter(col)} (${nextW}px)`));
     },
     [sheet.cells, sheetIdx, t]
+  );
+
+  const startRowResize = (row: number) => (e: React.MouseEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = sheet.row_heights?.[row] ?? 26;
+    let rafId: number | null = null;
+    let latestH = startH;
+    document.body.style.cursor = "row-resize";
+    const onMove = (mv: MouseEvent) => {
+      latestH = Math.max(20, Math.min(240, Math.round(startH + (mv.clientY - startY))));
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        const h = latestH;
+        setWb((prev) => ({
+          ...prev,
+          sheets: prev.sheets.map((s, i) =>
+            i === sheetIdx ? { ...s, row_heights: { ...(s.row_heights ?? {}), [row]: h } } : s
+          ),
+        }));
+      });
+    };
+    const onUp = () => {
+      if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
+      document.body.style.cursor = "";
+      setDirty(true);
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
+  const resetRowHeight = useCallback(
+    (row: number) => {
+      setWb((prev) => ({
+        ...prev,
+        sheets: prev.sheets.map((s, i) => {
+          if (i !== sheetIdx) return s;
+          const next = { ...(s.row_heights ?? {}) };
+          delete next[row];
+          return { ...s, row_heights: next };
+        }),
+      }));
+      setDirty(true);
+      setStatusMsg(t(`Đã đặt lại chiều cao mặc định dòng ${row + 1}`, `Reset height of row ${row + 1}`));
+    },
+    [sheetIdx, t]
   );
 
   const handleRunMacroCode = useCallback(
@@ -1714,7 +2102,14 @@ export function SheetModule({
         if (e.key === "ArrowUp") { e.preventDefault(); setAcIdx((i) => (i - 1 + formulaAssist.suggestions.length) % formulaAssist.suggestions.length); return; }
         if (e.key === "Tab") { e.preventDefault(); applyFormulaSuggestion(formulaAssist.suggestions[acIdx]?.name ?? formulaAssist.suggestions[0].name); return; }
       }
-      if (e.key === "Enter") {
+      if (e.key === "Tab") {
+        e.preventDefault();
+        const origin = formulaOriginRef.current ?? { sheetIdx, r: activePos.r, c: activePos.c };
+        finishEditing(true, false);
+        const nextC = Math.max(0, Math.min(sheet.cols - 1, origin.c + (e.shiftKey ? -1 : 1)));
+        setActivePos({ r: origin.r, c: nextC });
+        setSelEnd({ r: origin.r, c: nextC });
+      } else if (e.key === "Enter") {
         e.preventDefault();
         finishEditing(true, moveDownOnEnter);
       } else if (e.key === "Escape") {
@@ -1722,7 +2117,7 @@ export function SheetModule({
         finishEditing(false, false);
       }
     },
-    [formulaAssist.suggestions, acIdx, applyFormulaSuggestion, finishEditing, focusActiveEditor]
+    [formulaAssist.suggestions, acIdx, applyFormulaSuggestion, finishEditing, focusActiveEditor, sheetIdx, activePos.r, activePos.c, sheet.cols]
   );
 
   const isFormulaPickMode = editing && editValue.startsWith("=");
@@ -1826,6 +2221,149 @@ export function SheetModule({
         <button type="button" className="btn" onClick={handleNew}><FilePlus2 size={14} /> {t("Mới", "New")}</button>
         <button type="button" className="btn" onClick={handleOpen}><FolderOpen size={14} /> {t("Mở", "Open")}</button>
         <button type="button" className="btn btn-primary" onClick={handleSave}><Save size={14} /> {t("Lưu", "Save")}</button>
+        <div style={{ position: "relative" }}>
+          <button
+            type="button"
+            className={`btn ${editMenuOpen ? "active" : ""}`}
+            onClick={() => { setEditMenuOpen((v) => !v); setHistoryOpen(false); }}
+            title={t("Menu Chỉnh sửa (Hoàn tác, Phục hồi, Lịch sử, Tab...)", "Edit menu (Undo, Redo, History, Tab...)")}
+          >
+            {t("Chỉnh sửa ▾", "Edit ▾")}
+          </button>
+          {editMenuOpen && (
+            <div
+              style={{
+                position: "absolute",
+                top: "100%",
+                left: 0,
+                zIndex: 80,
+                marginTop: 4,
+                minWidth: 235,
+                background: "var(--bg-surface)",
+                border: "1px solid var(--border)",
+                borderRadius: 8,
+                padding: 5,
+                display: "flex",
+                flexDirection: "column",
+                gap: 2,
+                boxShadow: "0 12px 28px rgba(0,0,0,0.22)",
+              }}
+              onMouseLeave={() => setEditMenuOpen(false)}
+            >
+              <button type="button" className="btn" disabled={undoStack.length === 0} style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); handleUndo(); }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Undo2 size={13} /> {t("Hoàn tác", "Undo")}</span>
+                <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+Z</span>
+              </button>
+              <button type="button" className="btn" disabled={redoStack.length === 0} style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); handleRedo(); }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Redo2 size={13} /> {t("Phục hồi / Làm lại", "Redo")}</span>
+                <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+Y</span>
+              </button>
+              <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); setHistoryOpen((v) => !v); }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><History size={13} /> {t("Lịch sử chỉnh sửa", "Edit History")} ({editHistory.length})</span>
+              </button>
+              <div style={{ height: 1, background: "var(--border)", margin: "3px 0" }} />
+              <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); handleCutSelection(); }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Scissors size={13} /> {t("Cắt", "Cut")}</span>
+                <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+X</span>
+              </button>
+              <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); handleCopySelection(); }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Copy size={13} /> {t("Sao chép", "Copy")}</span>
+                <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+C</span>
+              </button>
+              <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); handlePasteSelection(); }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><ClipboardPaste size={13} /> {t("Dán", "Paste")}</span>
+                <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+V</span>
+              </button>
+              <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); handlePasteValuesOnly(); }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><ClipboardPaste size={13} /> {t("Dán chỉ giá trị", "Paste Values")}</span>
+                <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+Shift+V</span>
+              </button>
+              <div style={{ height: 1, background: "var(--border)", margin: "3px 0" }} />
+              <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); const nextC = Math.min(sheet.cols - 1, activePos.c + 1); setActivePos({ r: activePos.r, c: nextC }); setSelEnd({ r: activePos.r, c: nextC }); }}>
+                <span>⇥ {t("Ô tiếp theo (Tab)", "Next Cell (Tab)")}</span>
+                <span style={{ opacity: 0.6, fontSize: 11 }}>Tab</span>
+              </button>
+              <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); setFindOpen(true); setReplaceOpen(true); }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Search size={13} /> {t("Tìm & Thay thế", "Find & Replace")}</span>
+                <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+H</span>
+              </button>
+              <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); setActivePos({ r: 0, c: 0 }); setSelEnd({ r: sheet.rows - 1, c: sheet.cols - 1 }); }}>
+                <span>{t("Chọn tất cả", "Select All")}</span>
+                <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+A</span>
+              </button>
+              <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12, color: "var(--danger)" }} onClick={() => { setEditMenuOpen(false); handleClearSelection(); }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Trash2 size={13} /> {t("Xóa nội dung", "Clear Contents")}</span>
+                <span style={{ opacity: 0.6, fontSize: 11 }}>Del</span>
+              </button>
+            </div>
+          )}
+        </div>
+        <div style={{ position: "relative" }}>
+          <button
+            type="button"
+            className={`btn btn-icon ${historyOpen ? "active" : ""}`}
+            onClick={() => { setHistoryOpen((v) => !v); setEditMenuOpen(false); }}
+            title={t(`Lịch sử chỉnh sửa (${editHistory.length} mốc)`, `Edit History (${editHistory.length} snapshots)`)}
+          >
+            <History size={14} />
+          </button>
+          {historyOpen && (
+            <div
+              style={{
+                position: "absolute",
+                top: "100%",
+                left: 0,
+                zIndex: 80,
+                marginTop: 4,
+                width: 280,
+                maxHeight: 320,
+                overflowY: "auto",
+                background: "var(--bg-surface)",
+                border: "1px solid var(--border)",
+                borderRadius: 8,
+                padding: 8,
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+                boxShadow: "0 14px 32px rgba(0,0,0,0.24)",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, fontWeight: 700 }}>
+                <span>{t("Lịch sử chỉnh sửa", "Edit History")} ({editHistory.length})</span>
+                <button type="button" className="btn btn-icon" style={{ width: 22, height: 22 }} onClick={() => setHistoryOpen(false)}><X size={12} /></button>
+              </div>
+              {editHistory.length === 0 ? (
+                <div style={{ fontSize: 11.5, color: "var(--text-muted)", padding: "8px 4px" }}>
+                  {t("Chưa có thay đổi nào. Mọi thao tác sửa ô, dán, sắp xếp sẽ tự lưu mốc tại đây.", "No edits yet. Every edit automatically records a restore point here.")}
+                </div>
+              ) : (
+                editHistory.map((item) => (
+                  <div key={item.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, padding: "5px 6px", borderRadius: 6, background: "var(--bg-surface-2)", fontSize: 11.5 }}>
+                    <div style={{ overflow: "hidden" }}>
+                      <div style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.label}</div>
+                      <div style={{ fontSize: 10.5, color: "var(--text-muted)" }}>{item.time}</div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      style={{ fontSize: 10.5, padding: "2px 7px", flexShrink: 0 }}
+                      onClick={() => {
+                        setUndoStack((st) => [...st.slice(-29), structuredClone(wb)]);
+                        setRedoStack([]);
+                        setWb(structuredClone(item.wb));
+                        setDirty(true);
+                        setHistoryOpen(false);
+                        setStatusMsg(t(`Đã khôi phục mốc lịch sử lúc ${item.time}`, `Restored snapshot from ${item.time}`));
+                      }}
+                    >
+                      {t("Khôi phục", "Restore")}
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
         <button type="button" className="btn" onClick={() => handleSaveAs("xlsx")}><FileDown size={14} /> .xlsx</button>
         <button type="button" className="btn" onClick={() => handleSaveAs("csv")}>CSV</button>
         <button type="button" className="btn btn-icon" onClick={() => window.print()} title={t("In", "Print")}><Printer size={14} /></button>
@@ -1833,10 +2371,12 @@ export function SheetModule({
         <button type="button" className="btn btn-icon" disabled={redoStack.length === 0} onClick={handleRedo} title="Redo (Ctrl+Y)"><Redo2 size={14} /></button>
         <button type="button" className="btn btn-icon" onClick={handleCutSelection} title={t("Cắt vùng chọn (Ctrl+X)", "Cut (Ctrl+X)")}><Scissors size={14} /></button>
         <button type="button" className="btn btn-icon" onClick={handleCopySelection} title={t("Sao chép ô / công thức (Ctrl+C)", "Copy cells / formula (Ctrl+C)")}><Copy size={14} /></button>
-        <button type="button" className="btn btn-icon" disabled={!clipGrid} onClick={handlePasteSelection} title={t("Dán & tự dịch công thức (Ctrl+V)", "Paste with relative formula shift (Ctrl+V)")}><ClipboardPaste size={14} /></button>
+        <button type="button" className="btn btn-icon" onClick={handlePasteSelection} title={t("Dán & tự dịch công thức (Ctrl+V)", "Paste with relative formula shift (Ctrl+V)")}><ClipboardPaste size={14} /></button>
+        <button type="button" className="btn" onClick={handlePasteValuesOnly} title={t("Dán chỉ giá trị, bỏ công thức (Ctrl+Shift+V)", "Paste values only (Ctrl+Shift+V)")} style={{ fontSize: 11.5, padding: "0 6px" }}>Val</button>
         <button type="button" className="btn" onClick={handleToggleMerge} title={t("Gộp & căn giữa hoặc bỏ gộp ô đang chọn", "Merge & Center / Unmerge selection")}>{t("Gộp ô", "Merge")}</button>
-        <button type="button" className={`btn btn-icon ${findOpen ? "active" : ""}`} onClick={() => setFindOpen((v) => !v)} title={t("Tìm kiếm nhanh trong bảng (Ctrl+F)", "Quick Find (Ctrl+F)")}><Search size={14} /></button>
-        <button type="button" className="btn" onClick={handleAutoFillDown} title={t("Điền tự động công thức/số xuống vùng bôi đen (hoặc kéo chấm vuông góc dưới-phải)", "Auto-Fill formulas/series down (or drag fill handle)")}>Auto-Fill</button>
+        <button type="button" className={`btn btn-icon ${findOpen ? "active" : ""}`} onClick={() => { setFindOpen((v) => !v); }} title={t("Tìm kiếm & Thay thế (Ctrl+F / Ctrl+H)", "Find & Replace (Ctrl+F / Ctrl+H)")}><Search size={14} /></button>
+        <button type="button" className="btn" onClick={handleAutoSum} title={t("Tính tổng nhanh các ô phía trên / bên trái (Alt+=)", "AutoSum contiguous numbers above/left (Alt+=)")} style={{ fontWeight: 700 }}>Σ</button>
+        <button type="button" className="btn" onClick={handleAutoFillDown} title={t("Điền tự động công thức/số xuống vùng bôi đen (Ctrl+D)", "Auto-Fill formulas/series down (Ctrl+D)")}>Auto-Fill</button>
         <div style={{ position: "relative" }}>
           <button
             type="button"
@@ -1883,14 +2423,47 @@ export function SheetModule({
 
         <span className="office-sep" />
 
-        <button type="button" className={`btn btn-icon ${activeCell?.style.bold ? "active" : ""}`} onClick={() => applyStyleToSelection({ bold: !activeCell?.style.bold })}><Bold size={14} /></button>
-        <button type="button" className={`btn btn-icon ${activeCell?.style.italic ? "active" : ""}`} onClick={() => applyStyleToSelection({ italic: !activeCell?.style.italic })}><Italic size={14} /></button>
-        <button type="button" className="btn btn-icon" onClick={() => applyStyleToSelection({ align: "left" })}><AlignLeft size={14} /></button>
-        <button type="button" className="btn btn-icon" onClick={() => applyStyleToSelection({ align: "center" })}><AlignCenter size={14} /></button>
-        <button type="button" className="btn btn-icon" onClick={() => applyStyleToSelection({ align: "right" })}><AlignRight size={14} /></button>
+        <button type="button" className={`btn btn-icon ${activeCell?.style.bold ? "active" : ""}`} onClick={() => applyStyleToSelection({ bold: !activeCell?.style.bold })} title="Ctrl+B"><Bold size={14} /></button>
+        <button type="button" className={`btn btn-icon ${activeCell?.style.italic ? "active" : ""}`} onClick={() => applyStyleToSelection({ italic: !activeCell?.style.italic })} title="Ctrl+I"><Italic size={14} /></button>
+        <button type="button" className={`btn btn-icon ${activeCell?.style.underline ? "active" : ""}`} onClick={() => applyStyleToSelection({ underline: !activeCell?.style.underline })} title={t("Gạch chân (Ctrl+U)", "Underline (Ctrl+U)")}><Underline size={14} /></button>
+        <select
+          className="input-field"
+          style={{ width: 56, padding: "0 4px" }}
+          title={t("Cỡ chữ ô", "Font Size")}
+          value={activeCell?.style.font_size ?? 13}
+          onChange={(e) => applyStyleToSelection({ font_size: Number(e.target.value) })}
+        >
+          {[10, 11, 12, 13, 14, 16, 18, 20, 24].map((sz) => (
+            <option key={sz} value={sz}>{sz}</option>
+          ))}
+        </select>
+        <button type="button" className="btn btn-icon" onClick={() => applyStyleToSelection({ align: "left" })} title={t("Căn trái", "Align Left")}><AlignLeft size={14} /></button>
+        <button type="button" className="btn btn-icon" onClick={() => applyStyleToSelection({ align: "center" })} title={t("Căn giữa", "Align Center")}><AlignCenter size={14} /></button>
+        <button type="button" className="btn btn-icon" onClick={() => applyStyleToSelection({ align: "right" })} title={t("Căn phải", "Align Right")}><AlignRight size={14} /></button>
+        <button
+          type="button"
+          className={`btn btn-icon ${activeCell?.style.wrap_text ? "active" : ""}`}
+          onClick={() => applyStyleToSelection({ wrap_text: !activeCell?.style.wrap_text })}
+          title={t("Xuống dòng tự động trong ô (Wrap Text)", "Wrap Text")}
+        >
+          <WrapText size={14} />
+        </button>
+        <select
+          className="input-field"
+          style={{ width: 82, padding: "0 4px" }}
+          title={t("Kẻ viền ô (Borders)", "Cell Borders")}
+          value={activeCell?.style.border ?? "none"}
+          onChange={(e) => applyStyleToSelection({ border: e.target.value === "none" ? undefined : (e.target.value as CellStyle["border"]) })}
+        >
+          <option value="none">{t("Không viền", "No Border")}</option>
+          <option value="all">{t("Kẻ tất cả", "All Borders")}</option>
+          <option value="bottom">{t("Gạch đáy", "Bottom")}</option>
+          <option value="bottom_double">{t("Gạch đôi kế toán", "Double Bottom")}</option>
+        </select>
 
         <select
           className="input-field"
+          style={{ maxWidth: 104 }}
           value={activeCell?.style.num_format ?? "general"}
           onChange={(e) => {
             const fmt = e.target.value as CellStyle["num_format"];
@@ -1905,20 +2478,34 @@ export function SheetModule({
         >
           <option value="general">{t("Chung", "General")}</option>
           <option value="currency_vnd">{t("Tiền tệ (₫)", "Currency (₫)")}</option>
+          <option value="currency_usd">{t("Đô la ($)", "Currency ($)")}</option>
+          <option value="integer">{t("Số nguyên (#,##0)", "Integer (#,##0)")}</option>
+          <option value="number">{t("Số thập phân", "Decimal")}</option>
           <option value="percent">{t("Phần trăm (%)", "Percent (%)")}</option>
-          <option value="number">{t("Số", "Number")}</option>
           <option value="date_vn">{t("Ngày (dd/mm/yyyy)", "Date (dd/mm/yyyy)")}</option>
           <option value="datetime_vn">{t("Ngày giờ (dd/mm/yyyy HH:mm)", "DateTime (dd/mm/yyyy HH:mm)")}</option>
           <option value="time_vn">{t("Giờ (HH:mm:ss)", "Time (HH:mm:ss)")}</option>
         </select>
+        <button type="button" className="btn" style={{ fontSize: 11, padding: "0 5px" }} onClick={() => handleAdjustDecimals(-1)} title={t("Giảm số lẻ thập phân", "Decrease decimals")}>.0</button>
+        <button type="button" className="btn" style={{ fontSize: 11, padding: "0 5px" }} onClick={() => handleAdjustDecimals(1)} title={t("Tăng số lẻ thập phân", "Increase decimals")}>.00</button>
 
         <input type="color" title={t("Màu nền ô", "Fill")} defaultValue="#fef9c3" onChange={(e) => applyStyleToSelection({ bg: e.target.value })} style={{ width: 24, height: 24, padding: 1, border: "1px solid var(--border)", borderRadius: 4 }} />
         <input type="color" title={t("Màu chữ", "Color")} defaultValue="#111827" onChange={(e) => applyStyleToSelection({ color: e.target.value })} style={{ width: 24, height: 24, padding: 1, border: "1px solid var(--border)", borderRadius: 4 }} />
+        <button
+          type="button"
+          className="btn btn-icon"
+          onClick={() => applyStyleToSelection({ bg: undefined, color: undefined })}
+          title={t("Xóa màu nền & màu chữ ô đang chọn", "Clear fill & text color")}
+          style={{ fontSize: 11 }}
+        >
+          <X size={12} />
+        </button>
 
         <span className="office-sep" />
 
         <button type="button" className="btn btn-icon" onClick={() => handleSortCol(true)} title="A → Z"><ArrowDownAZ size={14} /></button>
         <button type="button" className="btn btn-icon" onClick={() => handleSortCol(false)} title="Z → A"><ArrowUpZA size={14} /></button>
+        <button type="button" className="btn" onClick={handleRemoveDuplicates} title={t("Xóa các dòng trùng lặp hoàn toàn (giữ nguyên định dạng)", "Remove duplicate rows (preserves styles)")} style={{ fontSize: 11.5 }}>{t("Lọc trùng", "Dedup")}</button>
         <button type="button" className={`btn ${showFilter ? "active" : ""}`} onClick={() => { setShowFilter((v) => !v); if (showFilter) setFilterText(""); }}><Filter size={13} /> {t("Lọc", "Filter")}</button>
         <button type="button" className={`btn ${sheet.freeze_header ? "active" : ""}`} onClick={() => updateCurrentSheet((s) => ({ ...s, freeze_header: !s.freeze_header }), false)}><Pin size={13} /> {t("Cố định 1", "Freeze 1")}</button>
 
@@ -1992,25 +2579,51 @@ export function SheetModule({
           <input className="input-field" style={{ width: 170 }} placeholder={t("Lọc dòng...", "Filter rows...")} value={filterText} onChange={(e) => setFilterText(e.target.value)} />
         )}
         {findOpen && (
-          <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
             <input
               autoFocus
               className="input-field"
-              style={{ width: 165, height: 26, fontSize: 12 }}
+              style={{ width: 150, height: 26, fontSize: 12 }}
               placeholder={t("Tìm ô (Enter)...", "Find cell (Enter)...")}
               value={findQuery}
               onChange={(e) => { setFindQuery(e.target.value); setFindIdx(0); }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") { e.preventDefault(); jumpToFindMatch(e.shiftKey ? findIdx - 1 : findIdx + 1); }
-                else if (e.key === "Escape") setFindOpen(false);
+                else if (e.key === "Escape") { setFindOpen(false); setReplaceOpen(false); }
               }}
             />
-            <span style={{ fontSize: 11, color: "var(--text-muted)", minWidth: 38, textAlign: "center" }}>
+            <span style={{ fontSize: 11, color: "var(--text-muted)", minWidth: 34, textAlign: "center" }}>
               {findMatches.length > 0 ? `${(findIdx % findMatches.length) + 1}/${findMatches.length}` : "0/0"}
             </span>
             <button type="button" className="btn btn-icon" style={{ height: 24, width: 24 }} onClick={() => jumpToFindMatch(findIdx - 1)}>▲</button>
             <button type="button" className="btn btn-icon" style={{ height: 24, width: 24 }} onClick={() => jumpToFindMatch(findIdx + 1)}>▼</button>
-            <button type="button" className="btn btn-icon" style={{ height: 24, width: 24 }} onClick={() => setFindOpen(false)}><X size={12} /></button>
+            <button
+              type="button"
+              className={`btn ${replaceOpen ? "active" : ""}`}
+              style={{ height: 24, fontSize: 11, padding: "0 6px" }}
+              onClick={() => setReplaceOpen((v) => !v)}
+              title="Ctrl+H"
+            >
+              {t("Thay", "Repl")}
+            </button>
+            {replaceOpen && (
+              <>
+                <input
+                  className="input-field"
+                  style={{ width: 130, height: 26, fontSize: 12 }}
+                  placeholder={t("Thay bằng...", "Replace with...")}
+                  value={replaceQuery}
+                  onChange={(e) => setReplaceQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") { e.preventDefault(); handleReplaceCurrent(); }
+                    else if (e.key === "Escape") { setFindOpen(false); setReplaceOpen(false); }
+                  }}
+                />
+                <button type="button" className="btn" style={{ height: 24, fontSize: 11, padding: "0 6px" }} onClick={handleReplaceCurrent}>{t("1 ô", "1")}</button>
+                <button type="button" className="btn btn-primary" style={{ height: 24, fontSize: 11, padding: "0 6px" }} onClick={handleReplaceAll}>{t("Tất cả", "All")}</button>
+              </>
+            )}
+            <button type="button" className="btn btn-icon" style={{ height: 24, width: 24 }} onClick={() => { setFindOpen(false); setReplaceOpen(false); }}><X size={12} /></button>
           </div>
         )}
       </div>
@@ -2213,7 +2826,8 @@ export function SheetModule({
             <tbody>
               {(() => {
                 const ROW_H = 26;
-                const useVirt = !isPrinting && !filterLower && sheet.rows > 80;
+                const hasCustomRowHeights = Object.keys(sheet.row_heights ?? {}).length > 0;
+                const useVirt = !isPrinting && !filterLower && !hasCustomRowHeights && sheet.rows > 80;
                 const firstBodyRow = sheet.freeze_header ? 1 : 0;
                 const startR = useVirt
                   ? Math.max(firstBodyRow, Math.floor(virtWindow.scrollTop / ROW_H) - 12)
@@ -2240,11 +2854,17 @@ export function SheetModule({
                     !isFormulaPickMode &&
                     r >= Math.min(activePos.r, selEnd.r) &&
                     r <= Math.max(activePos.r, selEnd.r);
+                  const rowHeight = sheet.row_heights?.[r] ?? 26;
                   return (
-                    <tr key={r} className={sheet.freeze_header && r === 0 ? "frozen-row" : undefined}>
+                    <tr
+                      key={r}
+                      className={sheet.freeze_header && r === 0 ? "frozen-row" : undefined}
+                      style={rowHeight !== 26 ? { height: rowHeight } : undefined}
+                    >
                       <th
                         className={`row-hdr ${rowHdrSelected ? "hdr-selected" : ""}`}
-                        title={t(`Nhấp để chọn cả dòng ${r + 1} • Chuột phải để chèn/xóa dòng`, `Click to select row ${r + 1} • Right-click for options`)}
+                        style={{ position: "sticky", left: 0 }}
+                        title={t(`Nhấp để chọn cả dòng ${r + 1} • Kéo mép dưới để đổi chiều cao • Chuột phải để chèn/xóa dòng`, `Click to select row ${r + 1} • Drag bottom edge to resize • Right-click for options`)}
                         onMouseDown={(e) => {
                           setCtxMenu(null);
                           if (e.button === 2) return;
@@ -2278,6 +2898,15 @@ export function SheetModule({
                         }}
                       >
                         {r + 1}
+                        <div
+                          className="row-resizer"
+                          title={t("Kéo để đổi chiều cao dòng • Nhấp đúp để đặt lại mặc định", "Drag to resize row • Double-click to reset")}
+                          onMouseDown={startRowResize(r)}
+                          onDoubleClick={(e) => {
+                            e.stopPropagation();
+                            resetRowHeight(r);
+                          }}
+                        />
                       </th>
                       {Array.from({ length: sheet.cols }, (_, c) => {
                         const rcKey = `${r}:${c}`;
@@ -2324,10 +2953,19 @@ export function SheetModule({
                         const selOnBottom = hasMultiSel && (r === selR2 || (Boolean(mSpan) && r + mSpan!.rowSpan - 1 === selR2));
                         const selOnLeft = hasMultiSel && c === selC1;
                         const selOnRight = hasMultiSel && (c === selC2 || (Boolean(mSpan) && c + mSpan!.colSpan - 1 === selC2));
+                        const bdrClass =
+                          cell?.style.border === "all"
+                            ? "bdr-all"
+                            : cell?.style.border === "bottom"
+                              ? "bdr-bottom"
+                              : cell?.style.border === "bottom_double"
+                                ? "bdr-bottom-double"
+                                : undefined;
                         return (
                           <td
                             key={c}
                             data-rc={`${r}:${c}`}
+                            className={bdrClass}
                             rowSpan={mSpan?.rowSpan}
                             colSpan={mSpan?.colSpan}
                             style={{ width: sheet.col_widths[c] ?? 110, background: cell?.style.bg || undefined }}
@@ -2393,12 +3031,14 @@ export function SheetModule({
                               />
                             ) : (
                               <div
-                                className={`cell-box ${sel ? "selected" : ""} ${isAct && !editing ? "active-cell" : ""}`}
+                                className={`cell-box ${cell?.style.wrap_text ? "wrap-text" : ""} ${sel ? "selected" : ""} ${isAct && !editing ? "active-cell" : ""}`}
                                 style={{
                                   justifyContent: justify,
                                   fontWeight: cell?.style.bold ? 700 : 400,
                                   fontStyle: cell?.style.italic ? "italic" : "normal",
-                                  color: cell?.style.color || undefined,
+                                  textDecoration: cell?.style.underline ? "underline" : undefined,
+                                  fontSize: cell?.style.font_size ? `${cell.style.font_size}px` : undefined,
+                                  color: cell?.style.color || autoContrastForBg(cell?.style.bg) || undefined,
                                   backgroundImage:
                                     dataBars && Number.isFinite(numVal) && numVal > 0
                                       ? `linear-gradient(90deg, rgba(22,163,74,0.22) ${Math.min(100, Math.max(8, Math.log10(numVal + 1) * 14))}%, transparent 0%)`
@@ -2531,7 +3171,9 @@ export function SheetModule({
               }}
               onDoubleClick={() => {
                 const name = window.prompt(t("Đổi tên Sheet:", "Rename Sheet:"), s.name);
-                if (name?.trim()) {
+                if (name?.trim() && name.trim() !== s.name) {
+                  setUndoStack((st) => [...st.slice(-29), structuredClone(wb)]);
+                  setRedoStack([]);
                   setWb((prev) => ({ ...prev, sheets: prev.sheets.map((it, i) => (i === idx ? { ...it, name: name.trim() } : it)) }));
                   setDirty(true);
                 }
@@ -2541,11 +3183,19 @@ export function SheetModule({
               {wb.sheets.length > 1 && idx === sheetIdx && (
                 <button
                   type="button"
-                  onClick={(e) => {
+                  onClick={async (e) => {
                     e.stopPropagation();
+                    const ok = await ask(
+                      t(`Bạn có chắc chắn muốn xóa trang tính "${s.name}"? (Có thể hoàn tác bằng Ctrl+Z)`, `Delete sheet "${s.name}"? (You can Undo with Ctrl+Z)`),
+                      { title: t("Xác nhận xóa trang tính", "Confirm Delete Sheet"), kind: "warning" }
+                    );
+                    if (!ok) return;
+                    setUndoStack((st) => [...st.slice(-29), structuredClone(wb)]);
+                    setRedoStack([]);
                     setWb((prev) => ({ ...prev, sheets: prev.sheets.filter((_, i) => i !== idx) }));
                     setSheetIdx(Math.max(0, idx - 1));
                     setDirty(true);
+                    setStatusMsg(t(`Đã xóa trang tính "${s.name}" (Ctrl+Z để hoàn tác)`, `Deleted sheet "${s.name}" (Ctrl+Z to undo)`));
                   }}
                   style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0, display: "inline-flex", color: "var(--danger)" }}
                 >
@@ -2558,6 +3208,8 @@ export function SheetModule({
             type="button"
             className="btn btn-icon"
             onClick={() => {
+              setUndoStack((st) => [...st.slice(-29), structuredClone(wb)]);
+              setRedoStack([]);
               setWb((prev) => ({ ...prev, sheets: [...prev.sheets, { name: `Sheet${prev.sheets.length + 1}`, rows: 50, cols: 20, cells: {}, col_widths: {}, freeze_header: true }] }));
               setSheetIdx(wb.sheets.length);
               setDirty(true);
@@ -2631,7 +3283,8 @@ export function SheetModule({
         >
           <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setCtxMenu(null); handleCutSelection(); }}><Scissors size={12} /> {t("Cắt (Ctrl+X)", "Cut (Ctrl+X)")}</button>
           <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setCtxMenu(null); handleCopySelection(); }}><Copy size={12} /> {t("Sao chép (Ctrl+C)", "Copy (Ctrl+C)")}</button>
-          <button type="button" className="btn" disabled={!clipGrid} style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setCtxMenu(null); handlePasteSelection(); }}><ClipboardPaste size={12} /> {t("Dán công thức (Ctrl+V)", "Paste (Ctrl+V)")}</button>
+          <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setCtxMenu(null); handlePasteSelection(); }}><ClipboardPaste size={12} /> {t("Dán công thức (Ctrl+V)", "Paste (Ctrl+V)")}</button>
+          <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setCtxMenu(null); handlePasteValuesOnly(); }}><ClipboardPaste size={12} /> {t("Dán chỉ giá trị (Ctrl+Shift+V)", "Paste Values (Ctrl+Shift+V)")}</button>
           <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setCtxMenu(null); handleClearSelection(); }}><Trash2 size={12} /> {t("Xóa nội dung (Del)", "Clear Contents (Del)")}</button>
           <div style={{ height: 1, background: "var(--border)", margin: "3px 0" }} />
           <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setCtxMenu(null); handleToggleMerge(); }}>{t("Gộp / Bỏ gộp ô", "Merge / Unmerge")}</button>

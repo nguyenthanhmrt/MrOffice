@@ -3,10 +3,15 @@ import { invoke } from "@tauri-apps/api/core";
 export interface CellStyle {
   bold: boolean;
   italic: boolean;
+  underline?: boolean;
+  wrap_text?: boolean;
+  font_size?: number | null;
+  border?: "all" | "outer" | "bottom" | "bottom_double" | "none" | null;
+  decimals?: number | null;
   align?: "left" | "center" | "right" | null;
   bg?: string | null;
   color?: string | null;
-  num_format?: "general" | "currency_vnd" | "percent" | "number" | "date_vn" | "datetime_vn" | "time_vn" | null;
+  num_format?: "general" | "currency_vnd" | "currency_usd" | "integer" | "percent" | "number" | "date_vn" | "datetime_vn" | "time_vn" | null;
 }
 
 export interface CellData {
@@ -21,6 +26,7 @@ export interface SheetData {
   cols: number;
   cells: Record<string, CellData>;
   col_widths: Record<number, number>;
+  row_heights?: Record<number, number>;
   freeze_header: boolean;
   merges?: string[];
 }

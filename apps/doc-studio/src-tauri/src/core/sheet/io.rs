@@ -1,5 +1,6 @@
 use crate::core::sheet::formula::{
-    date_hms_to_excel_serial, parse_date_strict, parse_time_hms, recalculate_workbook,
+    date_hms_to_excel_serial, parse_date_strict, parse_plain_sheet_num, parse_time_hms,
+    recalculate_workbook,
 };
 use crate::core::sheet::model::{
     make_cell_key, parse_cell_key, CellData, CellStyle, SheetData, WorkbookData,
@@ -7,7 +8,7 @@ use crate::core::sheet::model::{
 use calamine::{open_workbook_auto, Data, Reader};
 use quick_xml::events::Event;
 use quick_xml::Reader as XmlReader;
-use rust_xlsxwriter::{Color, Format, FormatAlign, Workbook};
+use rust_xlsxwriter::{Color, Format, FormatAlign, FormatBorder, FormatUnderline, Workbook};
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::Read;
@@ -233,7 +234,8 @@ pub fn save_workbook(path: &str, wb: &mut WorkbookData, format: &str) -> Result<
                 }
                 lines.push(cols.join(","));
             }
-            fs::write(path, lines.join("\n"))
+            let csv_with_bom = format!("\u{feff}{}", lines.join("\n"));
+            fs::write(path, csv_with_bom)
                 .map_err(|e| format!("Không thể lưu file CSV: {}", e))?;
             Ok(path.to_string())
         }
@@ -244,8 +246,16 @@ pub fn save_workbook(path: &str, wb: &mut WorkbookData, format: &str) -> Result<
                 ws.set_name(&sheet.name)
                     .map_err(|e| format!("Tên sheet '{}' không hợp lệ: {}", sheet.name, e))?;
 
+                if sheet.freeze_header {
+                    let _ = ws.set_freeze_panes(1, 0);
+                }
+
                 for (&col_idx, &w_px) in &sheet.col_widths {
                     let _ = ws.set_column_width(col_idx as u16, (w_px as f64) / 7.5);
+                }
+
+                for (&row_idx, &h_px) in &sheet.row_heights {
+                    let _ = ws.set_row_height(row_idx as u32, (h_px as f64) * 0.75);
                 }
 
                 for (key, cell) in &sheet.cells {
@@ -254,6 +264,21 @@ pub fn save_workbook(path: &str, wb: &mut WorkbookData, format: &str) -> Result<
                         let mut fmt = Format::new();
                         if style.bold { fmt = fmt.set_bold(); }
                         if style.italic { fmt = fmt.set_italic(); }
+                        if style.underline { fmt = fmt.set_underline(FormatUnderline::Single); }
+                        if style.wrap_text { fmt = fmt.set_text_wrap(); }
+                        if let Some(fs) = style.font_size {
+                            if (8..=72).contains(&fs) {
+                                fmt = fmt.set_font_size(fs as f64);
+                            }
+                        }
+                        if let Some(ref b) = style.border {
+                            fmt = match b.as_str() {
+                                "all" | "outer" => fmt.set_border(FormatBorder::Thin),
+                                "bottom" => fmt.set_border_bottom(FormatBorder::Thin),
+                                "bottom_double" => fmt.set_border_bottom(FormatBorder::Double),
+                                _ => fmt,
+                            };
+                        }
                         if let Some(ref al) = style.align {
                             fmt = match al.as_str() {
                                 "center" => fmt.set_align(FormatAlign::Center),
@@ -269,6 +294,8 @@ pub fn save_workbook(path: &str, wb: &mut WorkbookData, format: &str) -> Result<
                         }
                         match style.num_format.as_deref() {
                             Some("currency_vnd") => fmt = fmt.set_num_format("#,##0 \"₫\""),
+                            Some("currency_usd") => fmt = fmt.set_num_format("$#,##0.00"),
+                            Some("integer") => fmt = fmt.set_num_format("#,##0"),
                             Some("percent") => fmt = fmt.set_num_format("0.0%"),
                             Some("number") => fmt = fmt.set_num_format("#,##0.00"),
                             Some("date_vn") => fmt = fmt.set_num_format("dd/mm/yyyy"),
@@ -281,36 +308,32 @@ pub fn save_workbook(path: &str, wb: &mut WorkbookData, format: &str) -> Result<
 
                     let write_cell_typed = |ws: &mut rust_xlsxwriter::Worksheet, r: u32, c: u16, cell: &CellData, fmt: &Format| {
                         let raw = cell.raw.trim();
-                        let unsigned = raw.strip_prefix('-').or_else(|| raw.strip_prefix('+')).unwrap_or(raw);
-                        let is_leading_zero_code = unsigned.len() > 1 && unsigned.starts_with('0') && !unsigned.starts_with("0.");
                         if raw.starts_with('=') {
                             let _ = ws.write_formula_with_format(r, c, raw, fmt);
-                        } else if !is_leading_zero_code {
-                            if let Ok(num) = raw.replace(',', "").parse::<f64>() {
-                                if num.is_finite() {
-                                    let _ = ws.write_number_with_format(r, c, num, fmt);
-                                    return;
-                                }
+                        } else if raw.eq_ignore_ascii_case("true") {
+                            let _ = ws.write_boolean_with_format(r, c, true, fmt);
+                        } else if raw.eq_ignore_ascii_case("false") {
+                            let _ = ws.write_boolean_with_format(r, c, false, fmt);
+                        } else if let Some(num) = parse_plain_sheet_num(raw) {
+                            let _ = ws.write_number_with_format(r, c, num, fmt);
+                        } else if matches!(
+                            cell.style.num_format.as_deref(),
+                            Some("date_vn") | Some("datetime_vn") | Some("time_vn")
+                        ) {
+                            let serial_opt = match cell.style.num_format.as_deref() {
+                                Some("time_vn") => parse_time_hms(raw)
+                                    .map(|(h, m, s)| (h as f64 * 3600.0 + m as f64 * 60.0 + s as f64) / 86_400.0),
+                                Some("datetime_vn") => parse_date_strict(raw).map(|d| {
+                                    let (h, m, s) = parse_time_hms(raw).unwrap_or((0, 0, 0));
+                                    date_hms_to_excel_serial(d, h, m, s)
+                                }),
+                                _ => parse_date_strict(raw).map(|d| date_hms_to_excel_serial(d, 0, 0, 0)),
+                            };
+                            if let Some(serial) = serial_opt {
+                                let _ = ws.write_number_with_format(r, c, serial, fmt);
+                            } else {
+                                let _ = ws.write_string_with_format(r, c, &cell.raw, fmt);
                             }
-                            if matches!(
-                                cell.style.num_format.as_deref(),
-                                Some("date_vn") | Some("datetime_vn") | Some("time_vn")
-                            ) {
-                                let serial_opt = match cell.style.num_format.as_deref() {
-                                    Some("time_vn") => parse_time_hms(raw)
-                                        .map(|(h, m, s)| (h as f64 * 3600.0 + m as f64 * 60.0 + s as f64) / 86_400.0),
-                                    Some("datetime_vn") => parse_date_strict(raw).map(|d| {
-                                        let (h, m, s) = parse_time_hms(raw).unwrap_or((0, 0, 0));
-                                        date_hms_to_excel_serial(d, h, m, s)
-                                    }),
-                                    _ => parse_date_strict(raw).map(|d| date_hms_to_excel_serial(d, 0, 0, 0)),
-                                };
-                                if let Some(serial) = serial_opt {
-                                    let _ = ws.write_number_with_format(r, c, serial, fmt);
-                                    return;
-                                }
-                            }
-                            let _ = ws.write_string_with_format(r, c, &cell.raw, fmt);
                         } else {
                             let _ = ws.write_string_with_format(r, c, &cell.raw, fmt);
                         }
@@ -468,14 +491,20 @@ fn classify_xlsx_num_format(num_fmt_id: u32, custom_code: Option<&str>) -> Optio
         if has_time {
             return Some("time_vn".to_string());
         }
-        if lower.contains('₫') || lower.contains("vnd") || lower.contains('$') {
+        if lower.contains('₫') || lower.contains("vnd") {
             return Some("currency_vnd".to_string());
+        }
+        if lower.contains('$') {
+            return Some("currency_usd".to_string());
         }
         if lower.contains('%') {
             return Some("percent".to_string());
         }
-        if lower.contains("#,##0") {
+        if lower.contains("#,##0.0") {
             return Some("number".to_string());
+        }
+        if lower.contains("#,##0") {
+            return Some("integer".to_string());
         }
     }
     match num_fmt_id {
@@ -628,7 +657,7 @@ fn parse_xlsx_styles_xml(xml: &str) -> Vec<CellStyle> {
                             let (bold, italic, color) = fonts.get(xf_font_id).cloned().unwrap_or((false, false, None));
                             let bg = fills.get(xf_fill_id).cloned().flatten();
                             let num_format = classify_xlsx_num_format(xf_num_fmt_id, custom_fmts.get(&xf_num_fmt_id).map(|s| s.as_str()));
-                            xf_styles.push(CellStyle { bold, italic, align: None, bg, color, num_format });
+                            xf_styles.push(CellStyle { bold, italic, align: None, bg, color, num_format, ..Default::default() });
                         } else {
                             in_xf = true;
                         }
@@ -673,6 +702,7 @@ fn parse_xlsx_styles_xml(xml: &str) -> Vec<CellStyle> {
                             bg,
                             color,
                             num_format,
+                            ..Default::default()
                         });
                         in_xf = false;
                     }
@@ -687,10 +717,81 @@ fn parse_xlsx_styles_xml(xml: &str) -> Vec<CellStyle> {
     xf_styles
 }
 
+fn resolve_xlsx_sheet_paths(archive: &mut ZipArchive<File>) -> HashMap<String, String> {
+    let mut rid_to_target: HashMap<String, String> = HashMap::new();
+    if let Ok(mut f) = archive.by_name("xl/_rels/workbook.xml.rels") {
+        let mut xml = String::new();
+        if f.read_to_string(&mut xml).is_ok() {
+            let mut r = XmlReader::from_str(&xml);
+            let mut buf = Vec::new();
+            loop {
+                match r.read_event_into(&mut buf) {
+                    Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
+                        let q = e.name();
+                        if q.local_name().as_ref() == b"Relationship" {
+                            let (mut id, mut target) = (String::new(), String::new());
+                            for a in e.attributes().flatten() {
+                                let k = a.key.local_name();
+                                let v = a.unescape_value().unwrap_or_default().to_string();
+                                if k.as_ref() == b"Id" { id = v; }
+                                else if k.as_ref() == b"Target" { target = v; }
+                            }
+                            if !id.is_empty() && !target.is_empty() {
+                                let clean = target.trim_start_matches('/');
+                                let full = if clean.starts_with("xl/") {
+                                    clean.to_string()
+                                } else {
+                                    format!("xl/{}", clean)
+                                };
+                                rid_to_target.insert(id, full);
+                            }
+                        }
+                    }
+                    Ok(Event::Eof) | Err(_) => break,
+                    _ => {}
+                }
+                buf.clear();
+            }
+        }
+    }
+    let mut name_to_path: HashMap<String, String> = HashMap::new();
+    if let Ok(mut f) = archive.by_name("xl/workbook.xml") {
+        let mut xml = String::new();
+        if f.read_to_string(&mut xml).is_ok() {
+            let mut r = XmlReader::from_str(&xml);
+            let mut buf = Vec::new();
+            loop {
+                match r.read_event_into(&mut buf) {
+                    Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
+                        let q = e.name();
+                        if q.local_name().as_ref() == b"sheet" {
+                            let (mut name, mut rid) = (String::new(), String::new());
+                            for a in e.attributes().flatten() {
+                                let k = a.key.local_name();
+                                let v = a.unescape_value().unwrap_or_default().to_string();
+                                if k.as_ref() == b"name" { name = v; }
+                                else if k.as_ref() == b"id" { rid = v; }
+                            }
+                            if let Some(path) = rid_to_target.get(&rid) {
+                                name_to_path.insert(name, path.clone());
+                            }
+                        }
+                    }
+                    Ok(Event::Eof) | Err(_) => break,
+                    _ => {}
+                }
+                buf.clear();
+            }
+        }
+    }
+    name_to_path
+}
+
 fn apply_xlsx_styles_and_layout(path: &str, sheets: &mut [SheetData]) {
     let Ok(file) = File::open(path) else { return };
     let Ok(mut archive) = ZipArchive::new(file) else { return };
 
+    let sheet_paths = resolve_xlsx_sheet_paths(&mut archive);
     let xf_styles = archive
         .by_name("xl/styles.xml")
         .ok()
@@ -701,7 +802,10 @@ fn apply_xlsx_styles_and_layout(path: &str, sheets: &mut [SheetData]) {
         .unwrap_or_default();
 
     for (idx, sheet) in sheets.iter_mut().enumerate() {
-        let ws_path = format!("xl/worksheets/sheet{}.xml", idx + 1);
+        let ws_path = sheet_paths
+            .get(&sheet.name)
+            .cloned()
+            .unwrap_or_else(|| format!("xl/worksheets/sheet{}.xml", idx + 1));
         let Ok(mut ws_file) = archive.by_name(&ws_path) else { continue };
         let mut ws_xml = String::new();
         if ws_file.read_to_string(&mut ws_xml).is_err() {
@@ -716,6 +820,29 @@ fn apply_xlsx_styles_and_layout(path: &str, sheets: &mut [SheetData]) {
                     let q = e.name();
                     let loc = q.local_name();
                     match loc.as_ref() {
+                        b"pane" => {
+                            for a in e.attributes().flatten() {
+                                if a.key.local_name().as_ref() == b"ySplit" {
+                                    if a.unescape_value().unwrap_or_default().parse::<f64>().unwrap_or(0.0) >= 1.0 {
+                                        sheet.freeze_header = true;
+                                    }
+                                }
+                            }
+                        }
+                        b"row" => {
+                            let mut r_idx = 0usize;
+                            let mut ht = 0.0f64;
+                            for a in e.attributes().flatten() {
+                                let k = a.key.local_name();
+                                let v = a.unescape_value().unwrap_or_default();
+                                if k.as_ref() == b"r" { r_idx = v.parse().unwrap_or(0); }
+                                else if k.as_ref() == b"ht" { ht = v.parse().unwrap_or(0.0); }
+                            }
+                            if r_idx >= 1 && ht > 10.0 {
+                                let h_px = (ht / 0.75).round().clamp(20.0, 220.0) as u32;
+                                sheet.row_heights.insert(r_idx - 1, h_px);
+                            }
+                        }
                         b"col" => {
                             let mut min_c = 0usize;
                             let mut max_c = 0usize;
@@ -858,6 +985,7 @@ mod tests {
                     bg: Some("#DCFCE7".into()),
                     color: Some("#14532D".into()),
                     num_format: None,
+                    ..Default::default()
                 },
             },
         );
@@ -939,5 +1067,45 @@ mod tests {
         assert_eq!(loaded.sheets[0].cells["A3"].display, "18/12/2026 14:35");
         assert_eq!(loaded.sheets[0].cells["A4"].display, "09:05:30");
         assert_eq!(loaded.sheets[0].cells["B1"].display, "25/12/2026");
+    }
+
+    #[test]
+    fn test_accounting_formulas_and_styles_roundtrip() {
+        let mut sheet = SheetData::new("KeToan");
+        sheet.cells.insert("A1".into(), CellData { raw: "Phòng".into(), ..Default::default() });
+        sheet.cells.insert("B1".into(), CellData { raw: "Trạng thái".into(), ..Default::default() });
+        sheet.cells.insert("C1".into(), CellData { raw: "Số tiền".into(), ..Default::default() });
+
+        sheet.cells.insert("A2".into(), CellData { raw: "Kinh doanh".into(), ..Default::default() });
+        sheet.cells.insert("B2".into(), CellData { raw: "Đã duyệt".into(), ..Default::default() });
+        sheet.cells.insert("C2".into(), CellData { raw: "4.500.000".into(), ..Default::default() });
+
+        sheet.cells.insert("A3".into(), CellData { raw: "Kinh doanh".into(), ..Default::default() });
+        sheet.cells.insert("B3".into(), CellData { raw: "Chờ".into(), ..Default::default() });
+        sheet.cells.insert("C3".into(), CellData { raw: "2.000.000".into(), ..Default::default() });
+
+        sheet.cells.insert("A4".into(), CellData { raw: "Kỹ thuật".into(), ..Default::default() });
+        sheet.cells.insert("B4".into(), CellData { raw: "Đã duyệt".into(), ..Default::default() });
+        sheet.cells.insert("C4".into(), CellData { raw: "3.000.000".into(), ..Default::default() });
+
+        sheet.cells.insert("D1".into(), CellData { raw: "15%".into(), ..Default::default() });
+        sheet.cells.insert("D2".into(), CellData { raw: "=C2*D1".into(), ..Default::default() });
+        sheet.cells.insert("D3".into(), CellData { raw: "=SUMIFS(C2:C4, A2:A4, \"Kinh*\", B2:B4, \"Đã duyệt\")".into(), ..Default::default() });
+        sheet.cells.insert("D4".into(), CellData { raw: "=COUNTIFS(B2:B4, \"Đã duyệt\")".into(), ..Default::default() });
+        sheet.cells.insert("D5".into(), CellData { raw: "=MROUND(12340, 1000)".into(), ..Default::default() });
+        sheet.cells.insert("D6".into(), CellData { raw: "=NETWORKDAYS(\"01/12/2026\", \"07/12/2026\")".into(), ..Default::default() });
+        sheet.cells.insert("D7".into(), CellData { raw: "=TEXT(\"18/12/2026\", \"dd/mm/yyyy\")".into(), ..Default::default() });
+        sheet.cells.insert("D8".into(), CellData { raw: "=IFNA(VLOOKUP(\"Không có\", A2:C4, 3), 0)".into(), ..Default::default() });
+
+        let mut wb = WorkbookData { path: None, title: "KT".into(), format: "xlsx".into(), sheets: vec![sheet] };
+        recalculate_workbook(&mut wb);
+        let c = &wb.sheets[0].cells;
+        assert_eq!(c["D2"].display, "675000");
+        assert_eq!(c["D3"].display, "4500000");
+        assert_eq!(c["D4"].display, "2");
+        assert_eq!(c["D5"].display, "12000");
+        assert_eq!(c["D6"].display, "5");
+        assert_eq!(c["D7"].display, "18/12/2026");
+        assert_eq!(c["D8"].display, "0");
     }
 }

@@ -36,7 +36,7 @@ interface Stroke {
 interface SignatureModalProps {
   open: boolean;
   onClose: () => void;
-  onInsert: (dataUrl: string, blockHtml?: string) => void;
+  onInsert: (dataUrl: string, blockHtml?: string, widthPx?: number) => void;
 }
 
 const CALLIGRAPHY_FONTS = [
@@ -81,6 +81,7 @@ export function SignatureModal({ open, onClose, onInsert }: SignatureModalProps)
   const [signerRole, setSignerRole] = useState("NGƯỜI LẬP BIỂU");
   const [signerName, setSignerName] = useState("");
   const [includeDate, setIncludeDate] = useState(true);
+  const [insertWidth, setInsertWidth] = useState(180);
 
   const persistSaved = (next: SavedSignatureItem[]) => {
     setSavedList(next);
@@ -288,7 +289,7 @@ export function SignatureModal({ open, onClose, onInsert }: SignatureModalProps)
     const nameLine = signerName.trim()
       ? `<p style="text-align: center"><strong>${signerName.trim()}</strong></p>`
       : "";
-    const html = `${dateLine}${roleLine}<img src="${dataUrl}" data-align="center" style="width: 170px" />${nameLine}`;
+    const html = `${dateLine}${roleLine}<img src="${dataUrl}" data-align="center" style="width: ${insertWidth}px" />${nameLine}`;
     return { url: dataUrl, html };
   };
 
@@ -296,7 +297,7 @@ export function SignatureModal({ open, onClose, onInsert }: SignatureModalProps)
     const url = exportTrimmedPng();
     if (!url) return;
     const payload = buildInsertPayload(url);
-    onInsert(payload.url, payload.html);
+    onInsert(payload.url, payload.html, insertWidth);
     onClose();
   };
 
@@ -378,7 +379,7 @@ export function SignatureModal({ open, onClose, onInsert }: SignatureModalProps)
                         style={{ fontSize: 10.5, padding: "2px 7px" }}
                         onClick={() => {
                           const p = buildInsertPayload(item.dataUrl);
-                          onInsert(p.url, p.html);
+                          onInsert(p.url, p.html, insertWidth);
                           onClose();
                         }}
                       >
@@ -612,6 +613,33 @@ export function SignatureModal({ open, onClose, onInsert }: SignatureModalProps)
               />
             </div>
           )}
+
+          {/* Insert size selector */}
+          <div style={{ border: "1px solid var(--border)", borderRadius: 8, padding: "8px 10px", background: "var(--bg-surface-2)", fontSize: 12, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <strong style={{ whiteSpace: "nowrap" }}>{t("Kích thước khi chèn:", "Insert width:")}</strong>
+            <input
+              type="range"
+              min={60}
+              max={420}
+              step={5}
+              value={insertWidth}
+              onChange={(e) => setInsertWidth(Number(e.target.value))}
+              style={{ flex: 1, minWidth: 110 }}
+            />
+            <input
+              type="number"
+              className="input-field"
+              min={48}
+              max={600}
+              value={insertWidth}
+              onChange={(e) => setInsertWidth(Math.max(48, Math.min(600, Number(e.target.value) || 180)))}
+              style={{ width: 64, height: 26, fontSize: 12, textAlign: "center", padding: "0 4px" }}
+            />
+            <span style={{ color: "var(--text-muted)" }}>px</span>
+            <button type="button" className={`btn ${insertWidth === 120 ? "btn-primary" : ""}`} style={{ padding: "2px 7px", fontSize: 11 }} onClick={() => setInsertWidth(120)}>{t("Nhỏ", "Small")}</button>
+            <button type="button" className={`btn ${insertWidth === 180 ? "btn-primary" : ""}`} style={{ padding: "2px 7px", fontSize: 11 }} onClick={() => setInsertWidth(180)}>{t("Vừa", "Medium")}</button>
+            <button type="button" className={`btn ${insertWidth === 260 ? "btn-primary" : ""}`} style={{ padding: "2px 7px", fontSize: 11 }} onClick={() => setInsertWidth(260)}>{t("Lớn", "Large")}</button>
+          </div>
 
           {/* Optional Signature Metadata Block */}
           <div style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 8, background: "var(--bg-surface-2)", fontSize: 12 }}>

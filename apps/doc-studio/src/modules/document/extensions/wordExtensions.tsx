@@ -174,6 +174,37 @@ export const Indent = Extension.create({
         },
     };
   },
+  addKeyboardShortcuts() {
+    return {
+      Tab: () => {
+        if (
+          this.editor.isActive("table") ||
+          this.editor.isActive("bulletList") ||
+          this.editor.isActive("orderedList") ||
+          this.editor.isActive("taskList")
+        ) {
+          return false;
+        }
+        const { selection } = this.editor.state;
+        // If multi-line selection or cursor at start of paragraph, indent paragraph; otherwise insert a 4-space tab stop
+        if (!selection.empty || selection.$from.parentOffset === 0) {
+          return this.editor.commands.indent();
+        }
+        return this.editor.commands.insertContent("\u00A0\u00A0\u00A0\u00A0");
+      },
+      "Shift-Tab": () => {
+        if (
+          this.editor.isActive("table") ||
+          this.editor.isActive("bulletList") ||
+          this.editor.isActive("orderedList") ||
+          this.editor.isActive("taskList")
+        ) {
+          return false;
+        }
+        return this.editor.commands.outdent();
+      },
+    };
+  },
 });
 
 function ResizableImageView({
@@ -462,6 +493,43 @@ function ResizableImageView({
                 <button type="button" className="btn" style={{ padding: "2px 5px", fontSize: 11 }} onClick={() => updateAttributes({ width: "50%" })}>50%</button>
                 <button type="button" className="btn" style={{ padding: "2px 5px", fontSize: 11 }} onClick={() => updateAttributes({ width: "75%" })}>75%</button>
                 <button type="button" className="btn" style={{ padding: "2px 5px", fontSize: 11 }} onClick={() => updateAttributes({ width: null })}>100%</button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ padding: "2px 5px", fontSize: 11 }}
+                  onClick={() => {
+                    const cur = Math.round(imgRef.current?.getBoundingClientRect().width || 200);
+                    updateAttributes({ width: `${Math.max(48, cur - 24)}px` });
+                  }}
+                  title={t("Thu nhỏ (-24px)", "Shrink (-24px)")}
+                >
+                  −
+                </button>
+                <input
+                  type="number"
+                  className="input-field"
+                  min={48}
+                  max={900}
+                  value={Math.round(parseFloat(width || "") || imgRef.current?.getBoundingClientRect().width || 200)}
+                  onChange={(e) => {
+                    const v = Math.max(48, Math.min(900, Number(e.target.value) || 180));
+                    updateAttributes({ width: `${v}px` });
+                  }}
+                  style={{ width: 54, height: 22, fontSize: 11, textAlign: "center", padding: "0 3px" }}
+                  title={t("Chiều rộng ảnh / chữ ký (px)", "Width (px)")}
+                />
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ padding: "2px 5px", fontSize: 11 }}
+                  onClick={() => {
+                    const cur = Math.round(imgRef.current?.getBoundingClientRect().width || 200);
+                    updateAttributes({ width: `${Math.min(900, cur + 24)}px` });
+                  }}
+                  title={t("Phóng to (+24px)", "Enlarge (+24px)")}
+                >
+                  +
+                </button>
                 <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: 11, color: "var(--danger)" }} onClick={deleteNode}>
                   {t("Xóa", "Delete")}
                 </button>
