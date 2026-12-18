@@ -1,13 +1,14 @@
 export interface FormulaDoc {
   name: string;
-  category: "math" | "stat" | "logic" | "lookup" | "text" | "date" | "finance";
+  category: "stt" | "math" | "stat" | "logic" | "lookup" | "text" | "date" | "finance";
   syntax: string;
   descVi: string;
   descEn: string;
 }
 
 export const FORMULA_CATEGORIES: Array<{ id: FormulaDoc["category"] | "all"; vi: string; en: string }> = [
-  { id: "all", vi: "Tất cả (58)", en: "All (58)" },
+  { id: "all", vi: "Tất cả (62)", en: "All (62)" },
+  { id: "stt", vi: "Số thứ tự (STT)", en: "Serial / Index" },
   { id: "math", vi: "Toán học", en: "Math" },
   { id: "stat", vi: "Thống kê", en: "Statistics" },
   { id: "logic", vi: "Logic", en: "Logic" },
@@ -18,6 +19,11 @@ export const FORMULA_CATEGORIES: Array<{ id: FormulaDoc["category"] | "all"; vi:
 ];
 
 export const FORMULA_CATALOG: FormulaDoc[] = [
+  // Serial / STT
+  { name: "ROW", category: "stt", syntax: "=ROW()-1", descVi: "Trả về số dòng hiện tại — dùng =ROW()-1 để đánh STT tự động.", descEn: "Returns current row number — use =ROW()-1 for auto serial numbers." },
+  { name: "COLUMN", category: "stt", syntax: "=COLUMN()", descVi: "Trả về số cột hiện tại (1, 2, 3...) — đánh STT theo chiều ngang.", descEn: "Returns current column number (1, 2, 3...)." },
+  { name: "SUBTOTAL", category: "stt", syntax: "=SUBTOTAL(3, $B$2:B2)", descVi: "Đánh STT thông minh tự cập nhật khi lọc (mã 3=COUNTA, 9=SUM, 1=AVERAGE).", descEn: "Smart serial number & aggregation for filtered lists (3=COUNTA, 9=SUM)." },
+  { name: "SEQUENCE", category: "stt", syntax: "=SEQUENCE(10, 1, 1, 1)", descVi: "Tạo dãy số thứ tự liên tiếp (số dòng, số cột, bắt đầu, bước nhảy).", descEn: "Generates a sequence of serial numbers (rows, cols, start, step)." },
   // Math
   { name: "SUM", category: "math", syntax: "=SUM(C2:C10)", descVi: "Tính tổng các ô số trong vùng.", descEn: "Sums all numbers in a range." },
   { name: "SUMIF", category: "math", syntax: '=SUMIF(B2:B10, "Sinh hoạt", C2:C10)', descVi: "Tính tổng các ô thỏa mãn điều kiện.", descEn: "Sums cells that meet a criterion." },
@@ -100,6 +106,10 @@ export const FORMULA_CATALOG: FormulaDoc[] = [
 ];
 
 export const FORMULA_PARAMS: Record<string, { vi: string[]; en: string[] }> = {
+  ROW: { vi: ["[ô_tham_chiếu (để trống = dòng hiện tại)]"], en: ["[reference (omit for current row)]"] },
+  COLUMN: { vi: ["[ô_tham_chiếu (để trống = cột hiện tại)]"], en: ["[reference (omit for current col)]"] },
+  SUBTOTAL: { vi: ["mã_hàm (3=đếm STT, 9=SUM, 1=AVG)", "vùng_dữ_liệu (vd $B$2:B2)"], en: ["function_num (3=COUNTA, 9=SUM)", "ref1"] },
+  SEQUENCE: { vi: ["số_lượng_dòng", "[số_cột]", "[số_bắt_đầu]", "[bước_nhảy]"], en: ["rows", "[columns]", "[start]", "[step]"] },
   SUM: { vi: ["vùng_hoặc_số_1", "[vùng_2...]"], en: ["number_or_range1", "[range2...]"] },
   SUMIF: { vi: ["vùng_điều_kiện", "điều_kiện", "[vùng_tính_tổng]"], en: ["range", "criteria", "[sum_range]"] },
   SUMPRODUCT: { vi: ["mảng_1", "mảng_2", "[mảng_3...]"], en: ["array1", "array2", "[array3...]"] },

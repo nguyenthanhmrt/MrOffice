@@ -289,6 +289,7 @@ struct Evaluator<'a> {
     all_sheets: Option<&'a [SheetData]>,
     cache: &'a mut HashMap<String, Val>,
     visiting: &'a mut HashSet<String>,
+    current_key: String,
 }
 
 impl<'a> Evaluator<'a> {
@@ -312,6 +313,7 @@ impl<'a> Evaluator<'a> {
             all_sheets: self.all_sheets,
             cache: self.cache,
             visiting: self.visiting,
+            current_key: up.clone(),
         };
         let val = match target.cells.get(&up) {
             None => Val::Empty,
@@ -370,6 +372,7 @@ impl<'a> Evaluator<'a> {
         if !self.visiting.insert(up.clone()) {
             return Val::Err("#CYCLE!".to_string());
         }
+        let prev_key = std::mem::replace(&mut self.current_key, up.clone());
         let val = match self.sheet.cells.get(&up) {
             None => Val::Empty,
             Some(cell) => {
@@ -400,6 +403,7 @@ impl<'a> Evaluator<'a> {
                 }
             }
         };
+        self.current_key = prev_key;
         self.visiting.remove(&up);
         self.cache.insert(up, val.clone());
         val
@@ -588,6 +592,30 @@ impl<'a> Evaluator<'a> {
     }
 
     fn eval_function(&mut self, name: &str, toks: &[Tok], pos: &mut usize) -> Val {
+        // Special-case ROW([ref]) and COLUMN([ref]) before evaluating reference values
+        if name == "ROW" || name == "COLUMN" {
+            let target_key = if *pos < toks.len() && toks[*pos] == Tok::RParen {
+                *pos += 1;
+                self.current_key.clone()
+            } else {
+                let ref_k = match toks.get(*pos) {
+                    Some(Tok::Cell(k)) => { *pos += 1; k.clone() }
+                    Some(Tok::Range(s, _)) => { *pos += 1; s.clone() }
+                    Some(Tok::SheetCell(_, k)) => { *pos += 1; k.clone() }
+                    Some(Tok::SheetRange(_, s, _)) => { *pos += 1; s.clone() }
+                    _ => self.current_key.clone(),
+                };
+                if *pos < toks.len() && toks[*pos] == Tok::RParen {
+                    *pos += 1;
+                }
+                ref_k
+            };
+            return match parse_cell_key(&target_key) {
+                Some((r, c)) => Val::Num(if name == "ROW" { (r + 1) as f64 } else { (c + 1) as f64 }),
+                None => Val::Err("#REF!".to_string()),
+            };
+        }
+
         // Collect raw argument slices (handling ranges directly)
         enum Arg {
             Single(Val),
@@ -694,9 +722,50 @@ impl<'a> Evaluator<'a> {
             "COUNTA" => {
                 let cnt = flatten_vals(&args)
                     .into_iter()
-                    .filter(|v| !matches!(v, Val::Empty))
+                    .filter(|v| !matches!(v, Val::Empty) && !matches!(v, Val::Text(s) if s.is_empty()))
                     .count();
                 Val::Num(cnt as f64)
+            }
+            "SUBTOTAL" => {
+                let code = match first_val(0).as_num() {
+                    Ok(n) => n.round() as i32,
+                    Err(e) => return Val::Err(e),
+                };
+                let rest = if args.len() > 1 { flatten_vals(&args[1..]) } else { Vec::new() };
+                match code {
+                    1 | 101 => {
+                        let nums: Vec<f64> = rest.into_iter().filter_map(|v| if let Val::Num(n) = v { Some(n) } else { None }).collect();
+                        if nums.is_empty() { Val::Err("#DIV/0!".into()) } else { Val::Num(nums.iter().sum::<f64>() / nums.len() as f64) }
+                    }
+                    2 | 102 => Val::Num(rest.into_iter().filter(|v| matches!(v, Val::Num(_))).count() as f64),
+                    3 | 103 => Val::Num(rest.into_iter().filter(|v| !matches!(v, Val::Empty) && !matches!(v, Val::Text(s) if s.is_empty())).count() as f64),
+                    4 | 104 => {
+                        let nums: Vec<f64> = rest.into_iter().filter_map(|v| if let Val::Num(n) = v { Some(n) } else { None }).collect();
+                        Val::Num(if nums.is_empty() { 0.0 } else { nums.into_iter().fold(f64::NEG_INFINITY, f64::max) })
+                    }
+                    5 | 105 => {
+                        let nums: Vec<f64> = rest.into_iter().filter_map(|v| if let Val::Num(n) = v { Some(n) } else { None }).collect();
+                        Val::Num(if nums.is_empty() { 0.0 } else { nums.into_iter().fold(f64::INFINITY, f64::min) })
+                    }
+                    9 | 109 => {
+                        let mut sum = 0.0;
+                        for v in rest { if let Val::Num(n) = v { sum += n; } }
+                        Val::Num(sum)
+                    }
+                    _ => Val::Err("#VALUE!".into()),
+                }
+            }
+            "SEQUENCE" => {
+                let rows = first_val(0).as_num().unwrap_or(1.0).max(1.0).min(100.0) as usize;
+                let _cols = if args.len() >= 2 { first_val(1).as_num().unwrap_or(1.0).max(1.0) as usize } else { 1 };
+                let start = if args.len() >= 3 { first_val(2).as_num().unwrap_or(1.0) } else { 1.0 };
+                let step = if args.len() >= 4 { first_val(3).as_num().unwrap_or(1.0) } else { 1.0 };
+                if rows == 1 {
+                    Val::Num(start)
+                } else {
+                    let seq: Vec<String> = (0..rows).map(|i| format_plain_num(start + (i as f64) * step)).collect();
+                    Val::Text(seq.join(", "))
+                }
             }
             "MIN" => {
                 let nums: Vec<f64> = flatten_vals(&args)
@@ -1438,6 +1507,7 @@ pub fn recalculate_sheet(sheet: &mut SheetData) {
             all_sheets: None,
             cache: &mut cache,
             visiting: &mut visiting,
+            current_key: String::new(),
         };
         for key in &keys {
             eval.eval_cell(key);
@@ -1465,6 +1535,7 @@ pub fn recalculate_workbook(wb: &mut WorkbookData) {
                 all_sheets: Some(&snapshot),
                 cache: &mut cache,
                 visiting: &mut visiting,
+                current_key: String::new(),
             };
             for key in &keys {
                 eval.eval_cell(key);

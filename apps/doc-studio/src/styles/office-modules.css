@@ -167,6 +167,25 @@
   z-index: 6;
 }
 
+.cell-fill-handle {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 9px;
+  height: 9px;
+  background: var(--accent);
+  border: 1.5px solid #ffffff;
+  border-radius: 1px;
+  cursor: crosshair;
+  z-index: 14;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.cell-fill-handle:hover {
+  transform: scale(1.25);
+  background: #16a34a;
+}
+
 .col-resizer {
   position: absolute;
   right: 0;

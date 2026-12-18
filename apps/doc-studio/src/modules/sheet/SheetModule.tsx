@@ -9,13 +9,16 @@ import {
   BarChart3,
   Bold,
   Check,
+  ClipboardPaste,
   Code2,
+  Copy,
   FileDown,
   FilePlus2,
   FileText,
   Filter,
   FolderOpen,
   FunctionSquare,
+  Hash,
   Italic,
   Pin,
   Plus,
@@ -63,6 +66,63 @@ function shiftFormulaRefs(formula: string, dRow: number, dCol: number): string {
     const nextR = rAbs ? r : Math.max(0, r + dRow);
     return `${cAbs}${colToLetter(nextC)}${rAbs}${nextR + 1}`;
   });
+}
+
+/** Smart Excel-style Auto-Fill value generator (formulas, 2-cell series, STT numbers, text+number suffixes). */
+function computeSmartFillValue(
+  srcSeries: string[],
+  stepIndex: number, // 1, 2, 3... past the end of srcSeries
+  dRow: number,
+  dCol: number,
+  copyOnly: boolean
+): string {
+  const n = srcSeries.length;
+  if (n === 0) return "";
+  const baseIdx = (stepIndex - 1) % n;
+  const baseRaw = srcSeries[baseIdx] ?? "";
+
+  // Formulas always shift relative references
+  if (baseRaw.startsWith("=")) {
+    return shiftFormulaRefs(baseRaw, dRow, dCol);
+  }
+  if (copyOnly) return baseRaw;
+
+  // Multi-cell numeric series (e.g. 1, 2 -> 3, 4; 10, 20 -> 30, 40; 01, 02 -> 03, 04)
+  if (n >= 2) {
+    const nums = srcSeries.map((s) => (s.trim() !== "" && /^-?\d+(\.\d+)?$/.test(s.trim()) ? Number(s.trim()) : NaN));
+    if (nums.every((v) => Number.isFinite(v))) {
+      const step = nums[n - 1] - nums[n - 2];
+      const nextVal = nums[n - 1] + step * stepIndex;
+      const lastTrim = srcSeries[n - 1].trim();
+      if (/^0\d+$/.test(lastTrim) && Number.isInteger(nextVal) && nextVal >= 0) {
+        return String(nextVal).padStart(lastTrim.length, "0");
+      }
+      return Number.isInteger(nextVal) ? String(nextVal) : String(Number(nextVal.toFixed(4)));
+    }
+  }
+
+  // Single numeric cell (e.g. 1 -> 2, 3, 4... or 01 -> 02, 03...)
+  const trimmed = baseRaw.trim();
+  if (trimmed !== "" && /^-?\d+(\.\d+)?$/.test(trimmed)) {
+    const num = Number(trimmed);
+    const nextVal = num + stepIndex;
+    if (/^0\d+$/.test(trimmed) && Number.isInteger(nextVal) && nextVal >= 0) {
+      return String(nextVal).padStart(trimmed.length, "0");
+    }
+    return Number.isInteger(nextVal) ? String(nextVal) : String(Number(nextVal.toFixed(4)));
+  }
+
+  // Text with trailing number (e.g. "SP01" -> "SP02", "Tháng 1" -> "Tháng 2", "NV-001" -> "NV-002")
+  const suffixM = trimmed.match(/^(.*?)(\d+)$/);
+  if (suffixM) {
+    const prefix = suffixM[1];
+    const numStr = suffixM[2];
+    const nextNum = parseInt(numStr, 10) + stepIndex;
+    const padded = numStr.startsWith("0") ? String(nextNum).padStart(numStr.length, "0") : String(nextNum);
+    return `${prefix}${padded}`;
+  }
+
+  return baseRaw;
 }
 
 function autoCloseFormulaParens(raw: string): string {
@@ -247,6 +307,14 @@ export function SheetModule({
   const [redoStack, setRedoStack] = useState<WorkbookData[]>([]);
   const [clipGrid, setClipGrid] = useState<Array<Array<{ raw: string; style: CellStyle }>> | null>(null);
   const [clipOrigin, setClipOrigin] = useState<{ r: number; c: number }>({ r: 0, c: 0 });
+  const [clipBounds, setClipBounds] = useState<{ r1: number; r2: number; c1: number; c2: number } | null>(null);
+  const [fillDrag, setFillDrag] = useState<{
+    srcR1: number; srcR2: number; srcC1: number; srcC2: number;
+    curR: number; curC: number; copyOnly: boolean;
+  } | null>(null);
+  const fillDragRef = useRef(fillDrag);
+  fillDragRef.current = fillDrag;
+  const [sttMenuOpen, setSttMenuOpen] = useState(false);
   const [undoSnapshot, setUndoSnapshot] = useState<SheetData | null>(null);
   const [statusMsg, setStatusMsg] = useState(() =>
     lang === "en" ? "Ready — 58 Formula Functions" : "Sẵn sàng — 58 hàm tính toán"
@@ -468,21 +536,6 @@ export function SheetModule({
     [sheetIdx, activePos, wb.sheets, sheet, commitCellValueOnSheet]
   );
 
-  // Global mouseup so dragging a formula range or selection never gets stuck if mouse leaves grid
-  useEffect(() => {
-    const onWinMouseUp = () => {
-      setDraggingSel(false);
-      if (formulaPickAnchorRef.current) {
-        formulaPickAnchorRef.current = null;
-        suppressBlurRef.current = false;
-        const endPos = formulaRefTokenRef.current?.end;
-        focusActiveEditor(endPos);
-      }
-    };
-    window.addEventListener("mouseup", onWinMouseUp);
-    return () => window.removeEventListener("mouseup", onWinMouseUp);
-  }, [focusActiveEditor]);
-
   const applyStyleToSelection = async (patch: Partial<CellStyle>) => {
     const r1 = Math.min(activePos.r, selEnd.r);
     const r2 = Math.max(activePos.r, selEnd.r);
@@ -520,56 +573,211 @@ export function SheetModule({
     }
     setClipGrid(grid);
     setClipOrigin({ r: r1, c: c1 });
+    setClipBounds({ r1, r2, c1, c2 });
     navigator.clipboard?.writeText(tsvLines.join("\n")).catch(() => {});
-    setStatusMsg(t(`Đã sao chép ${grid.length}×${grid[0]?.length ?? 1} ô`, `Copied ${grid.length}×${grid[0]?.length ?? 1} cells`));
+    setStatusMsg(t(`Đã sao chép ${grid.length}×${grid[0]?.length ?? 1} ô (Ctrl+V để dán công thức)`, `Copied ${grid.length}×${grid[0]?.length ?? 1} cells (Ctrl+V to paste)`));
   }, [activePos, selEnd, sheet.cells, t]);
 
   const handlePasteSelection = useCallback(async () => {
     if (!clipGrid) return;
-    const dRow = activePos.r - clipOrigin.r;
-    const dCol = activePos.c - clipOrigin.c;
+    const dstR1 = Math.min(activePos.r, selEnd.r);
+    const dstR2 = Math.max(activePos.r, selEnd.r);
+    const dstC1 = Math.min(activePos.c, selEnd.c);
+    const dstC2 = Math.max(activePos.c, selEnd.c);
+
+    // Excel behavior: copying 1 single cell and pasting into a multi-cell range fills every cell in the range!
+    const isSingleToRange =
+      clipGrid.length === 1 && clipGrid[0].length === 1 && (dstR2 > dstR1 || dstC2 > dstC1);
+
     await updateCurrentSheet((s) => {
-      clipGrid.forEach((row, ri) => {
-        row.forEach((cell, ci) => {
-          const r = activePos.r + ri;
-          const c = activePos.c + ci;
-          if (r >= s.rows) s.rows = r + 10;
-          if (c >= s.cols) s.cols = c + 4;
-          const shifted = shiftFormulaRefs(cell.raw, dRow, dCol);
-          s.cells[cellKey(r, c)] = { raw: shifted, display: shifted, style: { ...cell.style } };
+      if (isSingleToRange) {
+        const srcCell = clipGrid[0][0];
+        for (let r = dstR1; r <= dstR2; r++) {
+          for (let c = dstC1; c <= dstC2; c++) {
+            if (r >= s.rows) s.rows = r + 10;
+            if (c >= s.cols) s.cols = c + 4;
+            const shifted = shiftFormulaRefs(srcCell.raw, r - clipOrigin.r, c - clipOrigin.c);
+            s.cells[cellKey(r, c)] = { raw: shifted, display: shifted, style: { ...srcCell.style } };
+          }
+        }
+      } else {
+        const dRow = dstR1 - clipOrigin.r;
+        const dCol = dstC1 - clipOrigin.c;
+        clipGrid.forEach((row, ri) => {
+          row.forEach((cell, ci) => {
+            const r = dstR1 + ri;
+            const c = dstC1 + ci;
+            if (r >= s.rows) s.rows = r + 10;
+            if (c >= s.cols) s.cols = c + 4;
+            const shifted = shiftFormulaRefs(cell.raw, dRow, dCol);
+            s.cells[cellKey(r, c)] = { raw: shifted, display: shifted, style: { ...cell.style } };
+          });
         });
-      });
+      }
       return s;
     }, true);
     setStatusMsg(t("Đã dán & tự động dịch công thức", "Pasted with relative formula shift"));
-  }, [clipGrid, clipOrigin, activePos, updateCurrentSheet, t]);
+  }, [clipGrid, clipOrigin, activePos, selEnd, updateCurrentSheet, t]);
+
+  const executeSmartFill = useCallback(
+    async (srcR1: number, srcR2: number, srcC1: number, srcC2: number, dstR2: number, dstC2: number, copyOnly: boolean) => {
+      const fillDown = dstR2 > srcR2 && dstR2 - srcR2 >= dstC2 - srcC2;
+      const fillRight = dstC2 > srcC2 && !fillDown;
+      if (!fillDown && !fillRight) return;
+
+      await updateCurrentSheet((s) => {
+        if (fillDown) {
+          const srcLen = srcR2 - srcR1 + 1;
+          for (let c = srcC1; c <= srcC2; c++) {
+            const series: string[] = [];
+            const styles: CellStyle[] = [];
+            for (let r = srcR1; r <= srcR2; r++) {
+              const cell = s.cells[cellKey(r, c)];
+              series.push(cell?.raw ?? "");
+              styles.push(cell?.style ? { ...cell.style } : { bold: false, italic: false });
+            }
+            for (let r = srcR2 + 1; r <= dstR2; r++) {
+              if (r >= s.rows) s.rows = r + 10;
+              const stepIdx = r - srcR2;
+              const baseOffset = (stepIdx - 1) % srcLen;
+              const srcRow = srcR1 + baseOffset;
+              const nextRaw = computeSmartFillValue(series, stepIdx, r - srcRow, 0, copyOnly);
+              s.cells[cellKey(r, c)] = { raw: nextRaw, display: nextRaw, style: { ...styles[baseOffset] } };
+            }
+          }
+        } else if (fillRight) {
+          const srcLen = srcC2 - srcC1 + 1;
+          for (let r = srcR1; r <= srcR2; r++) {
+            const series: string[] = [];
+            const styles: CellStyle[] = [];
+            for (let c = srcC1; c <= srcC2; c++) {
+              const cell = s.cells[cellKey(r, c)];
+              series.push(cell?.raw ?? "");
+              styles.push(cell?.style ? { ...cell.style } : { bold: false, italic: false });
+            }
+            for (let c = srcC2 + 1; c <= dstC2; c++) {
+              if (c >= s.cols) s.cols = c + 4;
+              const stepIdx = c - srcC2;
+              const baseOffset = (stepIdx - 1) % srcLen;
+              const srcCol = srcC1 + baseOffset;
+              const nextRaw = computeSmartFillValue(series, stepIdx, 0, c - srcCol, copyOnly);
+              s.cells[cellKey(r, c)] = { raw: nextRaw, display: nextRaw, style: { ...styles[baseOffset] } };
+            }
+          }
+        }
+        return s;
+      }, true);
+
+      if (fillDown) {
+        setActivePos({ r: srcR1, c: srcC1 });
+        setSelEnd({ r: dstR2, c: srcC2 });
+      } else {
+        setActivePos({ r: srcR1, c: srcC1 });
+        setSelEnd({ r: srcR2, c: dstC2 });
+      }
+      setStatusMsg(t("Đã kéo điền tự động công thức / số thứ tự!", "Auto-filled formulas / series!"));
+    },
+    [updateCurrentSheet, t]
+  );
+
+  // Global mouseup so dragging a formula range, fill handle, or selection never gets stuck
+  useEffect(() => {
+    const onWinMouseUp = () => {
+      setDraggingSel(false);
+      if (fillDragRef.current) {
+        const fd = fillDragRef.current;
+        setFillDrag(null);
+        executeSmartFill(fd.srcR1, fd.srcR2, fd.srcC1, fd.srcC2, fd.curR, fd.curC, fd.copyOnly);
+      }
+      if (formulaPickAnchorRef.current) {
+        formulaPickAnchorRef.current = null;
+        suppressBlurRef.current = false;
+        const endPos = formulaRefTokenRef.current?.end;
+        focusActiveEditor(endPos);
+      }
+    };
+    window.addEventListener("mouseup", onWinMouseUp);
+    return () => window.removeEventListener("mouseup", onWinMouseUp);
+  }, [focusActiveEditor, executeSmartFill]);
+
+  const findAdjacentLastDataRow = useCallback(
+    (startRow: number, col: number): number => {
+      let lastRow = startRow;
+      const checkCols = [col - 1, col + 1].filter((c) => c >= 0 && c < sheet.cols);
+      for (const cc of checkCols) {
+        for (let r = startRow; r < sheet.rows; r++) {
+          if ((sheet.cells[cellKey(r, cc)]?.raw ?? "").trim() !== "") {
+            lastRow = Math.max(lastRow, r);
+          }
+        }
+      }
+      return lastRow;
+    },
+    [sheet.cells, sheet.cols, sheet.rows]
+  );
+
+  const handleFlashFillDown = useCallback(async () => {
+    const r1 = Math.min(activePos.r, selEnd.r);
+    const r2 = Math.max(activePos.r, selEnd.r);
+    const c1 = Math.min(activePos.c, selEnd.c);
+    const c2 = Math.max(activePos.c, selEnd.c);
+    const targetEnd = findAdjacentLastDataRow(r2, c1);
+    if (targetEnd <= r2) {
+      setStatusMsg(t("Giữ chấm vuông góc dưới-phải kéo xuống để điền công thức / STT.", "Drag the bottom-right fill handle down to fill formulas or STT."));
+      return;
+    }
+    await executeSmartFill(r1, r2, c1, c2, targetEnd, c2, false);
+  }, [activePos, selEnd, findAdjacentLastDataRow, executeSmartFill, t]);
+
+  const handleInsertStt = useCallback(
+    async (mode: "plain" | "row" | "counta" | "subtotal") => {
+      setSttMenuOpen(false);
+      const r1 = Math.min(activePos.r, selEnd.r);
+      let r2 = Math.max(activePos.r, selEnd.r);
+      const col = Math.min(activePos.c, selEnd.c);
+      if (r2 === r1) {
+        const adjLast = findAdjacentLastDataRow(r1, col);
+        r2 = adjLast > r1 ? adjLast : Math.min(sheet.rows - 1, r1 + 9);
+      }
+      const refColLetter = colToLetter(col + 1 < sheet.cols ? col + 1 : Math.max(0, col - 1));
+      const startRowNum = r1 + 1;
+
+      await updateCurrentSheet((s) => {
+        for (let r = r1; r <= r2; r++) {
+          const rowNum = r + 1;
+          let raw: string;
+          if (mode === "plain") {
+            raw = String(r - r1 + 1);
+          } else if (mode === "row") {
+            raw = r1 === 0 ? "=ROW()" : `=ROW()-${r1}`;
+          } else if (mode === "counta") {
+            raw = `=IF(${refColLetter}${rowNum}<>"", COUNTA($${refColLetter}$${startRowNum}:${refColLetter}${rowNum}), "")`;
+          } else {
+            raw = `=SUBTOTAL(3, $${refColLetter}$${startRowNum}:${refColLetter}${rowNum})`;
+          }
+          const prevStyle = s.cells[cellKey(r, col)]?.style ?? { bold: false, italic: false };
+          s.cells[cellKey(r, col)] = { raw, display: raw, style: { ...prevStyle, align: "center" } };
+        }
+        return s;
+      }, true);
+      setActivePos({ r: r1, c: col });
+      setSelEnd({ r: r2, c: col });
+      setStatusMsg(t(`Đã đánh số thứ tự (${r2 - r1 + 1} dòng)!`, `Inserted serial numbers (${r2 - r1 + 1} rows)!`));
+    },
+    [activePos, selEnd, findAdjacentLastDataRow, sheet.cols, sheet.rows, updateCurrentSheet, t]
+  );
 
   const handleAutoFillDown = useCallback(async () => {
     const r1 = Math.min(activePos.r, selEnd.r);
     const r2 = Math.max(activePos.r, selEnd.r);
     const c1 = Math.min(activePos.c, selEnd.c);
     const c2 = Math.max(activePos.c, selEnd.c);
-    if (r2 <= r1) {
-      setStatusMsg(t("Bôi đen từ ô nguồn kéo xuống các ô cần điền rồi bấm Auto-Fill.", "Select source cell downwards then click Auto-Fill."));
+    if (r2 <= r1 && c2 <= c1) {
+      await handleFlashFillDown();
       return;
     }
-    await updateCurrentSheet((s) => {
-      for (let c = c1; c <= c2; c++) {
-        const src = s.cells[cellKey(r1, c)];
-        if (!src) continue;
-        const num = parseFloat(src.raw);
-        for (let r = r1 + 1; r <= r2; r++) {
-          const delta = r - r1;
-          let nextRaw = src.raw;
-          if (src.raw.startsWith("=")) nextRaw = shiftFormulaRefs(src.raw, delta, 0);
-          else if (Number.isFinite(num) && String(num) === src.raw.trim()) nextRaw = String(num + delta);
-          s.cells[cellKey(r, c)] = { raw: nextRaw, display: nextRaw, style: { ...src.style } };
-        }
-      }
-      return s;
-    }, true);
-    setStatusMsg(t("Đã điền tự động (Auto-Fill) vùng chọn!", "Auto-Filled selection!"));
-  }, [activePos, selEnd, updateCurrentSheet, t]);
+    await executeSmartFill(r1, r1, c1, c2, r2, c2, false);
+  }, [activePos, selEnd, executeSmartFill, handleFlashFillDown]);
 
   const handleSortCol = async (asc: boolean) => {
     const col = activePos.c;
@@ -681,6 +889,7 @@ export function SheetModule({
       if (e.ctrlKey && e.key.toLowerCase() === "y" && !editing) { e.preventDefault(); handleRedo(); return; }
       if (e.ctrlKey && e.key.toLowerCase() === "c" && !editing) { e.preventDefault(); handleCopySelection(); return; }
       if (e.ctrlKey && e.key.toLowerCase() === "v" && !editing) { e.preventDefault(); handlePasteSelection(); return; }
+      if (e.key === "Escape" && !editing) { setClipBounds(null); setSttMenuOpen(false); return; }
       if (editing) return;
       if (document.activeElement?.tagName === "INPUT" || document.activeElement?.tagName === "TEXTAREA") return;
       if (e.key === "ArrowDown") { e.preventDefault(); setActivePos((p) => { const n = { r: Math.min(sheet.rows - 1, p.r + 1), c: p.c }; setSelEnd(n); return n; }); }
@@ -888,8 +1097,13 @@ export function SheetModule({
     const prefix = m[1].toUpperCase();
     let list: FormulaDoc[];
     if (!prefix) {
-      const popular = ["SUM", "AVERAGE", "IF", "VLOOKUP", "XLOOKUP", "SUMIF", "COUNTIF", "ROUND", "MAX", "MIN", "IFERROR", "PMT", "TODAY", "CONCAT", "PROPER"];
+      const popular = ["SUM", "AVERAGE", "IF", "ROW", "SUBTOTAL", "COUNTA", "SEQUENCE", "VLOOKUP", "XLOOKUP", "SUMIF", "COUNTIF", "ROUND", "MAX", "MIN", "IFERROR"];
       list = popular
+        .map((n) => FORMULA_CATALOG.find((f) => f.name === n))
+        .filter((x): x is FormulaDoc => Boolean(x));
+    } else if (prefix === "STT" || prefix === "SO") {
+      const sttNames = ["ROW", "COUNTA", "SUBTOTAL", "SEQUENCE", "COLUMN"];
+      list = sttNames
         .map((n) => FORMULA_CATALOG.find((f) => f.name === n))
         .filter((x): x is FormulaDoc => Boolean(x));
     } else {
@@ -1070,7 +1284,52 @@ export function SheetModule({
         <button type="button" className="btn btn-icon" onClick={() => window.print()} title={t("In", "Print")}><Printer size={14} /></button>
         <button type="button" className="btn btn-icon" disabled={undoStack.length === 0} onClick={handleUndo} title="Undo (Ctrl+Z)"><Undo2 size={14} /></button>
         <button type="button" className="btn btn-icon" disabled={redoStack.length === 0} onClick={handleRedo} title="Redo (Ctrl+Y)"><Redo2 size={14} /></button>
-        <button type="button" className="btn" onClick={handleAutoFillDown} title={t("Điền tự động công thức/số xuống vùng bôi đen", "Auto-Fill formulas/series down selection")}>Auto-Fill</button>
+        <button type="button" className="btn btn-icon" onClick={handleCopySelection} title={t("Sao chép ô / công thức (Ctrl+C)", "Copy cells / formula (Ctrl+C)")}><Copy size={14} /></button>
+        <button type="button" className="btn btn-icon" disabled={!clipGrid} onClick={handlePasteSelection} title={t("Dán & tự dịch công thức (Ctrl+V)", "Paste with relative formula shift (Ctrl+V)")}><ClipboardPaste size={14} /></button>
+        <button type="button" className="btn" onClick={handleAutoFillDown} title={t("Điền tự động công thức/số xuống vùng bôi đen (hoặc kéo chấm vuông góc dưới-phải)", "Auto-Fill formulas/series down (or drag fill handle)")}>Auto-Fill</button>
+        <div style={{ position: "relative" }}>
+          <button
+            type="button"
+            className={`btn ${sttMenuOpen ? "active" : ""}`}
+            onClick={() => setSttMenuOpen((v) => !v)}
+            title={t("Đánh số thứ tự nhanh (1, 2, 3... hoặc công thức ROW / COUNTA / SUBTOTAL)", "Auto-number serial (1,2,3 or ROW/COUNTA/SUBTOTAL)")}
+          >
+            <Hash size={13} /> STT ▾
+          </button>
+          {sttMenuOpen && (
+            <div
+              style={{
+                position: "absolute",
+                top: "100%",
+                left: 0,
+                zIndex: 60,
+                marginTop: 4,
+                minWidth: 270,
+                background: "var(--bg-surface)",
+                border: "1px solid var(--border)",
+                borderRadius: 8,
+                padding: 6,
+                display: "flex",
+                flexDirection: "column",
+                gap: 4,
+                boxShadow: "0 12px 28px rgba(0,0,0,0.2)",
+              }}
+            >
+              <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => handleInsertStt("plain")}>
+                1, 2, 3... — {t("Điền số thứ tự nhanh", "Fill plain 1, 2, 3...")}
+              </button>
+              <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => handleInsertStt("row")}>
+                <code>=ROW()-1</code> — {t("Hàm STT tự động theo dòng", "Auto row serial")}
+              </button>
+              <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => handleInsertStt("counta")}>
+                <code>=IF(...COUNTA)</code> — {t("STT bỏ qua dòng trống", "Skip blank rows")}
+              </button>
+              <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => handleInsertStt("subtotal")}>
+                <code>=SUBTOTAL(3,...)</code> — {t("STT tự cập nhật khi lọc", "Filter-aware STT")}
+              </button>
+            </div>
+          )}
+        </div>
 
         <span className="office-sep" />
 
@@ -1099,7 +1358,7 @@ export function SheetModule({
 
         <span className="office-sep" />
 
-        <button type="button" className="btn" onClick={() => setFormulaModalOpen(true)}><FunctionSquare size={14} /> {t("Hàm (58)", "Fn (58)")}</button>
+        <button type="button" className="btn" onClick={() => setFormulaModalOpen(true)}><FunctionSquare size={14} /> {t("Hàm (62)", "Fn (62)")}</button>
         <button type="button" className={`btn ${macroOpen ? "btn-primary" : ""}`} onClick={() => { setMacroOpen((v) => !v); setAiOpen(false); }}><Code2 size={14} /> Macro</button>
         <button type="button" className="btn" onClick={() => setPivotOpen(true)}><Table2 size={14} /> Pivot</button>
         <button type="button" className="btn" onClick={() => setChartOpen(true)}><BarChart3 size={14} /> {t("Biểu đồ", "Chart")}</button>
@@ -1342,6 +1601,24 @@ export function SheetModule({
                           formulaOriginRef.current.c === c;
                         const isAct = isViewingOriginSheet && activePos.r === r && activePos.c === c;
                         const sel = !isFormulaPickMode && isSelected(r, c);
+                        const selR1 = Math.min(activePos.r, selEnd.r);
+                        const selR2 = Math.max(activePos.r, selEnd.r);
+                        const selC1 = Math.min(activePos.c, selEnd.c);
+                        const selC2 = Math.max(activePos.c, selEnd.c);
+                        const isFillCorner = !editing && isViewingOriginSheet && r === selR2 && c === selC2;
+                        const inFillPreview = Boolean(
+                          fillDrag &&
+                            ((fillDrag.curR > fillDrag.srcR2 &&
+                              fillDrag.curR - fillDrag.srcR2 >= fillDrag.curC - fillDrag.srcC2 &&
+                              r > fillDrag.srcR2 && r <= fillDrag.curR && c >= fillDrag.srcC1 && c <= fillDrag.srcC2) ||
+                             (fillDrag.curC > fillDrag.srcC2 &&
+                              fillDrag.curC - fillDrag.srcC2 > fillDrag.curR - fillDrag.srcR2 &&
+                              c > fillDrag.srcC2 && c <= fillDrag.curC && r >= fillDrag.srcR1 && r <= fillDrag.srcR2))
+                        );
+                        const inClipRange = Boolean(
+                          clipBounds &&
+                            r >= clipBounds.r1 && r <= clipBounds.r2 && c >= clipBounds.c1 && c <= clipBounds.c2
+                        );
                         const justify = cell?.style.align === "center" ? "center" : cell?.style.align === "right" ? "flex-end" : "flex-start";
                         const numVal = cell?.display ? parseFloat(cell.display.replace(/[^\d.-]/g, "")) : NaN;
                         const matchedHi = isFormulaPickMode
@@ -1366,6 +1643,10 @@ export function SheetModule({
                               setActivePos({ r, c }); setSelEnd({ r, c }); setDraggingSel(true);
                             }}
                             onMouseEnter={() => {
+                              if (fillDragRef.current) {
+                                setFillDrag((prev) => (prev ? { ...prev, curR: r, curC: c } : null));
+                                return;
+                              }
                               if (formulaPickAnchorRef.current) {
                                 handleFormulaCellPickDrag(r, c);
                                 return;
@@ -1409,6 +1690,45 @@ export function SheetModule({
                               >
                                 {cell?.display ?? ""}
                               </div>
+                            )}
+                            {inFillPreview && (
+                              <div
+                                className="formula-ref-overlay"
+                                style={{
+                                  backgroundColor: "rgba(22, 163, 74, 0.14)",
+                                  border: "1.5px dashed #16a34a",
+                                }}
+                              />
+                            )}
+                            {inClipRange && clipBounds && (
+                              <div
+                                className="formula-ref-overlay"
+                                style={{
+                                  borderTop: r === clipBounds.r1 ? "2px dashed #16a34a" : "none",
+                                  borderBottom: r === clipBounds.r2 ? "2px dashed #16a34a" : "none",
+                                  borderLeft: c === clipBounds.c1 ? "2px dashed #16a34a" : "none",
+                                  borderRight: c === clipBounds.c2 ? "2px dashed #16a34a" : "none",
+                                }}
+                              />
+                            )}
+                            {isFillCorner && (
+                              <div
+                                className="cell-fill-handle"
+                                title={t("Kéo xuống/sang phải để điền công thức hoặc số thứ tự (Nhấp đúp để điền nhanh xuống cuối bảng • Giữ Ctrl để sao chép nguyên)", "Drag to fill formulas/series (Double-click to flash-fill • Hold Ctrl to copy)")}
+                                onMouseDown={(e) => {
+                                  e.stopPropagation();
+                                  e.preventDefault();
+                                  setFillDrag({
+                                    srcR1: selR1, srcR2: selR2, srcC1: selC1, srcC2: selC2,
+                                    curR: selR2, curC: selC2, copyOnly: e.ctrlKey,
+                                  });
+                                }}
+                                onDoubleClick={(e) => {
+                                  e.stopPropagation();
+                                  e.preventDefault();
+                                  handleFlashFillDown();
+                                }}
+                              />
                             )}
                             {matchedHi && (
                               <div
