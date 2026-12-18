@@ -38,6 +38,7 @@ pub fn run() {
             commands::ai::ai_check_status,
             commands::scripts::scripts_search_online,
             commands::scripts::scripts_fetch_url,
+            commands::scripts::run_windows_vbs,
             commands::updater::app_check_update,
             commands::updater::app_apply_update,
             commands::document::doc_open,

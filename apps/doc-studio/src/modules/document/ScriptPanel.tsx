@@ -17,7 +17,10 @@ import {
   X,
 } from "lucide-react";
 import { BUILTIN_SCRIPTS, SCRIPT_CATEGORIES, UserScript } from "./scriptTemplates";
+import { isVbsMacro, runVbsDocumentMacro, VBS_MACRO_TEMPLATES } from "./vbsRunner";
 import { OnlineScriptResult, tauriApi } from "../../lib/tauriApi";
+import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
+import { readTextFile } from "@tauri-apps/plugin-fs";
 import { getActiveAiCredentials, loadAiConfig } from "../../lib/aiConfig";
 import { useT } from "../../lib/i18n";
 
@@ -48,9 +51,10 @@ interface ScriptPanelProps {
 export function ScriptPanel({ open, editor, onClose }: ScriptPanelProps) {
   const t = useT();
   const [customScripts, setCustomScripts] = useState<UserScript[]>(() => loadCustomScripts());
-  const allScripts = [...BUILTIN_SCRIPTS, ...customScripts];
+  const allScripts = [...VBS_MACRO_TEMPLATES, ...BUILTIN_SCRIPTS, ...customScripts];
   const [activeTab, setActiveTab] = useState<"library" | "online">("library");
-  const [selectedId, setSelectedId] = useState<string>(BUILTIN_SCRIPTS[0].id);
+  const [selectedId, setSelectedId] = useState<string>(VBS_MACRO_TEMPLATES[0].id);
+  const [vbsRunning, setVbsRunning] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [expanded, setExpanded] = useState(false);
@@ -217,6 +221,13 @@ doc.log('Xin chào từ Script!');`,
       log: (msg: unknown) => outLogs.push(String(msg)),
     };
 
+    if (isVbsMacro(codeToRun)) {
+      const res = runVbsDocumentMacro(codeToRun, editor, docApi);
+      setLastRunOk(res.ok);
+      setLogs(res.logs);
+      return;
+    }
+
     try {
       const fn = new Function("doc", `"use strict";\n${codeToRun}`);
       fn(docApi);
@@ -230,6 +241,47 @@ doc.log('Xin chào từ Script!');`,
   };
 
   const handleRun = () => runScriptCode(editCode);
+
+  const handleRunWindowsVbs = async () => {
+    setVbsRunning(true);
+    setLogs(["Đang thực thi VBScript qua Windows Script Host (cscript.exe)..."]);
+    try {
+      const output = await tauriApi.runWindowsVbs(editCode);
+      setLastRunOk(true);
+      setLogs(output.split(/\r?\n/).filter(Boolean));
+    } catch (err) {
+      setLastRunOk(false);
+      setLogs([`Lỗi Windows VBS: ${String(err)}`]);
+    } finally {
+      setVbsRunning(false);
+    }
+  };
+
+  const handleImportVbsFile = async () => {
+    try {
+      const selected = await openFileDialog({
+        multiple: false,
+        filters: [{ name: "VBS / VBA / JS Macro", extensions: ["vbs", "bas", "vba", "js", "txt"] }],
+      });
+      if (typeof selected !== "string") return;
+      const content = await readTextFile(selected);
+      const fname = selected.split(/[\\/]/).pop() || "Macro VBS";
+      const item: UserScript = {
+        id: `user-vbs-${Date.now()}`,
+        name: `VBS: ${fname}`,
+        category: "vbs",
+        description: `Macro nhập từ tệp ${fname}`,
+        code: content,
+      };
+      const next = [...customScripts, item];
+      saveCustomList(next);
+      selectScript(item);
+      setLogs([`Đã nhập tệp Macro: ${fname}`]);
+    } catch (err) {
+      setLastRunOk(false);
+      setLogs([`Không thể đọc tệp Macro: ${String(err)}`]);
+    }
+  };
 
   const handleGenerateWithAi = async () => {
     const req = aiPrompt.trim();
@@ -437,9 +489,28 @@ doc.log('Xin chào từ Script!');`,
             className="btn btn-primary"
             onMouseDown={(e) => e.preventDefault()}
             onClick={handleRun}
-            title="Chạy script (Ctrl+Enter)"
+            title="Chạy Macro JS hoặc VBS/VBA trực tiếp trên tài liệu (Ctrl+Enter)"
           >
-            <Play size={13} /> {t("Chạy script", "Run Script")}
+            <Play size={13} /> {isVbsMacro(editCode) ? t("Chạy Macro VBS", "Run VBS Macro") : t("Chạy script", "Run Script")}
+          </button>
+          {isVbsMacro(editCode) && (
+            <button
+              type="button"
+              className="btn"
+              disabled={vbsRunning}
+              onClick={handleRunWindowsVbs}
+              title={t("Chạy kịch bản VBScript bằng Windows Script Host (cscript.exe)", "Run with Windows cscript.exe")}
+            >
+              {vbsRunning ? <Loader2 size={13} className="spin" /> : <Code2 size={13} />} Windows VBS
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn"
+            onClick={handleImportVbsFile}
+            title={t("Mở tệp Macro .vbs / .bas / .js từ máy", "Import .vbs / .bas / .js macro file")}
+          >
+            <Download size={13} /> {t("Mở .vbs", "Open .vbs")}
           </button>
           <button
             type="button"
@@ -455,7 +526,7 @@ doc.log('Xin chào từ Script!');`,
             </button>
           )}
           <span style={{ fontSize: 11, color: "var(--text-muted)", marginLeft: "auto" }}>
-            {t("Ctrl+Enter để chạy", "Ctrl+Enter to run")}
+            {isVbsMacro(editCode) ? "Chế độ: VBS / VBA" : "Chế độ: JS"} • Ctrl+Enter
           </span>
         </div>
 
@@ -508,7 +579,7 @@ doc.log('Xin chào từ Script!');`,
         />
 
         <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
-          API: <code>doc.getText()</code>, <code>doc.getHtml()</code>, <code>doc.setHtml()</code>, <code>doc.insertText()</code>, <code>doc.getSelectedText()</code>, <code>doc.replaceSelection()</code>, <code>doc.replaceAll()</code>, <code>doc.log()</code>
+          VBS/VBA: <code>Selection.Font</code>, <code>ParagraphFormat</code>, <code>Find.Execute</code>, <code>TypeText</code>, <code>MsgBox</code> • JS: <code>doc.getText()</code>, <code>doc.replaceAll()</code>, <code>doc.log()</code>
         </div>
       </div>
     </div>

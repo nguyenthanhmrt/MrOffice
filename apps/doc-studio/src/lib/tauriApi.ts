@@ -268,6 +268,7 @@ export const tauriApi = {
   ) => invoke<ImageInfo>("image_save", { dataUrl, outputPath, format, quality }),
   imageDataUrlToPdf: (dataUrl: string, outputPath: string) =>
     invoke<PdfInfo>("image_data_url_to_pdf", { dataUrl, outputPath }),
+  runWindowsVbs: (code: string) => invoke<string>("run_windows_vbs", { code }),
 };
 
 export function detectModeFromPath(path: string): AppMode {

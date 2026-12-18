@@ -140,30 +140,45 @@
   outline: none;
   flex: 1;
   min-height: 820px;
-  line-height: 1.68;
-  font-size: 15px;
+  font-family: "Times New Roman", "Calibri", "Segoe UI", serif;
+  line-height: 1.35;
+  font-size: 13pt;
+  color: #111827;
 }
 
 .doc-paper .ProseMirror h1 {
-  font-size: 28px;
-  line-height: 1.3;
-  margin: 0.8em 0 0.4em;
+  font-size: 18pt;
+  line-height: 1.25;
+  margin: 12pt 0 6pt;
 }
 
 .doc-paper .ProseMirror h2 {
-  font-size: 22px;
-  line-height: 1.35;
-  margin: 0.75em 0 0.35em;
+  font-size: 15pt;
+  line-height: 1.3;
+  margin: 10pt 0 5pt;
 }
 
 .doc-paper .ProseMirror h3 {
-  font-size: 18px;
-  line-height: 1.4;
-  margin: 0.65em 0 0.3em;
+  font-size: 13.5pt;
+  line-height: 1.3;
+  margin: 8pt 0 4pt;
 }
 
 .doc-paper .ProseMirror p {
-  margin: 0.45em 0;
+  margin: 0 0 6pt 0;
+}
+
+.doc-paper .ProseMirror table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 8pt 0;
+}
+
+.doc-paper .ProseMirror th,
+.doc-paper .ProseMirror td {
+  border: 1px solid #334155;
+  padding: 4pt 6pt;
+  vertical-align: top;
 }
 
 .doc-paper .ProseMirror a {

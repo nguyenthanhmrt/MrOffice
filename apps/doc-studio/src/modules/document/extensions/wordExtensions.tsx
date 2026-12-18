@@ -191,6 +191,37 @@ function ResizableImageView({
   const bordered = Boolean(node.attrs.bordered);
   const filter = (node.attrs.filter as string) || "none";
   const caption = (node.attrs.caption as string) || "";
+  const posX = Number(node.attrs.posX || 0);
+  const posY = Number(node.attrs.posY || 0);
+  const [draggingPos, setDraggingPos] = useState(false);
+
+  const isFloating = align === "in-front" || align === "behind";
+
+  const startMoveDrag = (e: React.MouseEvent, forceFloat = false) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origX = isFloating ? posX : 0;
+    const origY = isFloating ? posY : 0;
+    if (forceFloat && !isFloating) {
+      updateAttributes({ align: "in-front", posX: 0, posY: 0 });
+    }
+    setDraggingPos(true);
+
+    const onMove = (mv: MouseEvent) => {
+      const nx = Math.round(origX + (mv.clientX - startX));
+      const ny = Math.round(origY + (mv.clientY - startY));
+      updateAttributes({ posX: nx, posY: ny });
+    };
+    const onUp = () => {
+      setDraggingPos(false);
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
 
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -260,7 +291,17 @@ function ResizableImageView({
 
   const isFloatLeft = align === "float-left";
   const isFloatRight = align === "float-right";
-  const wrapperStyle: React.CSSProperties = isFloatLeft
+  const wrapperStyle: React.CSSProperties = isFloating
+    ? {
+        position: "relative",
+        height: 0,
+        overflow: "visible",
+        display: "flex",
+        justifyContent: "center",
+        zIndex: align === "in-front" ? 18 : 1,
+        pointerEvents: "none",
+      }
+    : isFloatLeft
     ? { float: "left", margin: "4px 16px 8px 0", maxWidth: "65%" }
     : isFloatRight
     ? { float: "right", margin: "4px 0 8px 16px", maxWidth: "65%" }
@@ -274,19 +315,26 @@ function ResizableImageView({
   return (
     <NodeViewWrapper className="resizable-image-wrapper" style={wrapperStyle}>
       <div
+        onMouseDown={isFloating ? (e) => startMoveDrag(e, false) : undefined}
         style={{
           position: "relative",
           display: "inline-block",
-          maxWidth: "100%",
+          maxWidth: isFloating ? "none" : "100%",
+          pointerEvents: "auto",
+          transform: isFloating ? `translate(${posX}px, ${posY}px)` : undefined,
+          cursor: isFloating ? (draggingPos ? "grabbing" : "grab") : undefined,
+          opacity: align === "behind" ? 0.85 : 1,
           outline: selected ? "2px solid var(--accent)" : "none",
           outlineOffset: 3,
           borderRadius: 6,
+          userSelect: "none",
         }}
       >
         <img
           ref={imgRef}
           src={node.attrs.src}
           alt={node.attrs.alt || caption || ""}
+          draggable={false}
           style={{
             width: width || "auto",
             maxWidth: "100%",
@@ -298,6 +346,26 @@ function ResizableImageView({
             filter: cssFilter,
           }}
         />
+        {draggingPos && isFloating && (
+          <div
+            className="no-print"
+            style={{
+              position: "absolute",
+              bottom: -24,
+              left: "50%",
+              transform: "translateX(-50%)",
+              background: "#0f172a",
+              color: "#fff",
+              fontSize: 10.5,
+              padding: "2px 7px",
+              borderRadius: 4,
+              whiteSpace: "nowrap",
+              pointerEvents: "none",
+            }}
+          >
+            X: {posX}px, Y: {posY}px
+          </div>
+        )}
         {(caption || editingCaption) && (
           <div style={{ textAlign: "center", marginTop: 4 }}>
             {editingCaption ? (
@@ -328,6 +396,7 @@ function ResizableImageView({
           <>
             <div
               className="no-print"
+              onMouseDown={(e) => e.stopPropagation()}
               style={{
                 position: "absolute",
                 top: -66,
@@ -370,13 +439,39 @@ function ResizableImageView({
                   {t("Xóa", "Delete")}
                 </button>
               </div>
-              {/* Row 2: Align / Wrap Text + Effects + Caption */}
-              <div style={{ display: "flex", gap: 3, alignItems: "center" }}>
-                <button type="button" className={`btn ${align === "left" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "left" })}>{t("Trái", "Left")}</button>
-                <button type="button" className={`btn ${align === "center" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "center" })}>{t("Giữa", "Center")}</button>
-                <button type="button" className={`btn ${align === "right" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "right" })}>{t("Phải", "Right")}</button>
-                <button type="button" className={`btn ${align === "float-left" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "float-left" })}>{t("Cuộn trái", "Wrap Left")}</button>
-                <button type="button" className={`btn ${align === "float-right" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "float-right" })}>{t("Cuộn phải", "Wrap Right")}</button>
+              {/* Row 2: WPS / Office Wrap Modes + Free Drag + Effects */}
+              <div
+                style={{ display: "flex", gap: 3, alignItems: "center" }}
+                onMouseDown={(e) => e.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  className={`btn ${align === "in-front" ? "btn-primary" : ""}`}
+                  style={{ padding: "2px 6px", fontSize: 11 }}
+                  onClick={() => updateAttributes({ align: "in-front" })}
+                  title={t("Nổi trên chữ — kéo thả tự do chữ ký/ảnh khắp trang như Word & WPS", "In Front of Text — drag freely anywhere")}
+                >
+                  ✥ {t("Nổi trên chữ", "In Front")}
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${align === "behind" ? "btn-primary" : ""}`}
+                  style={{ padding: "2px 6px", fontSize: 11 }}
+                  onClick={() => updateAttributes({ align: "behind" })}
+                  title={t("Chìm dưới chữ — phù hợp con dấu đỏ / hình mờ", "Behind Text — great for stamps")}
+                >
+                  {t("Dưới chữ", "Behind")}
+                </button>
+                <button type="button" className={`btn ${align === "left" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "left", posX: 0, posY: 0 })}>{t("Trái", "Left")}</button>
+                <button type="button" className={`btn ${align === "center" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "center", posX: 0, posY: 0 })}>{t("Giữa", "Center")}</button>
+                <button type="button" className={`btn ${align === "right" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "right", posX: 0, posY: 0 })}>{t("Phải", "Right")}</button>
+                <button type="button" className={`btn ${align === "float-left" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "float-left", posX: 0, posY: 0 })}>{t("Cuộn trái", "Wrap L")}</button>
+                <button type="button" className={`btn ${align === "float-right" ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ align: "float-right", posX: 0, posY: 0 })}>{t("Cuộn phải", "Wrap R")}</button>
+                {isFloating && (posX !== 0 || posY !== 0) && (
+                  <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ posX: 0, posY: 0 })} title={t("Đặt lại tọa độ gốc", "Reset position")}>
+                    ↺ 0,0
+                  </button>
+                )}
                 <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: 11 }} onClick={cycleRadius}>{t("Bo góc", "Radius")}</button>
                 <button type="button" className={`btn ${bordered ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ bordered: !bordered })}>{t("Viền", "Border")}</button>
                 <button type="button" className={`btn ${shadow ? "btn-primary" : ""}`} style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => updateAttributes({ shadow: !shadow })}>{t("Bóng", "Shadow")}</button>
@@ -385,6 +480,33 @@ function ResizableImageView({
                 </button>
                 <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => setEditingCaption(true)}>{t("Chú thích", "Caption")}</button>
               </div>
+            </div>
+            {/* Dedicated Free-Move Grip (auto-switches to In Front of Text when dragged!) */}
+            <div
+              className="no-print"
+              onMouseDown={(e) => startMoveDrag(e, true)}
+              title={t("Giữ & kéo để di chuyển tự do chữ ký / hình ảnh trên trang", "Drag to freely move signature/image anywhere on page")}
+              style={{
+                position: "absolute",
+                left: -8,
+                top: -8,
+                width: 22,
+                height: 22,
+                borderRadius: "50%",
+                background: "#ea580c",
+                color: "#fff",
+                border: "2px solid #fff",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 12,
+                fontWeight: 800,
+                cursor: "grab",
+                boxShadow: "0 2px 8px rgba(0,0,0,0.28)",
+                zIndex: 25,
+              }}
+            >
+              ✥
             </div>
             <div
               className="no-print"
@@ -456,6 +578,16 @@ export const ResizableImage = Image.extend({
         default: "",
         parseHTML: (el) => el.getAttribute("data-caption") || "",
         renderHTML: (attrs) => (attrs.caption ? { "data-caption": attrs.caption } : {}),
+      },
+      posX: {
+        default: 0,
+        parseHTML: (el) => Number(el.getAttribute("data-pos-x") || 0),
+        renderHTML: (attrs) => (attrs.posX ? { "data-pos-x": String(attrs.posX) } : {}),
+      },
+      posY: {
+        default: 0,
+        parseHTML: (el) => Number(el.getAttribute("data-pos-y") || 0),
+        renderHTML: (attrs) => (attrs.posY ? { "data-pos-y": String(attrs.posY) } : {}),
       },
     };
   },

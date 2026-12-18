@@ -1798,10 +1798,10 @@ export function DocumentModule({
           if (blockHtml) {
             editor.chain().focus().insertContent(blockHtml).run();
           } else {
-            editor.chain().focus().insertContent(`<img src="${dataUrl}" data-align="center" style="width: 180px" />`).run();
+            editor.chain().focus().insertContent(`<img src="${dataUrl}" data-align="in-front" style="width: 180px" />`).run();
           }
           updateActiveTab({ html: editor.getHTML(), dirty: true });
-          setStatusMsg("Đã chèn chữ ký / con dấu vào văn bản");
+          setStatusMsg("Đã chèn chữ ký / con dấu (Nổi trên chữ — giữ chuột kéo di chuyển tự do)");
         }}
       />
 
