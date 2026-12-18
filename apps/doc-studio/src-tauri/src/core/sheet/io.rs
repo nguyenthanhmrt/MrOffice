@@ -1,4 +1,6 @@
-use crate::core::sheet::formula::recalculate_workbook;
+use crate::core::sheet::formula::{
+    date_hms_to_excel_serial, parse_date_strict, parse_time_hms, recalculate_workbook,
+};
 use crate::core::sheet::model::{
     make_cell_key, parse_cell_key, CellData, CellStyle, SheetData, WorkbookData,
 };
@@ -88,6 +90,7 @@ pub fn open_workbook(path: &str) -> Result<WorkbookData, String> {
                     sheet.cols = (start_c as usize + w + 6).max(20);
                     for (r, row) in range.rows().enumerate() {
                         for (c, val) in row.iter().enumerate() {
+                            let mut cell_style = CellStyle::default();
                             let raw_str = match val {
                                 Data::Empty => String::new(),
                                 Data::String(s) => s.clone(),
@@ -101,8 +104,32 @@ pub fn open_workbook(path: &str) -> Result<WorkbookData, String> {
                                 Data::Int(i) => i.to_string(),
                                 Data::Bool(b) => if *b { "TRUE".into() } else { "FALSE".into() },
                                 Data::Error(e) => format!("{:?}", e),
-                                Data::DateTime(dt) => format!("{}", dt.as_f64()),
-                                Data::DateTimeIso(s) | Data::DurationIso(s) => s.clone(),
+                                Data::DateTime(dt) => {
+                                    let serial = dt.as_f64();
+                                    let frac = (serial - serial.floor()).abs();
+                                    cell_style.num_format = Some(if serial < 1.0 {
+                                        "time_vn".to_string()
+                                    } else if frac > 1e-6 {
+                                        "datetime_vn".to_string()
+                                    } else {
+                                        "date_vn".to_string()
+                                    });
+                                    cell_style.align = Some("center".to_string());
+                                    format!("{}", serial)
+                                }
+                                Data::DateTimeIso(s) => {
+                                    cell_style.num_format = Some(if s.contains(':') {
+                                        "datetime_vn".to_string()
+                                    } else {
+                                        "date_vn".to_string()
+                                    });
+                                    cell_style.align = Some("center".to_string());
+                                    s.clone()
+                                }
+                                Data::DurationIso(s) => {
+                                    cell_style.num_format = Some("time_vn".to_string());
+                                    s.clone()
+                                }
                             };
                             if !raw_str.is_empty() {
                                 sheet.cells.insert(
@@ -110,7 +137,7 @@ pub fn open_workbook(path: &str) -> Result<WorkbookData, String> {
                                     CellData {
                                         raw: raw_str,
                                         display: String::new(),
-                                        style: CellStyle::default(),
+                                        style: cell_style,
                                     },
                                 );
                             }
@@ -256,6 +283,24 @@ pub fn save_workbook(path: &str, wb: &mut WorkbookData, format: &str) -> Result<
                         let _ = ws.write_formula_with_format(r as u32, c as u16, raw, &fmt);
                     } else if let Ok(num) = raw.replace(',', "").parse::<f64>() {
                         let _ = ws.write_number_with_format(r as u32, c as u16, num, &fmt);
+                    } else if matches!(
+                        cell.style.num_format.as_deref(),
+                        Some("date_vn") | Some("datetime_vn") | Some("time_vn")
+                    ) {
+                        let serial_opt = match cell.style.num_format.as_deref() {
+                            Some("time_vn") => parse_time_hms(raw)
+                                .map(|(h, m, s)| (h as f64 * 3600.0 + m as f64 * 60.0 + s as f64) / 86_400.0),
+                            Some("datetime_vn") => parse_date_strict(raw).map(|d| {
+                                let (h, m, s) = parse_time_hms(raw).unwrap_or((0, 0, 0));
+                                date_hms_to_excel_serial(d, h, m, s)
+                            }),
+                            _ => parse_date_strict(raw).map(|d| date_hms_to_excel_serial(d, 0, 0, 0)),
+                        };
+                        if let Some(serial) = serial_opt {
+                            let _ = ws.write_number_with_format(r as u32, c as u16, serial, &fmt);
+                        } else {
+                            let _ = ws.write_string_with_format(r as u32, c as u16, &cell.raw, &fmt);
+                        }
                     } else {
                         let _ = ws.write_string_with_format(r as u32, c as u16, &cell.raw, &fmt);
                     }
@@ -319,11 +364,50 @@ fn normalize_xlsx_argb(val: &str) -> Option<String> {
     }
 }
 
+fn strip_xlsx_fmt_meta(code: &str) -> String {
+    let mut out = String::with_capacity(code.len());
+    let mut in_bracket = false;
+    let mut in_quote = false;
+    let mut prev_bs = false;
+    for ch in code.chars() {
+        if prev_bs {
+            prev_bs = false;
+            continue;
+        }
+        if ch == '\\' && !in_quote {
+            prev_bs = true;
+            continue;
+        }
+        if ch == '"' {
+            in_quote = !in_quote;
+            continue;
+        }
+        if in_quote {
+            continue;
+        }
+        if ch == '[' {
+            in_bracket = true;
+            continue;
+        }
+        if ch == ']' {
+            in_bracket = false;
+            continue;
+        }
+        if !in_bracket {
+            out.push(ch);
+        }
+    }
+    out.to_lowercase()
+}
+
 fn classify_xlsx_num_format(num_fmt_id: u32, custom_code: Option<&str>) -> Option<String> {
     if let Some(code) = custom_code {
         let lower = code.to_lowercase();
-        let has_date = lower.contains("yy") || (lower.contains("dd") && lower.contains("mm"));
-        let has_time = lower.contains("hh") || lower.contains("h:mm") || lower.contains("mm:ss");
+        let cleaned = strip_xlsx_fmt_meta(code);
+        let has_date = cleaned.contains('y')
+            || cleaned.contains('d')
+            || (cleaned.contains('m') && (cleaned.contains('/') || cleaned.contains('-') || cleaned.contains('.')));
+        let has_time = cleaned.contains('h') || cleaned.contains(":ss") || cleaned.contains("mm:ss") || cleaned.contains("am/pm");
         if has_date && has_time {
             return Some("datetime_vn".to_string());
         }
@@ -344,7 +428,7 @@ fn classify_xlsx_num_format(num_fmt_id: u32, custom_code: Option<&str>) -> Optio
         }
     }
     match num_fmt_id {
-        14..=17 => Some("date_vn".to_string()),
+        14..=17 | 27..=36 | 50..=58 => Some("date_vn".to_string()),
         18..=21 | 45..=47 => Some("time_vn".to_string()),
         22 => Some("datetime_vn".to_string()),
         9 | 10 => Some("percent".to_string()),
@@ -621,7 +705,14 @@ fn apply_xlsx_styles_and_layout(path: &str, sheets: &mut [SheetData]) {
                                         || style.num_format.is_some();
                                     if has_style {
                                         if let Some(cell) = sheet.cells.get_mut(&cell_ref) {
-                                            cell.style = style.clone();
+                                            let mut merged = style.clone();
+                                            if merged.num_format.is_none() {
+                                                merged.num_format = cell.style.num_format.clone();
+                                            }
+                                            if merged.align.is_none() {
+                                                merged.align = cell.style.align.clone();
+                                            }
+                                            cell.style = merged;
                                         } else if style.bg.is_some() {
                                             sheet.cells.insert(
                                                 cell_ref,
@@ -752,5 +843,50 @@ mod tests {
         assert!(loaded.sheets[0].col_widths.get(&0).copied().unwrap_or(0) >= 160);
         assert!(loaded.sheets[0].merges.iter().any(|m| m == "A1:B1"));
         assert_eq!(loaded.sheets[0].cells["B3"].display, "5000000");
+    }
+
+    #[test]
+    fn test_date_time_formats_and_xlsx_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let xlsx_path = dir.path().join("ngay-gio.xlsx").to_string_lossy().to_string();
+
+        let mut sheet = SheetData::new("Lich");
+        let date_style = CellStyle { num_format: Some("date_vn".into()), align: Some("center".into()), ..Default::default() };
+        let dt_style = CellStyle { num_format: Some("datetime_vn".into()), align: Some("center".into()), ..Default::default() };
+        let time_style = CellStyle { num_format: Some("time_vn".into()), align: Some("center".into()), ..Default::default() };
+
+        sheet.cells.insert("A1".into(), CellData { raw: "5/1/26".into(), display: String::new(), style: date_style.clone() });
+        sheet.cells.insert("A2".into(), CellData { raw: "18.12.2026".into(), display: String::new(), style: date_style.clone() });
+        sheet.cells.insert("A3".into(), CellData { raw: "2026-12-18 14:35".into(), display: String::new(), style: dt_style });
+        sheet.cells.insert("A4".into(), CellData { raw: "9:05:30".into(), display: String::new(), style: time_style });
+        sheet.cells.insert("B1".into(), CellData { raw: "=A2+7".into(), display: String::new(), style: date_style.clone() });
+        sheet.cells.insert("B2".into(), CellData { raw: "=B1-A2".into(), display: String::new(), style: CellStyle::default() });
+        sheet.cells.insert("B3".into(), CellData { raw: "=A1<A2".into(), display: String::new(), style: CellStyle::default() });
+        sheet.cells.insert("B4".into(), CellData { raw: "=HOUR(A3)".into(), display: String::new(), style: CellStyle::default() });
+
+        let mut wb = WorkbookData {
+            path: None,
+            title: "Lich".into(),
+            format: "xlsx".into(),
+            sheets: vec![sheet],
+        };
+
+        save_workbook(&xlsx_path, &mut wb, "xlsx").unwrap();
+        assert_eq!(wb.sheets[0].cells["A1"].display, "05/01/2026");
+        assert_eq!(wb.sheets[0].cells["A2"].display, "18/12/2026");
+        assert_eq!(wb.sheets[0].cells["A3"].display, "18/12/2026 14:35");
+        assert_eq!(wb.sheets[0].cells["A4"].display, "09:05:30");
+        assert_eq!(wb.sheets[0].cells["B1"].display, "25/12/2026");
+        assert_eq!(wb.sheets[0].cells["B2"].display, "7");
+        assert_eq!(wb.sheets[0].cells["B3"].display, "TRUE");
+        assert_eq!(wb.sheets[0].cells["B4"].display, "14");
+
+        // Reopen .xlsx and verify native Excel serial dates roundtrip cleanly to dd/mm/yyyy
+        let loaded = open_workbook(&xlsx_path).unwrap();
+        assert_eq!(loaded.sheets[0].cells["A1"].display, "05/01/2026");
+        assert_eq!(loaded.sheets[0].cells["A2"].display, "18/12/2026");
+        assert_eq!(loaded.sheets[0].cells["A3"].display, "18/12/2026 14:35");
+        assert_eq!(loaded.sheets[0].cells["A4"].display, "09:05:30");
+        assert_eq!(loaded.sheets[0].cells["B1"].display, "25/12/2026");
     }
 }

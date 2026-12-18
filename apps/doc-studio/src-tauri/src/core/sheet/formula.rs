@@ -86,25 +86,42 @@ fn format_with_thousands(n: f64, decimals: usize, sep: char, dec: char) -> Strin
     }
 }
 
-fn excel_serial_to_date_hms(serial: f64) -> Option<(NaiveDate, u32, u32, u32)> {
+pub fn excel_serial_to_date_hms(serial: f64) -> Option<(NaiveDate, u32, u32, u32)> {
     if !serial.is_finite() || serial < 0.0 || serial > 2_958_465.0 {
         return None;
     }
-    let epoch = NaiveDate::from_ymd_opt(1899, 12, 30)?;
     let days = serial.floor() as i64;
     let frac = (serial - serial.floor()).max(0.0);
     let total_secs = (frac * 86_400.0).round() as u32;
     let extra_days = (total_secs / 86_400) as i64;
     let rem = total_secs % 86_400;
-    let date = epoch.checked_add_signed(chrono::Duration::days(days + extra_days))?;
+    let adj_days = days + extra_days;
+    // Excel 1900 date system: serial 1 = 1900-01-01, serial 60 = fake 1900-02-29, serial 61 = 1900-03-01
+    let epoch = if adj_days >= 60 {
+        NaiveDate::from_ymd_opt(1899, 12, 30)?
+    } else {
+        NaiveDate::from_ymd_opt(1899, 12, 31)?
+    };
+    let date = epoch.checked_add_signed(chrono::Duration::days(adj_days))?;
     Some((date, rem / 3600, (rem % 3600) / 60, rem % 60))
 }
 
-fn parse_time_hms(s: &str) -> Option<(u32, u32, u32)> {
+pub fn date_hms_to_excel_serial(date: NaiveDate, h: u32, m: u32, s: u32) -> f64 {
+    let march1_1900 = NaiveDate::from_ymd_opt(1900, 3, 1).unwrap();
+    let epoch = if date >= march1_1900 {
+        NaiveDate::from_ymd_opt(1899, 12, 30).unwrap()
+    } else {
+        NaiveDate::from_ymd_opt(1899, 12, 31).unwrap()
+    };
+    let days = (date - epoch).num_days() as f64;
+    let frac = (h as f64 * 3600.0 + m as f64 * 60.0 + s as f64) / 86_400.0;
+    days + frac
+}
+
+pub fn parse_time_hms(s: &str) -> Option<(u32, u32, u32)> {
     let t = s.trim();
     if t.is_empty() {
-        let now = Local::now();
-        return Some((now.hour(), now.minute(), now.second()));
+        return None;
     }
     if let Ok(serial) = t.replace(',', "").parse::<f64>() {
         if let Some((_, h, m, sec)) = excel_serial_to_date_hms(serial) {
@@ -116,11 +133,23 @@ fn parse_time_hms(s: &str) -> Option<(u32, u32, u32)> {
         .split(|c| c == ' ' || c == 'T')
         .find(|p| p.contains(':'))
         .unwrap_or(t);
-    let parts: Vec<&str> = time_part.split(':').collect();
+    let upper = time_part.to_uppercase();
+    let is_pm = upper.ends_with("PM");
+    let is_am = upper.ends_with("AM");
+    let clean = upper.trim_end_matches("PM").trim_end_matches("AM").trim();
+    let parts: Vec<&str> = clean.split(':').collect();
     if parts.len() >= 2 {
-        let h = parts[0].trim().parse::<u32>().ok()?;
+        let mut h = parts[0].trim().parse::<u32>().ok()?;
         let m = parts[1].trim().parse::<u32>().ok()?;
-        let sec = parts.get(2).and_then(|v| v.split('.').next()?.trim().parse::<u32>().ok()).unwrap_or(0);
+        let sec = parts
+            .get(2)
+            .and_then(|v| v.split('.').next()?.trim().parse::<u32>().ok())
+            .unwrap_or(0);
+        if is_pm && h < 12 {
+            h += 12;
+        } else if is_am && h == 12 {
+            h = 0;
+        }
         if h < 24 && m < 60 && sec < 60 {
             return Some((h, m, sec));
         }
@@ -131,20 +160,32 @@ fn parse_time_hms(s: &str) -> Option<(u32, u32, u32)> {
 pub fn format_val_with_style(val: &Val, style: &CellStyle) -> String {
     match style.num_format.as_deref() {
         Some("date_vn") => match val {
-            Val::Num(n) => excel_serial_to_date_hms(*n)
-                .map(|(d, _, _, _)| d.format("%d/%m/%Y").to_string())
-                .unwrap_or_else(|| format_plain_num(*n)),
-            Val::Text(s) => parse_date_arg(s)
+            Val::Num(n) => {
+                if *n >= 1.0 {
+                    excel_serial_to_date_hms(*n)
+                        .map(|(d, _, _, _)| d.format("%d/%m/%Y").to_string())
+                        .unwrap_or_else(|| format_plain_num(*n))
+                } else {
+                    format_plain_num(*n)
+                }
+            }
+            Val::Text(s) => parse_date_strict(s)
                 .map(|d| d.format("%d/%m/%Y").to_string())
                 .unwrap_or_else(|| s.clone()),
             _ => val.as_text(),
         },
         Some("datetime_vn") => match val {
-            Val::Num(n) => excel_serial_to_date_hms(*n)
-                .map(|(d, h, m, _)| format!("{} {:02}:{:02}", d.format("%d/%m/%Y"), h, m))
-                .unwrap_or_else(|| format_plain_num(*n)),
+            Val::Num(n) => {
+                if *n >= 1.0 {
+                    excel_serial_to_date_hms(*n)
+                        .map(|(d, h, m, _)| format!("{} {:02}:{:02}", d.format("%d/%m/%Y"), h, m))
+                        .unwrap_or_else(|| format_plain_num(*n))
+                } else {
+                    format_plain_num(*n)
+                }
+            }
             Val::Text(s) => {
-                if let Some(d) = parse_date_arg(s) {
+                if let Some(d) = parse_date_strict(s) {
                     let (h, m, _) = parse_time_hms(s).unwrap_or((0, 0, 0));
                     format!("{} {:02}:{:02}", d.format("%d/%m/%Y"), h, m)
                 } else {
@@ -538,7 +579,36 @@ impl<'a> Evaluator<'a> {
                     let right = self.parse_mul_div(toks, pos);
                     left = match (left.as_num(), right.as_num()) {
                         (Ok(a), Ok(b)) => Val::Num(a + b),
-                        (Err(e), _) | (_, Err(e)) => Val::Err(e),
+                        _ => {
+                            // Office date arithmetic: Date + days or days + Date
+                            if let (Val::Text(s), Ok(days)) = (&left, right.as_num()) {
+                                if let Some(d) = parse_date_strict(s) {
+                                    if let Some(nd) = d.checked_add_signed(chrono::Duration::days(days.round() as i64)) {
+                                        Val::Text(nd.format("%d/%m/%Y").to_string())
+                                    } else {
+                                        Val::Err("#NUM!".to_string())
+                                    }
+                                } else {
+                                    Val::Err("#VALUE!".to_string())
+                                }
+                            } else if let (Ok(days), Val::Text(s)) = (left.as_num(), &right) {
+                                if let Some(d) = parse_date_strict(s) {
+                                    if let Some(nd) = d.checked_add_signed(chrono::Duration::days(days.round() as i64)) {
+                                        Val::Text(nd.format("%d/%m/%Y").to_string())
+                                    } else {
+                                        Val::Err("#NUM!".to_string())
+                                    }
+                                } else {
+                                    Val::Err("#VALUE!".to_string())
+                                }
+                            } else if let Val::Err(e) = left {
+                                Val::Err(e)
+                            } else if let Val::Err(e) = right {
+                                Val::Err(e)
+                            } else {
+                                Val::Err("#VALUE!".to_string())
+                            }
+                        }
                     };
                 }
                 Tok::Minus => {
@@ -546,7 +616,32 @@ impl<'a> Evaluator<'a> {
                     let right = self.parse_mul_div(toks, pos);
                     left = match (left.as_num(), right.as_num()) {
                         (Ok(a), Ok(b)) => Val::Num(a - b),
-                        (Err(e), _) | (_, Err(e)) => Val::Err(e),
+                        _ => {
+                            // Office date arithmetic: Date - Date = days, Date - days = Date
+                            if let (Val::Text(s1), Val::Text(s2)) = (&left, &right) {
+                                if let (Some(d1), Some(d2)) = (parse_date_strict(s1), parse_date_strict(s2)) {
+                                    Val::Num((d1 - d2).num_days() as f64)
+                                } else {
+                                    Val::Err("#VALUE!".to_string())
+                                }
+                            } else if let (Val::Text(s), Ok(days)) = (&left, right.as_num()) {
+                                if let Some(d) = parse_date_strict(s) {
+                                    if let Some(nd) = d.checked_sub_signed(chrono::Duration::days(days.round() as i64)) {
+                                        Val::Text(nd.format("%d/%m/%Y").to_string())
+                                    } else {
+                                        Val::Err("#NUM!".to_string())
+                                    }
+                                } else {
+                                    Val::Err("#VALUE!".to_string())
+                                }
+                            } else if let Val::Err(e) = left {
+                                Val::Err(e)
+                            } else if let Val::Err(e) = right {
+                                Val::Err(e)
+                            } else {
+                                Val::Err("#VALUE!".to_string())
+                            }
+                        }
                     };
                 }
                 _ => break,
@@ -1458,23 +1553,35 @@ impl<'a> Evaluator<'a> {
                 None => Val::Err("#VALUE!".to_string()),
             },
             "HOUR" => {
-                let arg = if args.is_empty() { String::new() } else { first_val(0).as_text() };
-                match parse_time_hms(&arg) {
-                    Some((h, _, _)) => Val::Num(h as f64),
+                let h = if args.is_empty() {
+                    Some(Local::now().hour())
+                } else {
+                    parse_time_hms(&first_val(0).as_text()).map(|(h, _, _)| h)
+                };
+                match h {
+                    Some(v) => Val::Num(v as f64),
                     None => Val::Err("#VALUE!".to_string()),
                 }
             }
             "MINUTE" => {
-                let arg = if args.is_empty() { String::new() } else { first_val(0).as_text() };
-                match parse_time_hms(&arg) {
-                    Some((_, m, _)) => Val::Num(m as f64),
+                let m = if args.is_empty() {
+                    Some(Local::now().minute())
+                } else {
+                    parse_time_hms(&first_val(0).as_text()).map(|(_, m, _)| m)
+                };
+                match m {
+                    Some(v) => Val::Num(v as f64),
                     None => Val::Err("#VALUE!".to_string()),
                 }
             }
             "SECOND" => {
-                let arg = if args.is_empty() { String::new() } else { first_val(0).as_text() };
-                match parse_time_hms(&arg) {
-                    Some((_, _, s)) => Val::Num(s as f64),
+                let s = if args.is_empty() {
+                    Some(Local::now().second())
+                } else {
+                    parse_time_hms(&first_val(0).as_text()).map(|(_, _, s)| s)
+                };
+                match s {
+                    Some(v) => Val::Num(v as f64),
                     None => Val::Err("#VALUE!".to_string()),
                 }
             }
@@ -1557,25 +1664,70 @@ impl<'a> Evaluator<'a> {
     }
 }
 
+pub fn parse_date_strict(s: &str) -> Option<NaiveDate> {
+    let t = s.trim();
+    if t.is_empty() {
+        return None;
+    }
+    if let Ok(serial) = t.replace(',', "").parse::<f64>() {
+        if serial >= 1.0 && serial <= 2_958_465.0 {
+            if let Some((d, _, _, _)) = excel_serial_to_date_hms(serial) {
+                return Some(d);
+            }
+        }
+        return None;
+    }
+    let date_part = t.split(|c| c == ' ' || c == 'T').next().unwrap_or(t).trim();
+    // 4-digit year formats (Vietnamese dd/mm/yyyy prioritized, plus ISO and dot/dash variants)
+    for fmt in [
+        "%d/%m/%Y",
+        "%d-%m-%Y",
+        "%d.%m.%Y",
+        "%Y-%m-%d",
+        "%Y/%m/%d",
+        "%Y.%m.%d",
+        "%m/%d/%Y",
+        "%m-%d-%Y",
+    ] {
+        if let Ok(d) = NaiveDate::parse_from_str(date_part, fmt) {
+            if d.year() >= 1900 && d.year() <= 2999 {
+                return Some(d);
+            }
+        }
+    }
+    // 2-digit year formats (e.g. 18/12/26, 5-12-26, 18.12.26)
+    for sep in ['/', '-', '.'] {
+        let parts: Vec<&str> = date_part.split(sep).collect();
+        if parts.len() == 3 && parts[2].len() == 2 && parts.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())) {
+            if let (Ok(a), Ok(b), Ok(yy)) = (parts[0].parse::<u32>(), parts[1].parse::<u32>(), parts[2].parse::<i32>()) {
+                let year = if yy <= 69 { 2000 + yy } else { 1900 + yy };
+                if let Some(d) = NaiveDate::from_ymd_opt(year, b, a) {
+                    return Some(d);
+                }
+                if let Some(d) = NaiveDate::from_ymd_opt(year, a, b) {
+                    return Some(d);
+                }
+            }
+        }
+        // Short day/month without year (e.g. 18/12 or 5-12) -> current year
+        if parts.len() == 2 && parts.iter().all(|p| !p.is_empty() && p.len() <= 2 && p.chars().all(|c| c.is_ascii_digit())) {
+            if let (Ok(day), Ok(month)) = (parts[0].parse::<u32>(), parts[1].parse::<u32>()) {
+                let year = Local::now().year();
+                if let Some(d) = NaiveDate::from_ymd_opt(year, month, day) {
+                    return Some(d);
+                }
+            }
+        }
+    }
+    None
+}
+
 fn parse_date_arg(s: &str) -> Option<NaiveDate> {
     let t = s.trim();
     if t.is_empty() {
         return Some(Local::now().date_naive());
     }
-    if let Ok(serial) = t.replace(',', "").parse::<f64>() {
-        if serial >= 1.0 {
-            if let Some((d, _, _, _)) = excel_serial_to_date_hms(serial) {
-                return Some(d);
-            }
-        }
-    }
-    let date_part = t.split(|c| c == ' ' || c == 'T').next().unwrap_or(t);
-    for fmt in ["%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y", "%Y/%m/%d", "%m/%d/%Y"] {
-        if let Ok(d) = NaiveDate::parse_from_str(date_part, fmt) {
-            return Some(d);
-        }
-    }
-    None
+    parse_date_strict(t)
 }
 
 fn vals_equal(a: &Val, b: &Val) -> bool {
@@ -1628,16 +1780,28 @@ fn compare_vals(a: &Val, b: &Val, op: &Tok) -> Val {
             _ => false,
         },
         _ => {
-            let x = a.as_text().to_lowercase();
-            let y = b.as_text().to_lowercase();
-            match op {
-                Tok::Eq => x == y,
-                Tok::Neq => x != y,
-                Tok::Lt => x < y,
-                Tok::Lte => x <= y,
-                Tok::Gt => x > y,
-                Tok::Gte => x >= y,
-                _ => false,
+            if let (Some(d1), Some(d2)) = (parse_date_strict(&a.as_text()), parse_date_strict(&b.as_text())) {
+                match op {
+                    Tok::Eq => d1 == d2,
+                    Tok::Neq => d1 != d2,
+                    Tok::Lt => d1 < d2,
+                    Tok::Lte => d1 <= d2,
+                    Tok::Gt => d1 > d2,
+                    Tok::Gte => d1 >= d2,
+                    _ => false,
+                }
+            } else {
+                let x = a.as_text().to_lowercase();
+                let y = b.as_text().to_lowercase();
+                match op {
+                    Tok::Eq => x == y,
+                    Tok::Neq => x != y,
+                    Tok::Lt => x < y,
+                    Tok::Lte => x <= y,
+                    Tok::Gt => x > y,
+                    Tok::Gte => x >= y,
+                    _ => false,
+                }
             }
         }
     };

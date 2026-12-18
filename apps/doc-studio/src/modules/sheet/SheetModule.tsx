@@ -70,6 +70,27 @@ function shiftFormulaRefs(formula: string, dRow: number, dCol: number): string {
   });
 }
 
+function detectDateOrTimeInputFormat(raw: string): "date_vn" | "datetime_vn" | "time_vn" | null {
+  const t = raw.trim();
+  if (!t || t.startsWith("=")) return null;
+  if (
+    /^\d{1,2}[/.-]\d{1,2}[/.-](\d{2}|\d{4})\s+\d{1,2}:\d{2}(:\d{2})?(\s*(am|pm))?$/i.test(t) ||
+    /^\d{4}[/.-]\d{1,2}[/.-]\d{1,2}[ T]\d{1,2}:\d{2}(:\d{2})?$/i.test(t)
+  ) {
+    return "datetime_vn";
+  }
+  if (
+    /^\d{1,2}[/.-]\d{1,2}[/.-](\d{2}|\d{4})$/.test(t) ||
+    /^\d{4}[/.-]\d{1,2}[/.-]\d{1,2}$/.test(t)
+  ) {
+    return "date_vn";
+  }
+  if (/^\d{1,2}:\d{2}(:\d{2})?(\s*(am|pm))?$/i.test(t)) {
+    return "time_vn";
+  }
+  return null;
+}
+
 function parseVnDateStr(s: string): Date | null {
   const m = s.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (!m) return null;
@@ -467,10 +488,17 @@ export function SheetModule({
       const targetSheet = wb.sheets[targetSheetIdx] ?? wb.sheets[0];
       const nextCells = { ...targetSheet.cells };
       const prev = nextCells[k] ?? { raw: "", display: "", style: { bold: false, italic: false } };
-      if (!raw && !prev.style.bg && !prev.style.bold && !prev.style.italic) {
+      if (!raw && !prev.style.bg && !prev.style.bold && !prev.style.italic && !prev.style.num_format) {
         delete nextCells[k];
       } else {
-        nextCells[k] = { ...prev, raw, display: raw };
+        let nextStyle = prev.style;
+        if (!nextStyle.num_format || nextStyle.num_format === "general") {
+          const detected = detectDateOrTimeInputFormat(raw);
+          if (detected) {
+            nextStyle = { ...nextStyle, num_format: detected, align: nextStyle.align ?? "center" };
+          }
+        }
+        nextCells[k] = { ...prev, raw, display: raw, style: nextStyle };
       }
       const updatedSheet: SheetData = { ...targetSheet, cells: nextCells };
       let nextWb: WorkbookData = {
@@ -863,8 +891,16 @@ export function SheetModule({
       rowObjs.sort((a, b) => {
         const va = a[col]?.display ?? "";
         const vb = b[col]?.display ?? "";
-        const na = parseFloat(va.replace(/[^\d.-]/g, ""));
-        const nb = parseFloat(vb.replace(/[^\d.-]/g, ""));
+        const da = parseVnDateStr(va.split(" ")[0] ?? "");
+        const db = parseVnDateStr(vb.split(" ")[0] ?? "");
+        if (da && db) {
+          const cmp = da.getTime() - db.getTime();
+          return asc ? cmp : -cmp;
+        }
+        const isDateOrTimeA = /[/:]/.test(va);
+        const isDateOrTimeB = /[/:]/.test(vb);
+        const na = !isDateOrTimeA ? parseFloat(va.replace(/[^\d.-]/g, "")) : NaN;
+        const nb = !isDateOrTimeB ? parseFloat(vb.replace(/[^\d.-]/g, "")) : NaN;
         const cmp = Number.isFinite(na) && Number.isFinite(nb) ? na - nb : va.localeCompare(vb, "vi");
         return asc ? cmp : -cmp;
       });
@@ -961,7 +997,7 @@ export function SheetModule({
           if (r < r1 || r > r2 || c < c1 || c > c2) continue;
           const prev = s.cells[k];
           clearedCount++;
-          if (!prev.style.bg && !prev.style.bold && !prev.style.italic) {
+          if (!prev.style.bg && !prev.style.bold && !prev.style.italic && !prev.style.num_format) {
             delete s.cells[k];
           } else {
             s.cells[k] = { ...prev, raw: "", display: "" };
@@ -974,7 +1010,7 @@ export function SheetModule({
             const prev = s.cells[k];
             if (!prev) continue;
             clearedCount++;
-            if (!prev.style.bg && !prev.style.bold && !prev.style.italic) {
+            if (!prev.style.bg && !prev.style.bold && !prev.style.italic && !prev.style.num_format) {
               delete s.cells[k];
             } else {
               s.cells[k] = { ...prev, raw: "", display: "" };
@@ -1201,14 +1237,26 @@ export function SheetModule({
     const c1 = Math.min(activePos.c, selEnd.c);
     const c2 = Math.max(activePos.c, selEnd.c);
     let sum = 0, numCount = 0, count = 0;
-    for (let r = r1; r <= r2; r++) {
-      for (let c = c1; c <= c2; c++) {
-        const d = sheet.cells[cellKey(r, c)]?.display?.trim();
-        if (d) {
-          count++;
-          const n = parseFloat(d.replace(/[^\d.-]/g, ""));
-          if (Number.isFinite(n)) { sum += n; numCount++; }
-        }
+    const processCell = (cell?: CellData) => {
+      const d = cell?.display?.trim();
+      if (!d) return;
+      count++;
+      const fmt = cell?.style.num_format;
+      if (fmt === "date_vn" || fmt === "datetime_vn" || fmt === "time_vn" || /[/:]/.test(d)) return;
+      const n = parseFloat(d.replace(/[^\d.-]/g, ""));
+      if (Number.isFinite(n)) { sum += n; numCount++; }
+    };
+    if ((r2 - r1 + 1) * (c2 - c1 + 1) > 500) {
+      for (const [k, cell] of Object.entries(sheet.cells)) {
+        const m = k.match(/^([A-Z]+)(\d+)$/);
+        if (!m) continue;
+        const c = colLetterToIdx(m[1]);
+        const r = parseInt(m[2], 10) - 1;
+        if (r >= r1 && r <= r2 && c >= c1 && c <= c2) processCell(cell);
+      }
+    } else {
+      for (let r = r1; r <= r2; r++) {
+        for (let c = c1; c <= c2; c++) processCell(sheet.cells[cellKey(r, c)]);
       }
     }
     return { sum, avg: numCount > 0 ? sum / numCount : 0, count, numCount };
