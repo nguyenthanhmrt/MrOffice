@@ -294,7 +294,7 @@ export default function App() {
   }, []);
 
   return (
-    <div className="app-root">
+    <div className="app-root" data-mode={showStartScreen ? "home" : mode}>
       <TopBar
         mode={mode}
         onModeChange={(m) => enterWorkspace(m)}

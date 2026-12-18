@@ -1,52 +1,152 @@
+/* ===== Authentic Desktop Office Themes (Fluent Light, Colorful, Dark Gray, Black, Warm Paper, Calm Blue) ===== */
 :root {
-  --bg-app: #f3f5f8;
+  --bg-app: #f0f0f0;
   --bg-surface: #ffffff;
-  --bg-surface-2: #f8fafc;
-  --bg-hover: #eef2f7;
-  --bg-active: #dbeafe;
-  --border: #dde3ec;
-  --text-primary: #111827;
-  --text-secondary: #4b5563;
-  --text-muted: #6b7280;
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
+  --bg-surface-2: #f5f5f5;
+  --bg-hover: #e6e6e6;
+  --bg-active: rgba(24, 90, 189, 0.12);
+  --border: #dcdcdc;
+  --text-primary: #242424;
+  --text-secondary: #525252;
+  --text-muted: #707070;
+  --accent: #185abd;
+  --accent-hover: #134796;
   --accent-text: #ffffff;
-  --danger: #dc2626;
-  --warn-bg: #fef3c7;
-  --warn-text: #92400e;
+  --danger: #c42b1c;
+  --warn-bg: #fff4ce;
+  --warn-text: #8a5300;
   --paper-bg: #ffffff;
-  --paper-shadow: 0 2px 14px rgba(15, 23, 42, 0.08);
-  --radius-sm: 6px;
-  --radius-md: 8px;
+  --paper-shadow: 0 1px 6px rgba(0, 0, 0, 0.12), 0 0 1px rgba(0, 0, 0, 0.08);
+  --radius-sm: 4px;
+  --radius-md: 6px;
 }
 
+/* Dynamic per-module Office accent colors (Docs Blue, Sheets Green, Slides Orange, PDF Red, Image Teal) */
+.app-root[data-mode="document"] {
+  --accent: #185abd;
+  --accent-hover: #134796;
+  --bg-active: rgba(24, 90, 189, 0.13);
+}
+.app-root[data-mode="sheet"] {
+  --accent: #107c41;
+  --accent-hover: #0c6233;
+  --bg-active: rgba(16, 124, 65, 0.13);
+}
+.app-root[data-mode="slide"] {
+  --accent: #c43e1c;
+  --accent-hover: #a33316;
+  --bg-active: rgba(196, 62, 28, 0.13);
+}
+.app-root[data-mode="pdf"] {
+  --accent: #b91c1c;
+  --accent-hover: #991b1b;
+  --bg-active: rgba(185, 28, 28, 0.12);
+}
+.app-root[data-mode="image"] {
+  --accent: #0f766e;
+  --accent-hover: #115e59;
+  --bg-active: rgba(15, 118, 110, 0.13);
+}
+
+/* Theme 2: Office Colorful (signature colored title bar matching active module) */
+[data-theme="colorful"] {
+  --bg-app: #ebebeb;
+  --bg-surface: #ffffff;
+  --bg-surface-2: #f3f3f3;
+  --bg-hover: #e2e2e2;
+  --border: #d6d6d6;
+  --text-primary: #242424;
+  --text-secondary: #525252;
+  --text-muted: #6e6e6e;
+}
+
+[data-theme="colorful"] .topbar {
+  background: var(--accent);
+  border-bottom-color: rgba(0, 0, 0, 0.14);
+  color: #ffffff;
+}
+[data-theme="colorful"] .topbar-brand {
+  color: #ffffff;
+}
+[data-theme="colorful"] .topbar .btn {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+[data-theme="colorful"] .topbar .btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.24);
+}
+[data-theme="colorful"] .topbar .mode-switcher {
+  background: rgba(0, 0, 0, 0.18);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+[data-theme="colorful"] .topbar .mode-btn {
+  color: rgba(255, 255, 255, 0.85);
+}
+[data-theme="colorful"] .topbar .mode-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  color: #ffffff;
+}
+[data-theme="colorful"] .topbar .mode-btn.active {
+  background: #ffffff;
+  color: var(--accent);
+}
+
+/* Theme 3: Office Dark Gray (authentic neutral charcoal, zero blue tint) */
 [data-theme="dark"] {
-  --bg-app: #0f172a;
-  --bg-surface: #1e293b;
-  --bg-surface-2: #162032;
-  --bg-hover: #293548;
-  --bg-active: #1e3a8a;
-  --border: #334155;
-  --text-primary: #f1f5f9;
-  --text-secondary: #cbd5e1;
-  --text-muted: #94a3b8;
-  --accent: #3b82f6;
-  --accent-hover: #60a5fa;
+  --bg-app: #202020;
+  --bg-surface: #2b2b2b;
+  --bg-surface-2: #252525;
+  --bg-hover: #383838;
+  --bg-active: rgba(96, 165, 250, 0.2);
+  --border: #3d3d3d;
+  --text-primary: #f3f3f3;
+  --text-secondary: #cccccc;
+  --text-muted: #9a9a9a;
+  --accent: #479ef5;
+  --accent-hover: #62abf5;
   --accent-text: #ffffff;
   --danger: #f87171;
-  --warn-bg: #451a03;
-  --warn-text: #fde68a;
-  --paper-bg: #1e293b;
-  --paper-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+  --warn-bg: #433519;
+  --warn-text: #fce100;
+  --paper-bg: #2b2b2b;
+  --paper-shadow: 0 3px 16px rgba(0, 0, 0, 0.45);
 }
+[data-theme="dark"] .app-root[data-mode="sheet"] { --accent: #35b86d; --accent-hover: #4cc87e; --bg-active: rgba(53, 184, 109, 0.2); }
+[data-theme="dark"] .app-root[data-mode="slide"] { --accent: #f06d44; --accent-hover: #f5845f; --bg-active: rgba(240, 109, 68, 0.2); }
+[data-theme="dark"] .app-root[data-mode="pdf"] { --accent: #ef4444; --accent-hover: #f87171; --bg-active: rgba(239, 68, 68, 0.2); }
 
+/* Theme 4: Office Black (true deep OLED dark) */
+[data-theme="black"] {
+  --bg-app: #0a0a0a;
+  --bg-surface: #141414;
+  --bg-surface-2: #101010;
+  --bg-hover: #242424;
+  --bg-active: rgba(96, 165, 250, 0.22);
+  --border: #2c2c2c;
+  --text-primary: #f5f5f5;
+  --text-secondary: #c8c8c8;
+  --text-muted: #8a8a8a;
+  --accent: #479ef5;
+  --accent-hover: #62abf5;
+  --accent-text: #ffffff;
+  --danger: #f87171;
+  --warn-bg: #3b2d12;
+  --warn-text: #fde047;
+  --paper-bg: #161616;
+  --paper-shadow: 0 4px 20px rgba(0, 0, 0, 0.7);
+}
+[data-theme="black"] .app-root[data-mode="sheet"] { --accent: #35b86d; --accent-hover: #4cc87e; --bg-active: rgba(53, 184, 109, 0.22); }
+[data-theme="black"] .app-root[data-mode="slide"] { --accent: #f06d44; --accent-hover: #f5845f; --bg-active: rgba(240, 109, 68, 0.22); }
+
+/* Theme 5: Warm Paper (Sepia) */
 [data-theme="sepia"] {
-  --bg-app: #efe7d6;
-  --bg-surface: #faf5ea;
-  --bg-surface-2: #f4ecdc;
-  --bg-hover: #e9dec7;
-  --bg-active: #fde68a;
-  --border: #ddd0b8;
+  --bg-app: #ede6d6;
+  --bg-surface: #faf6ec;
+  --bg-surface-2: #f3ecdc;
+  --bg-hover: #e7dec9;
+  --bg-active: rgba(180, 83, 9, 0.14);
+  --border: #dad0bc;
   --text-primary: #2d241b;
   --text-secondary: #5c4b37;
   --text-muted: #7c6a54;
@@ -57,16 +157,17 @@
   --warn-bg: #fef3c7;
   --warn-text: #92400e;
   --paper-bg: #fdfaf2;
-  --paper-shadow: 0 2px 14px rgba(68, 48, 22, 0.12);
+  --paper-shadow: 0 2px 12px rgba(68, 48, 22, 0.12);
 }
 
+/* Theme 6: Calm Blue */
 [data-theme="ocean"] {
-  --bg-app: #e6f2fa;
-  --bg-surface: #f7fbff;
-  --bg-surface-2: #eef6fc;
-  --bg-hover: #dceefa;
-  --bg-active: #bae6fd;
-  --border: #c5dff0;
+  --bg-app: #e8f1f8;
+  --bg-surface: #f8fbfe;
+  --bg-surface-2: #eff5fb;
+  --bg-hover: #dce9f5;
+  --bg-active: rgba(2, 132, 199, 0.14);
+  --border: #c9dceb;
   --text-primary: #0f2942;
   --text-secondary: #335370;
   --text-muted: #5b7a96;
@@ -77,47 +178,27 @@
   --warn-bg: #fef3c7;
   --warn-text: #92400e;
   --paper-bg: #ffffff;
-  --paper-shadow: 0 2px 14px rgba(2, 132, 199, 0.12);
+  --paper-shadow: 0 2px 12px rgba(2, 132, 199, 0.1);
 }
 
-[data-theme="forest"] {
-  --bg-app: #0a1612;
-  --bg-surface: #11241e;
-  --bg-surface-2: #0d1c17;
-  --bg-hover: #19342b;
-  --bg-active: #065f46;
-  --border: #1f3d33;
-  --text-primary: #ecfdf5;
-  --text-secondary: #a7f3d0;
-  --text-muted: #6ee7b7;
-  --accent: #10b981;
-  --accent-hover: #34d399;
-  --accent-text: #042f2e;
-  --danger: #f87171;
-  --warn-bg: #451a03;
-  --warn-text: #fde68a;
-  --paper-bg: #132821;
-  --paper-shadow: 0 4px 18px rgba(0, 0, 0, 0.5);
+/* Clean native-style thin scrollbars */
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
 }
-
-[data-theme="midnight"] {
-  --bg-app: #120f1d;
-  --bg-surface: #1c172b;
-  --bg-surface-2: #161223;
-  --bg-hover: #28213d;
-  --bg-active: #4c1d95;
-  --border: #31284a;
-  --text-primary: #f5f3ff;
-  --text-secondary: #ddd6fe;
-  --text-muted: #a78bfa;
-  --accent: #8b5cf6;
-  --accent-hover: #a78bfa;
-  --accent-text: #ffffff;
-  --danger: #fb7185;
-  --warn-bg: #451a03;
-  --warn-text: #fde68a;
-  --paper-bg: #1f1930;
-  --paper-shadow: 0 4px 20px rgba(0, 0, 0, 0.55);
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.35);
+  border-radius: 99px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 128, 128, 0.58);
+  border: 2px solid transparent;
+  background-clip: content-box;
 }
 
 * {
@@ -454,23 +535,22 @@ body,
   outline-offset: -1px;
 }
 
-/* ===== Modern Office 365 Ribbon & File Menu ===== */
+/* ===== Authentic Fluent Desktop Office Ribbon & File Menu ===== */
 .ribbon-shell {
-  background: var(--bg-surface);
+  background: var(--bg-app);
   border-bottom: 1px solid var(--border);
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
   flex-shrink: 0;
   user-select: none;
+  padding-bottom: 5px;
 }
 
 .ribbon-tabbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 4px 10px 0;
-  border-bottom: 1px solid var(--border);
+  padding: 4px 12px 0;
   gap: 8px;
-  min-height: 36px;
+  min-height: 34px;
 }
 
 .ribbon-tabs-left {
@@ -486,12 +566,12 @@ body,
   border: none;
   background: var(--accent);
   color: #ffffff;
-  font-weight: 700;
+  font-weight: 600;
   font-size: 12.5px;
-  padding: 5px 13px;
+  padding: 4px 13px;
   margin-right: 6px;
-  margin-bottom: 4px;
-  border-radius: 6px;
+  margin-bottom: 3px;
+  border-radius: 4px;
   cursor: pointer;
   transition: filter 0.12s;
 }
@@ -506,12 +586,11 @@ body,
   color: var(--text-secondary);
   font-weight: 500;
   font-size: 12.5px;
-  padding: 6px 13px;
-  border-top-left-radius: 6px;
-  border-top-right-radius: 6px;
+  padding: 5px 12px 6px;
+  border-radius: 4px 4px 0 0;
   border-bottom: 2.5px solid transparent;
   cursor: pointer;
-  transition: background 0.12s, color 0.12s;
+  transition: background 0.1s, color 0.1s;
 }
 
 .ribbon-tab-btn:hover {
@@ -520,8 +599,8 @@ body,
 }
 
 .ribbon-tab-btn.active {
-  background: var(--bg-surface-2);
-  color: var(--accent);
+  background: transparent;
+  color: var(--text-primary);
   font-weight: 700;
   border-bottom-color: var(--accent);
 }
@@ -530,18 +609,40 @@ body,
   display: flex;
   align-items: center;
   gap: 4px;
-  padding-bottom: 4px;
+  padding-bottom: 3px;
 }
 
 .ribbon-body {
   display: flex;
   align-items: stretch;
   gap: 2px;
+  margin: 2px 10px 0;
   padding: 7px 12px 5px;
   min-height: 76px;
-  background: var(--bg-surface-2);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
   overflow-x: auto;
   overflow-y: hidden;
+}
+
+/* Flat borderless Fluent desktop Ribbon buttons (clean like Office 365 / WPS) */
+.ribbon-body .btn:not(.btn-primary),
+.office-toolbar .btn:not(.btn-primary) {
+  background: transparent;
+  border-color: transparent;
+}
+.ribbon-body .btn:not(.btn-primary):hover:not(:disabled),
+.office-toolbar .btn:not(.btn-primary):hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border);
+}
+.ribbon-body .btn.active:not(.btn-primary),
+.office-toolbar .btn.active:not(.btn-primary) {
+  background: var(--bg-active);
+  color: var(--accent);
+  border-color: transparent;
 }
 
 .ribbon-group {

@@ -1,14 +1,14 @@
 import { AppMode } from "./tauriApi";
 
-export type ThemeMode = "light" | "dark" | "sepia" | "ocean" | "forest" | "midnight";
+export type ThemeMode = "light" | "colorful" | "dark" | "black" | "sepia" | "ocean";
 
 export const THEME_OPTIONS: { id: ThemeMode; labelVi: string; labelEn: string; swatch: string }[] = [
-  { id: "light", labelVi: "Sáng Office", labelEn: "Office Light", swatch: "#2563eb" },
-  { id: "dark", labelVi: "Tối Slate", labelEn: "Dark Slate", swatch: "#1e293b" },
-  { id: "sepia", labelVi: "Giấy Kem", labelEn: "Warm Sepia", swatch: "#d97706" },
-  { id: "ocean", labelVi: "Xanh Đại dương", labelEn: "Ocean Blue", swatch: "#0284c7" },
-  { id: "forest", labelVi: "Rừng Xanh", labelEn: "Forest Dark", swatch: "#10b981" },
-  { id: "midnight", labelVi: "Tím Đêm", labelEn: "Midnight Purple", swatch: "#8b5cf6" },
+  { id: "light", labelVi: "Trắng Office (Fluent)", labelEn: "Office White (Fluent)", swatch: "#f3f3f3" },
+  { id: "colorful", labelVi: "Màu Sắc Office", labelEn: "Office Colorful", swatch: "#185abd" },
+  { id: "dark", labelVi: "Xám Đậm Office", labelEn: "Office Dark Gray", swatch: "#323232" },
+  { id: "black", labelVi: "Đen Tuyền Office", labelEn: "Office Black", swatch: "#111111" },
+  { id: "sepia", labelVi: "Giấy Đọc Sách", labelEn: "Warm Paper", swatch: "#d97706" },
+  { id: "ocean", labelVi: "Xanh Dịu", labelEn: "Calm Blue", swatch: "#0284c7" },
 ];
 
 export interface RecentFile {
@@ -27,14 +27,16 @@ export function loadTheme(): ThemeMode {
     const val = localStorage.getItem(THEME_KEY);
     if (
       val === "light" ||
+      val === "colorful" ||
       val === "dark" ||
+      val === "black" ||
       val === "sepia" ||
-      val === "ocean" ||
-      val === "forest" ||
-      val === "midnight"
+      val === "ocean"
     ) {
       return val;
     }
+    if (val === "forest") return "dark";
+    if (val === "midnight") return "black";
   } catch {
     // ignore storage errors
   }
