@@ -636,7 +636,7 @@ export function StartScreen({
                     {t("Cập nhật tự động qua GitHub Releases", "Auto-Update via GitHub Releases")}
                   </div>
                   <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                    {t("Phiên bản hiện tại: v3.0.3 Pro • Kho: nguyenthanhmrt/MrOffice", "Current version: v3.0.3 Pro • Repo: nguyenthanhmrt/MrOffice")}
+                    {t("Phiên bản hiện tại: v3.0.4 Pro • Kho: nguyenthanhmrt/MrOffice", "Current version: v3.0.4 Pro • Repo: nguyenthanhmrt/MrOffice")}
                   </div>
                 </div>
                 <div style={{ display: "flex", gap: 6 }}>

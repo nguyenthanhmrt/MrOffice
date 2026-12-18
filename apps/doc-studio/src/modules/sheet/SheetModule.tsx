@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ask, message, open, save } from "@tauri-apps/plugin-dialog";
 import {
   AlignCenter,
@@ -8,6 +8,7 @@ import {
   ArrowUpZA,
   BarChart3,
   Bold,
+  Check,
   Code2,
   FileDown,
   FilePlus2,
@@ -26,6 +27,7 @@ import {
   Table2,
   Trash2,
   Undo2,
+  X,
 } from "lucide-react";
 import { useAppLang, useT } from "../../lib/i18n";
 import {
@@ -61,6 +63,108 @@ function shiftFormulaRefs(formula: string, dRow: number, dCol: number): string {
     const nextR = rAbs ? r : Math.max(0, r + dRow);
     return `${cAbs}${colToLetter(nextC)}${rAbs}${nextR + 1}`;
   });
+}
+
+function autoCloseFormulaParens(raw: string): string {
+  if (!raw.startsWith("=")) return raw;
+  let openCount = 0;
+  let closeCount = 0;
+  let inQuotes = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === '"') inQuotes = !inQuotes;
+    if (inQuotes) continue;
+    if (ch === "(") openCount++;
+    else if (ch === ")") closeCount++;
+  }
+  return openCount > closeCount ? `${raw}${")".repeat(openCount - closeCount)}` : raw;
+}
+
+const EXCEL_REF_COLORS = ["#2563eb", "#dc2626", "#9333ea", "#16a34a", "#ea580c", "#0891b2"];
+
+interface FormulaHighlight {
+  r1: number;
+  r2: number;
+  c1: number;
+  c2: number;
+  color: string;
+  isActivePick: boolean;
+  label: string;
+}
+
+function parseFormulaHighlights(
+  formula: string,
+  viewingSheetName: string,
+  isViewingOriginSheet: boolean,
+  activeToken: { start: number; end: number } | null
+): FormulaHighlight[] {
+  if (!formula.startsWith("=")) return [];
+  const results: FormulaHighlight[] = [];
+  // Strip quoted strings while keeping character indices intact
+  let masked = "";
+  let inQuotes = false;
+  for (let i = 0; i < formula.length; i++) {
+    const ch = formula[i];
+    if (ch === '"') {
+      inQuotes = !inQuotes;
+      masked += " ";
+    } else {
+      masked += inQuotes ? " " : ch;
+    }
+  }
+  const re = /(?:([A-Za-z0-9_]+)!)?\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?/g;
+  let m: RegExpExecArray | null;
+  let colorIdx = 0;
+  while ((m = re.exec(masked)) !== null) {
+    const [full, refSheet, c1Str, r1Str, c2Str, r2Str] = m;
+    // Skip if preceded/followed by identifier char (e.g. inside a function name like LOG10)
+    const beforeCh = m.index > 0 ? masked[m.index - 1] : "";
+    const afterCh = m.index + full.length < masked.length ? masked[m.index + full.length] : "";
+    if (/[A-Za-z0-9_]/.test(beforeCh) || /[A-Za-z0-9_(]/.test(afterCh)) continue;
+
+    const belongsToView = refSheet
+      ? refSheet.toLowerCase() === viewingSheetName.toLowerCase()
+      : isViewingOriginSheet;
+    const color = EXCEL_REF_COLORS[colorIdx % EXCEL_REF_COLORS.length];
+    colorIdx++;
+    if (!belongsToView) continue;
+
+    const ra = parseInt(r1Str, 10) - 1;
+    const ca = colLetterToIdx(c1Str);
+    const rb = r2Str ? parseInt(r2Str, 10) - 1 : ra;
+    const cb = c2Str ? colLetterToIdx(c2Str) : ca;
+    if (ra < 0 || ca < 0 || rb < 0 || cb < 0) continue;
+
+    const isActivePick = Boolean(
+      activeToken && m.index >= activeToken.start && m.index + full.length <= activeToken.end
+    );
+    results.push({
+      r1: Math.min(ra, rb),
+      r2: Math.max(ra, rb),
+      c1: Math.min(ca, cb),
+      c2: Math.max(ca, cb),
+      color,
+      isActivePick,
+      label: full,
+    });
+  }
+  return results;
+}
+
+function toggleF4AbsoluteAtCursor(value: string, cursorPos: number): { nextValue: string; nextCursor: number } | null {
+  if (!value.startsWith("=")) return null;
+  const before = value.slice(0, cursorPos);
+  const m = before.match(/(\$?)([A-Za-z]{1,3})(\$?)(\d+)$/);
+  if (!m || m.index === undefined) return null;
+  const [full, cAbs, colStr, rAbs, rowStr] = m;
+  let nextRef: string;
+  if (!cAbs && !rAbs) nextRef = `$${colStr}$${rowStr}`;
+  else if (cAbs && rAbs) nextRef = `${colStr}$${rowStr}`;
+  else if (!cAbs && rAbs) nextRef = `$${colStr}${rowStr}`;
+  else nextRef = `${colStr}${rowStr}`;
+  const start = m.index;
+  const nextValue = `${value.slice(0, start)}${nextRef}${value.slice(start + full.length)}`;
+  return { nextValue, nextCursor: start + nextRef.length };
 }
 
 interface SheetModuleProps {
@@ -102,6 +206,16 @@ export function SheetModule({
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState("");
   const [acIdx, setAcIdx] = useState(0);
+  const [activeRefToken, setActiveRefToken] = useState<{ start: number; end: number } | null>(null);
+  const formulaInputRef = useRef<HTMLInputElement | null>(null);
+  const cellInputRef = useRef<HTMLInputElement | null>(null);
+  const lastEditorRef = useRef<"formula" | "cell">("cell");
+  const suppressBlurRef = useRef(false);
+  const formulaOriginRef = useRef<{ sheetIdx: number; r: number; c: number } | null>(null);
+  const formulaPickAnchorRef = useRef<{ r: number; c: number; sheetPrefix: string } | null>(null);
+  const formulaRefTokenRef = useRef<{ start: number; end: number } | null>(null);
+  const editValueRef = useRef("");
+  editValueRef.current = editValue;
   const [filterText, setFilterText] = useState("");
   const [showFilter, setShowFilter] = useState(false);
   const [chartOpen, setChartOpen] = useState(false);
@@ -213,21 +327,137 @@ export function SheetModule({
     });
   }, [wb, t]);
 
+  const commitCellValueOnSheet = useCallback(
+    async (targetSheetIdx: number, r: number, c: number, raw: string) => {
+      const k = cellKey(r, c);
+      const prevWb: WorkbookData = JSON.parse(JSON.stringify(wb));
+      setUndoStack((st) => [...st.slice(-29), prevWb]);
+      setRedoStack([]);
+
+      const targetSheet = wb.sheets[targetSheetIdx] ?? wb.sheets[0];
+      const nextCells = { ...targetSheet.cells };
+      const prev = nextCells[k] ?? { raw: "", display: "", style: { bold: false, italic: false } };
+      if (!raw && !prev.style.bg && !prev.style.bold && !prev.style.italic) {
+        delete nextCells[k];
+      } else {
+        nextCells[k] = { ...prev, raw, display: raw };
+      }
+      const updatedSheet: SheetData = { ...targetSheet, cells: nextCells };
+      let nextWb: WorkbookData = {
+        ...wb,
+        sheets: wb.sheets.map((s, idx) => (idx === targetSheetIdx ? updatedSheet : s)),
+      };
+      try {
+        nextWb = await sheetApi.recalcWorkbook(nextWb);
+      } catch {
+        try {
+          const single = await sheetApi.recalc(updatedSheet);
+          nextWb = { ...nextWb, sheets: nextWb.sheets.map((s, idx) => (idx === targetSheetIdx ? single : s)) };
+        } catch {}
+      }
+      setWb(nextWb);
+      setDirty(true);
+    },
+    [wb]
+  );
+
   const commitCellValue = useCallback(
     async (r: number, c: number, raw: string) => {
-      const k = cellKey(r, c);
-      await updateCurrentSheet((s) => {
-        const prev = s.cells[k] ?? { raw: "", display: "", style: { bold: false, italic: false } };
-        if (!raw && !prev.style.bg && !prev.style.bold && !prev.style.italic) {
-          delete s.cells[k];
-        } else {
-          s.cells[k] = { ...prev, raw, display: raw };
-        }
-        return s;
-      });
+      await commitCellValueOnSheet(sheetIdx, r, c, raw);
     },
-    [updateCurrentSheet]
+    [commitCellValueOnSheet, sheetIdx]
   );
+
+  const focusActiveEditor = useCallback((cursorPos?: number) => {
+    window.requestAnimationFrame(() => {
+      const target =
+        lastEditorRef.current === "formula"
+          ? formulaInputRef.current ?? cellInputRef.current
+          : cellInputRef.current ?? formulaInputRef.current;
+      if (!target) return;
+      target.focus();
+      const pos = cursorPos ?? target.value.length;
+      try {
+        target.setSelectionRange(pos, pos);
+      } catch {}
+    });
+  }, []);
+
+  const getActiveCursorPos = useCallback(() => {
+    const activeEl =
+      document.activeElement === formulaInputRef.current
+        ? formulaInputRef.current
+        : document.activeElement === cellInputRef.current
+          ? cellInputRef.current
+          : lastEditorRef.current === "formula"
+            ? formulaInputRef.current
+            : cellInputRef.current;
+    if (activeEl && typeof activeEl.selectionStart === "number") {
+      return activeEl.selectionStart;
+    }
+    return editValueRef.current.length;
+  }, []);
+
+  const startEditing = useCallback(
+    (r: number, c: number, initialVal: string, source: "formula" | "cell") => {
+      formulaOriginRef.current = { sheetIdx, r, c };
+      formulaPickAnchorRef.current = null;
+      formulaRefTokenRef.current = null;
+      setActiveRefToken(null);
+      lastEditorRef.current = source;
+      setActivePos({ r, c });
+      setSelEnd({ r, c });
+      setEditValue(initialVal);
+      setEditing(true);
+      focusActiveEditor(initialVal.length);
+    },
+    [sheetIdx, focusActiveEditor]
+  );
+
+  const finishEditing = useCallback(
+    (commit: boolean, moveDown = false) => {
+      const origin = formulaOriginRef.current ?? { sheetIdx, r: activePos.r, c: activePos.c };
+      const rawToCommit = autoCloseFormulaParens(editValueRef.current);
+      formulaPickAnchorRef.current = null;
+      formulaRefTokenRef.current = null;
+      suppressBlurRef.current = false;
+      setActiveRefToken(null);
+      setEditing(false);
+      formulaOriginRef.current = null;
+
+      if (origin.sheetIdx !== sheetIdx) {
+        setSheetIdx(origin.sheetIdx);
+      }
+      if (commit) {
+        commitCellValueOnSheet(origin.sheetIdx, origin.r, origin.c, rawToCommit);
+      }
+      if (moveDown) {
+        const originSheet = wb.sheets[origin.sheetIdx] ?? sheet;
+        const next = { r: Math.min(originSheet.rows - 1, origin.r + 1), c: origin.c };
+        setActivePos(next);
+        setSelEnd(next);
+      } else {
+        setActivePos({ r: origin.r, c: origin.c });
+        setSelEnd({ r: origin.r, c: origin.c });
+      }
+    },
+    [sheetIdx, activePos, wb.sheets, sheet, commitCellValueOnSheet]
+  );
+
+  // Global mouseup so dragging a formula range or selection never gets stuck if mouse leaves grid
+  useEffect(() => {
+    const onWinMouseUp = () => {
+      setDraggingSel(false);
+      if (formulaPickAnchorRef.current) {
+        formulaPickAnchorRef.current = null;
+        suppressBlurRef.current = false;
+        const endPos = formulaRefTokenRef.current?.end;
+        focusActiveEditor(endPos);
+      }
+    };
+    window.addEventListener("mouseup", onWinMouseUp);
+    return () => window.removeEventListener("mouseup", onWinMouseUp);
+  }, [focusActiveEditor]);
 
   const applyStyleToSelection = async (patch: Partial<CellStyle>) => {
     const r1 = Math.min(activePos.r, selEnd.r);
@@ -433,13 +663,13 @@ export function SheetModule({
       else if (e.key === "ArrowUp") { e.preventDefault(); setActivePos((p) => { const n = { r: Math.max(0, p.r - 1), c: p.c }; setSelEnd(n); return n; }); }
       else if (e.key === "ArrowRight" || e.key === "Tab") { e.preventDefault(); setActivePos((p) => { const n = { r: p.r, c: Math.min(sheet.cols - 1, p.c + 1) }; setSelEnd(n); return n; }); }
       else if (e.key === "ArrowLeft") { e.preventDefault(); setActivePos((p) => { const n = { r: p.r, c: Math.max(0, p.c - 1) }; setSelEnd(n); return n; }); }
-      else if (e.key === "Enter" || e.key === "F2") { e.preventDefault(); setEditValue(activeCell?.raw ?? ""); setEditing(true); }
+      else if (e.key === "Enter" || e.key === "F2") { e.preventDefault(); startEditing(activePos.r, activePos.c, activeCell?.raw ?? "", "cell"); }
       else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); commitCellValue(activePos.r, activePos.c, ""); }
-      else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) { setEditValue(e.key); setEditing(true); }
+      else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); startEditing(activePos.r, activePos.c, e.key, "cell"); }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [active, editing, sheet.rows, sheet.cols, activePos, activeCell, handleSave, handleUndo, handleRedo, handleCopySelection, handlePasteSelection, commitCellValue]);
+  }, [active, editing, sheet.rows, sheet.cols, activePos, activeCell, handleSave, handleUndo, handleRedo, handleCopySelection, handlePasteSelection, commitCellValue, startEditing]);
 
   const selStats = useMemo(() => {
     const r1 = Math.min(activePos.r, selEnd.r);
@@ -652,14 +882,136 @@ export function SheetModule({
 
   const applyFormulaSuggestion = useCallback(
     (fnName: string) => {
-      setEditValue((prev) => {
-        const m = prev.match(/([A-Za-z]*)$/);
-        const prefixLen = m ? m[1].length : 0;
-        return `${prev.slice(0, prev.length - prefixLen)}${fnName}(`;
-      });
+      formulaRefTokenRef.current = null;
+      setActiveRefToken(null);
+      const prev = editValueRef.current;
+      const m = prev.match(/([A-Za-z]*)$/);
+      const prefixLen = m ? m[1].length : 0;
+      const next = `${prev.slice(0, prev.length - prefixLen)}${fnName}(`;
+      setEditValue(next);
+      focusActiveEditor(next.length);
     },
-    []
+    [focusActiveEditor]
   );
+
+  const insertFormulaSnippet = useCallback(
+    (snippet: string) => {
+      formulaRefTokenRef.current = null;
+      setActiveRefToken(null);
+      const prev = editValueRef.current;
+      const pos = getActiveCursorPos();
+      const next = `${prev.slice(0, pos)}${snippet}${prev.slice(pos)}`;
+      setEditValue(next);
+      focusActiveEditor(pos + snippet.length);
+    },
+    [getActiveCursorPos, focusActiveEditor]
+  );
+
+  const handleFormulaKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLInputElement>, moveDownOnEnter: boolean) => {
+      if (e.key === "F4" && editValueRef.current.startsWith("=")) {
+        e.preventDefault();
+        const cur = e.currentTarget.selectionStart ?? editValueRef.current.length;
+        const toggled = toggleF4AbsoluteAtCursor(editValueRef.current, cur);
+        if (toggled) {
+          setEditValue(toggled.nextValue);
+          if (formulaRefTokenRef.current) {
+            const delta = toggled.nextValue.length - editValueRef.current.length;
+            const nextTok = { start: formulaRefTokenRef.current.start, end: formulaRefTokenRef.current.end + delta };
+            formulaRefTokenRef.current = nextTok;
+            setActiveRefToken(nextTok);
+          }
+          focusActiveEditor(toggled.nextCursor);
+        }
+        return;
+      }
+      if (formulaAssist.suggestions.length > 0) {
+        if (e.key === "ArrowDown") { e.preventDefault(); setAcIdx((i) => (i + 1) % formulaAssist.suggestions.length); return; }
+        if (e.key === "ArrowUp") { e.preventDefault(); setAcIdx((i) => (i - 1 + formulaAssist.suggestions.length) % formulaAssist.suggestions.length); return; }
+        if (e.key === "Tab") { e.preventDefault(); applyFormulaSuggestion(formulaAssist.suggestions[acIdx]?.name ?? formulaAssist.suggestions[0].name); return; }
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        finishEditing(true, moveDownOnEnter);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        finishEditing(false, false);
+      }
+    },
+    [formulaAssist.suggestions, acIdx, applyFormulaSuggestion, finishEditing, focusActiveEditor]
+  );
+
+  const isFormulaPickMode = editing && editValue.startsWith("=");
+  const isViewingOriginSheet = !formulaOriginRef.current || formulaOriginRef.current.sheetIdx === sheetIdx;
+
+  const formulaHighlights = useMemo(() => {
+    if (!isFormulaPickMode) return [] as FormulaHighlight[];
+    return parseFormulaHighlights(editValue, sheet.name, isViewingOriginSheet, activeRefToken);
+  }, [isFormulaPickMode, editValue, sheet.name, isViewingOriginSheet, activeRefToken]);
+
+  const originCellLabel = useMemo(() => {
+    if (!editing || !formulaOriginRef.current) return activeKey;
+    const orig = formulaOriginRef.current;
+    const origSheet = wb.sheets[orig.sheetIdx];
+    const key = cellKey(orig.r, orig.c);
+    return orig.sheetIdx !== sheetIdx && origSheet ? `${origSheet.name}!${key}` : key;
+  }, [editing, activeKey, wb.sheets, sheetIdx]);
+
+  const handleFormulaCellPickDown = useCallback(
+    (r: number, c: number): boolean => {
+      if (!editing || !editValueRef.current.startsWith("=")) return false;
+      const origin = formulaOriginRef.current ?? { sheetIdx, r: activePos.r, c: activePos.c };
+      if (origin.sheetIdx === sheetIdx && origin.r === r && origin.c === c) return false;
+
+      const curVal = editValueRef.current;
+      const existingTok = formulaRefTokenRef.current;
+      const cursor = getActiveCursorPos();
+      const beforeCursor = curVal.slice(0, cursor);
+      const canInsertAtCursor = /[=(,;+\-*/&<>^:]\s*$/.test(beforeCursor);
+      if (!existingTok && !canInsertAtCursor) return false;
+
+      suppressBlurRef.current = true;
+      const sheetPrefix = origin.sheetIdx !== sheetIdx ? `${sheet.name}!` : "";
+      const refText = `${sheetPrefix}${cellKey(r, c)}`;
+      formulaPickAnchorRef.current = { r, c, sheetPrefix };
+
+      let nextVal: string;
+      let nextTok: { start: number; end: number };
+      if (existingTok && existingTok.start <= curVal.length && existingTok.end <= curVal.length) {
+        nextVal = `${curVal.slice(0, existingTok.start)}${refText}${curVal.slice(existingTok.end)}`;
+        nextTok = { start: existingTok.start, end: existingTok.start + refText.length };
+      } else {
+        nextVal = `${curVal.slice(0, cursor)}${refText}${curVal.slice(cursor)}`;
+        nextTok = { start: cursor, end: cursor + refText.length };
+      }
+      formulaRefTokenRef.current = nextTok;
+      setActiveRefToken(nextTok);
+      setEditValue(nextVal);
+      return true;
+    },
+    [editing, sheetIdx, activePos, sheet.name, getActiveCursorPos]
+  );
+
+  const handleFormulaCellPickDrag = useCallback((r: number, c: number) => {
+    const anchor = formulaPickAnchorRef.current;
+    const tok = formulaRefTokenRef.current;
+    if (!anchor || !tok) return;
+    const r1 = Math.min(anchor.r, r);
+    const r2 = Math.max(anchor.r, r);
+    const c1 = Math.min(anchor.c, c);
+    const c2 = Math.max(anchor.c, c);
+    const refText =
+      r1 === r2 && c1 === c2
+        ? `${anchor.sheetPrefix}${cellKey(r1, c1)}`
+        : `${anchor.sheetPrefix}${cellKey(r1, c1)}:${cellKey(r2, c2)}`;
+    const curVal = editValueRef.current;
+    if (tok.start > curVal.length || tok.end > curVal.length) return;
+    const nextVal = `${curVal.slice(0, tok.start)}${refText}${curVal.slice(tok.end)}`;
+    const nextTok = { start: tok.start, end: tok.start + refText.length };
+    formulaRefTokenRef.current = nextTok;
+    setActiveRefToken(nextTok);
+    setEditValue(nextVal);
+  }, []);
 
   return (
     <div className="office-module-root" onMouseUp={() => setDraggingSel(false)}>
@@ -716,24 +1068,54 @@ export function SheetModule({
       </div>
 
       <div className="formula-bar no-print">
-        <div className="cell-ref-box">{activeKey}</div>
-        <button type="button" className="btn btn-icon" style={{ fontStyle: "italic", fontWeight: 800, color: "var(--accent)", height: 26, minWidth: 28 }} onClick={() => setFormulaModalOpen(true)} title={t("Thư viện 58 Hàm Excel", "58 Excel Functions")}>fx</button>
+        <div className="cell-ref-box" title={t("Ô đang chọn / đang sửa công thức", "Active / editing cell")}>{originCellLabel}</div>
+        <button
+          type="button"
+          className="btn btn-icon"
+          disabled={!editing}
+          style={{ height: 26, minWidth: 26, color: editing ? "var(--danger)" : "var(--text-muted)" }}
+          onMouseDown={(e) => { e.preventDefault(); if (editing) finishEditing(false, false); }}
+          title={t("Hủy nhập công thức (Esc)", "Cancel formula (Esc)")}
+        >
+          <X size={14} />
+        </button>
+        <button
+          type="button"
+          className="btn btn-icon"
+          disabled={!editing}
+          style={{ height: 26, minWidth: 26, color: editing ? "#16a34a" : "var(--text-muted)" }}
+          onMouseDown={(e) => { e.preventDefault(); if (editing) finishEditing(true, false); }}
+          title={t("Xác nhận công thức (Enter)", "Confirm formula (Enter)")}
+        >
+          <Check size={14} />
+        </button>
+        <button
+          type="button"
+          className="btn btn-icon"
+          style={{ fontStyle: "italic", fontWeight: 800, color: "var(--accent)", height: 26, minWidth: 28 }}
+          onMouseDown={(e) => { e.preventDefault(); setFormulaModalOpen(true); }}
+          title={t("Thư viện 58 Hàm Excel", "58 Excel Functions")}
+        >
+          fx
+        </button>
         <input
+          ref={formulaInputRef}
           className="input-field"
           style={{ flex: 1, fontFamily: "Consolas, monospace" }}
           value={editing ? editValue : activeCell?.raw ?? ""}
-          placeholder={t("Nhập giá trị hoặc gõ dấu = để hiện 58 hàm Excel & hướng dẫn tham số...", "Enter value or type = for 58 Excel functions & parameter guide...")}
-          onFocus={() => { if (!editing) { setEditValue(activeCell?.raw ?? ""); setEditing(true); } }}
-          onChange={(e) => setEditValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (formulaAssist.suggestions.length > 0) {
-              if (e.key === "ArrowDown" || e.key === "ArrowRight") { e.preventDefault(); setAcIdx((i) => (i + 1) % formulaAssist.suggestions.length); return; }
-              if (e.key === "ArrowUp" || e.key === "ArrowLeft") { e.preventDefault(); setAcIdx((i) => (i - 1 + formulaAssist.suggestions.length) % formulaAssist.suggestions.length); return; }
-              if (e.key === "Tab") { e.preventDefault(); applyFormulaSuggestion(formulaAssist.suggestions[acIdx]?.name ?? formulaAssist.suggestions[0].name); return; }
+          placeholder={t("Nhập giá trị hoặc gõ dấu = để hiện 58 hàm Excel & kéo chọn vùng ô...", "Enter value or type = for 58 Excel functions & drag-select ranges...")}
+          onFocus={() => {
+            lastEditorRef.current = "formula";
+            if (!editing) {
+              startEditing(activePos.r, activePos.c, activeCell?.raw ?? "", "formula");
             }
-            if (e.key === "Enter") { e.preventDefault(); setEditing(false); commitCellValue(activePos.r, activePos.c, editValue); }
-            else if (e.key === "Escape") setEditing(false);
           }}
+          onChange={(e) => {
+            formulaRefTokenRef.current = null;
+            setActiveRefToken(null);
+            setEditValue(e.target.value);
+          }}
+          onKeyDown={(e) => handleFormulaKeyDown(e, false)}
         />
         {showFilter && (
           <input className="input-field" style={{ width: 190 }} placeholder={t("Lọc dòng...", "Filter rows...")} value={filterText} onChange={(e) => setFilterText(e.target.value)} />
@@ -790,14 +1172,33 @@ export function SheetModule({
                     — {lang === "en" ? fn.descEn : fn.descVi}
                   </span>
                 </div>
-                <div style={{ fontSize: 11.5, color: "var(--text-muted)", display: "flex", alignItems: "center", gap: 8 }}>
+                <div style={{ fontSize: 11.5, color: "var(--text-muted)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                   {activeParam && (
                     <span>
                       {t("Đang nhập:", "Current arg:")} <strong style={{ color: "var(--accent)" }}>{activeParam}</strong>
                     </span>
                   )}
-                  <span>• {t("VD:", "Ex:")} <code>{fn.syntax}</code></span>
-                  <span style={{ color: "var(--accent)" }}>• {t("Bấm ô trên bảng để chèn địa chỉ", "Click any cell to insert ref")}</span>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: "1px 7px", fontSize: 11.5, fontFamily: "Consolas, monospace", fontWeight: 700 }}
+                    onMouseDown={(e) => { e.preventDefault(); insertFormulaSnippet(", "); }}
+                    title={t("Chèn dấu phẩy sang tham số tiếp theo", "Insert comma for next argument")}
+                  >
+                    , {t("Tham số kế", "Next arg")}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: "1px 7px", fontSize: 11.5, fontFamily: "Consolas, monospace", fontWeight: 700 }}
+                    onMouseDown={(e) => { e.preventDefault(); insertFormulaSnippet(")"); }}
+                    title={t("Đóng ngoặc hàm", "Close parenthesis")}
+                  >
+                    )
+                  </button>
+                  <span style={{ color: "var(--accent)" }}>
+                    • {t("Bấm hoặc kéo chuột trên bảng để chọn vùng • F4 cố định $ • Enter hoàn tất", "Click/drag cells to pick range • F4 lock $ • Enter to apply")}
+                  </span>
                 </div>
               </div>
             );
@@ -867,50 +1268,67 @@ export function SheetModule({
                     {Array.from({ length: sheet.cols }, (_, c) => {
                       const k = cellKey(r, c);
                       const cell = sheet.cells[k];
-                      const isAct = activePos.r === r && activePos.c === c;
-                      const sel = isSelected(r, c);
+                      const isOriginCell =
+                        editing &&
+                        formulaOriginRef.current &&
+                        formulaOriginRef.current.sheetIdx === sheetIdx &&
+                        formulaOriginRef.current.r === r &&
+                        formulaOriginRef.current.c === c;
+                      const isAct = isViewingOriginSheet && activePos.r === r && activePos.c === c;
+                      const sel = !isFormulaPickMode && isSelected(r, c);
                       const justify = cell?.style.align === "center" ? "center" : cell?.style.align === "right" ? "flex-end" : "flex-start";
                       const numVal = cell?.display ? parseFloat(cell.display.replace(/[^\d.-]/g, "")) : NaN;
+                      const matchedHi = isFormulaPickMode
+                        ? formulaHighlights.find((h) => r >= h.r1 && r <= h.r2 && c >= h.c1 && c <= h.c2)
+                        : undefined;
                       return (
                         <td
                           key={c}
                           style={{ width: sheet.col_widths[c] ?? 110, background: cell?.style.bg || undefined }}
                           onMouseDown={(e) => {
-                            // Click-a-cell-to-insert-reference while typing a formula (like real Excel!)
-                            if (editing && editValue.startsWith("=") && /[=(,;+\-*/&<>:]\s*$/.test(editValue) && !(r === activePos.r && c === activePos.c)) {
+                            // Microsoft Office Excel style: click or drag cells to pick/replace formula parameter!
+                            if (handleFormulaCellPickDown(r, c)) {
                               e.preventDefault();
-                              setEditValue((prev) => `${prev}${cellKey(r, c)}`);
                               return;
                             }
-                            if (editing) { setEditing(false); commitCellValue(activePos.r, activePos.c, editValue); }
+                            if (editing) {
+                              if (isOriginCell) return;
+                              finishEditing(true, false);
+                            }
                             setActivePos({ r, c }); setSelEnd({ r, c }); setDraggingSel(true);
                           }}
-                          onMouseEnter={() => { if (draggingSel) setSelEnd({ r, c }); }}
-                          onDoubleClick={() => { setActivePos({ r, c }); setEditValue(cell?.raw ?? ""); setEditing(true); }}
+                          onMouseEnter={() => {
+                            if (formulaPickAnchorRef.current) {
+                              handleFormulaCellPickDrag(r, c);
+                              return;
+                            }
+                            if (draggingSel) setSelEnd({ r, c });
+                          }}
+                          onDoubleClick={() => { startEditing(r, c, cell?.raw ?? "", "cell"); }}
                         >
-                          {isAct && editing ? (
+                          {isOriginCell ? (
                             <input
-                              autoFocus
+                              ref={cellInputRef}
+                              autoFocus={lastEditorRef.current === "cell"}
                               className="cell-input"
                               value={editValue}
-                              onChange={(e) => setEditValue(e.target.value)}
-                              onBlur={() => { setEditing(false); commitCellValue(r, c, editValue); }}
-                              onKeyDown={(e) => {
-                                if (formulaAssist.suggestions.length > 0) {
-                                  if (e.key === "ArrowDown") { e.preventDefault(); setAcIdx((i) => (i + 1) % formulaAssist.suggestions.length); return; }
-                                  if (e.key === "ArrowUp") { e.preventDefault(); setAcIdx((i) => (i - 1 + formulaAssist.suggestions.length) % formulaAssist.suggestions.length); return; }
-                                  if (e.key === "Tab") { e.preventDefault(); applyFormulaSuggestion(formulaAssist.suggestions[acIdx]?.name ?? formulaAssist.suggestions[0].name); return; }
-                                }
-                                if (e.key === "Enter") {
-                                  e.preventDefault(); setEditing(false); commitCellValue(r, c, editValue);
-                                  const next = { r: Math.min(sheet.rows - 1, r + 1), c };
-                                  setActivePos(next); setSelEnd(next);
-                                } else if (e.key === "Escape") setEditing(false);
+                              onFocus={() => { lastEditorRef.current = "cell"; }}
+                              onChange={(e) => {
+                                formulaRefTokenRef.current = null;
+                                setActiveRefToken(null);
+                                setEditValue(e.target.value);
                               }}
+                              onBlur={(e) => {
+                                if (suppressBlurRef.current) return;
+                                // Don't commit if focus moved to the Formula Bar input
+                                if (e.relatedTarget === formulaInputRef.current) return;
+                                finishEditing(true, false);
+                              }}
+                              onKeyDown={(e) => handleFormulaKeyDown(e, true)}
                             />
                           ) : (
                             <div
-                              className={`cell-box ${sel ? "selected" : ""} ${isAct ? "active-cell" : ""}`}
+                              className={`cell-box ${sel ? "selected" : ""} ${isAct && !editing ? "active-cell" : ""}`}
                               style={{
                                 justifyContent: justify,
                                 fontWeight: cell?.style.bold ? 700 : 400,
@@ -924,6 +1342,18 @@ export function SheetModule({
                             >
                               {cell?.display ?? ""}
                             </div>
+                          )}
+                          {matchedHi && (
+                            <div
+                              className={matchedHi.isActivePick ? "formula-ref-overlay picking" : "formula-ref-overlay"}
+                              style={{
+                                backgroundColor: `${matchedHi.color}1c`,
+                                borderTop: r === matchedHi.r1 ? `2px ${matchedHi.isActivePick ? "dashed" : "solid"} ${matchedHi.color}` : "none",
+                                borderBottom: r === matchedHi.r2 ? `2px ${matchedHi.isActivePick ? "dashed" : "solid"} ${matchedHi.color}` : "none",
+                                borderLeft: c === matchedHi.c1 ? `2px ${matchedHi.isActivePick ? "dashed" : "solid"} ${matchedHi.color}` : "none",
+                                borderRight: c === matchedHi.c2 ? `2px ${matchedHi.isActivePick ? "dashed" : "solid"} ${matchedHi.color}` : "none",
+                              }}
+                            />
                           )}
                         </td>
                       );
@@ -960,7 +1390,20 @@ export function SheetModule({
             <div
               key={`${s.name}-${idx}`}
               className={`sheet-tab ${idx === sheetIdx ? "active" : ""}`}
-              onClick={() => setSheetIdx(idx)}
+              onMouseDown={(e) => {
+                if (editing && editValueRef.current.startsWith("=")) {
+                  e.preventDefault();
+                  suppressBlurRef.current = true;
+                }
+              }}
+              onClick={() => {
+                setSheetIdx(idx);
+                if (editing && editValueRef.current.startsWith("=")) {
+                  lastEditorRef.current = "formula";
+                  suppressBlurRef.current = false;
+                  focusActiveEditor(getActiveCursorPos());
+                }
+              }}
               onDoubleClick={() => {
                 const name = window.prompt(t("Đổi tên Sheet:", "Rename Sheet:"), s.name);
                 if (name?.trim()) {

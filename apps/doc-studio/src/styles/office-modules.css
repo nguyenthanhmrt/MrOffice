@@ -155,6 +155,18 @@
   font-size: inherit;
 }
 
+.formula-ref-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-sizing: border-box;
+  z-index: 5;
+}
+
+.formula-ref-overlay.picking {
+  z-index: 6;
+}
+
 .col-resizer {
   position: absolute;
   right: 0;
