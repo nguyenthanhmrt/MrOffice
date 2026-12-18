@@ -944,6 +944,28 @@ export function SheetModule({
   const isFormulaPickMode = editing && editValue.startsWith("=");
   const isViewingOriginSheet = !formulaOriginRef.current || formulaOriginRef.current.sheetIdx === sheetIdx;
 
+  const mergeLookup = useMemo(() => {
+    const spans = new Map<string, { rowSpan: number; colSpan: number }>();
+    const covered = new Set<string>();
+    for (const ref of sheet.merges ?? []) {
+      const m = ref.match(/^([A-Z]+)(\d+):([A-Z]+)(\d+)$/i);
+      if (!m) continue;
+      const c1 = colLetterToIdx(m[1]);
+      const r1 = parseInt(m[2], 10) - 1;
+      const c2 = colLetterToIdx(m[3]);
+      const r2 = parseInt(m[4], 10) - 1;
+      const minR = Math.min(r1, r2), maxR = Math.max(r1, r2);
+      const minC = Math.min(c1, c2), maxC = Math.max(c1, c2);
+      spans.set(`${minR}:${minC}`, { rowSpan: maxR - minR + 1, colSpan: maxC - minC + 1 });
+      for (let rr = minR; rr <= maxR; rr++) {
+        for (let cc = minC; cc <= maxC; cc++) {
+          if (rr !== minR || cc !== minC) covered.add(`${rr}:${cc}`);
+        }
+      }
+    }
+    return { spans, covered };
+  }, [sheet.merges]);
+
   const formulaHighlights = useMemo(() => {
     if (!isFormulaPickMode) return [] as FormulaHighlight[];
     return parseFormulaHighlights(editValue, sheet.name, isViewingOriginSheet, activeRefToken);
@@ -1266,6 +1288,9 @@ export function SheetModule({
                   <tr key={r} className={sheet.freeze_header && r === 0 ? "frozen-row" : undefined}>
                     <th className="row-hdr">{r + 1}</th>
                     {Array.from({ length: sheet.cols }, (_, c) => {
+                      const rcKey = `${r}:${c}`;
+                      if (!filterLower && mergeLookup.covered.has(rcKey)) return null;
+                      const mSpan = !filterLower ? mergeLookup.spans.get(rcKey) : undefined;
                       const k = cellKey(r, c);
                       const cell = sheet.cells[k];
                       const isOriginCell =
@@ -1284,6 +1309,8 @@ export function SheetModule({
                       return (
                         <td
                           key={c}
+                          rowSpan={mSpan?.rowSpan}
+                          colSpan={mSpan?.colSpan}
                           style={{ width: sheet.col_widths[c] ?? 110, background: cell?.style.bg || undefined }}
                           onMouseDown={(e) => {
                             // Microsoft Office Excel style: click or drag cells to pick/replace formula parameter!

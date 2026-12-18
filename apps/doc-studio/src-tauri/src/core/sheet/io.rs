@@ -1,11 +1,16 @@
-use crate::core::sheet::formula::recalculate_sheet;
+use crate::core::sheet::formula::recalculate_workbook;
 use crate::core::sheet::model::{
     make_cell_key, parse_cell_key, CellData, CellStyle, SheetData, WorkbookData,
 };
 use calamine::{open_workbook_auto, Data, Reader};
+use quick_xml::events::Event;
+use quick_xml::Reader as XmlReader;
 use rust_xlsxwriter::{Color, Format, FormatAlign, Workbook};
-use std::fs;
+use std::collections::HashMap;
+use std::fs::{self, File};
+use std::io::Read;
 use std::path::Path;
+use zip::ZipArchive;
 
 fn file_stem_title(path: &str) -> String {
     Path::new(path)
@@ -140,6 +145,9 @@ pub fn open_workbook(path: &str) -> Result<WorkbookData, String> {
             if sheets.is_empty() {
                 sheets.push(SheetData::new("Sheet1"));
             }
+            if ext == "xlsx" {
+                apply_xlsx_styles_and_layout(path, &mut sheets);
+            }
             WorkbookData {
                 path: Some(path.to_string()),
                 title: file_stem_title(path),
@@ -150,16 +158,12 @@ pub fn open_workbook(path: &str) -> Result<WorkbookData, String> {
         other => return Err(format!("Định dạng .{} chưa được hỗ trợ.", other)),
     };
 
-    for s in &mut wb.sheets {
-        recalculate_sheet(s);
-    }
+    recalculate_workbook(&mut wb);
     Ok(wb)
 }
 
 pub fn save_workbook(path: &str, wb: &mut WorkbookData, format: &str) -> Result<String, String> {
-    for s in &mut wb.sheets {
-        recalculate_sheet(s);
-    }
+    recalculate_workbook(wb);
 
     match format.to_lowercase().as_str() {
         "rosheet" => {
@@ -253,6 +257,43 @@ pub fn save_workbook(path: &str, wb: &mut WorkbookData, format: &str) -> Result<
                         let _ = ws.write_string_with_format(r as u32, c as u16, &cell.raw, &fmt);
                     }
                 }
+
+                // Export merged cell ranges
+                for m_ref in &sheet.merges {
+                    if let Some((a, b)) = m_ref.split_once(':') {
+                        if let (Some((r1, c1)), Some((r2, c2))) = (parse_cell_key(a), parse_cell_key(b)) {
+                            let top_key = make_cell_key(r1.min(r2), c1.min(c2));
+                            let top_cell = sheet.cells.get(&top_key);
+                            let text = top_cell.map(|cd| cd.raw.as_str()).unwrap_or("");
+                            let mut fmt = Format::new();
+                            if let Some(cd) = top_cell {
+                                if cd.style.bold { fmt = fmt.set_bold(); }
+                                if cd.style.italic { fmt = fmt.set_italic(); }
+                                if let Some(ref al) = cd.style.align {
+                                    fmt = match al.as_str() {
+                                        "center" => fmt.set_align(FormatAlign::Center),
+                                        "right" => fmt.set_align(FormatAlign::Right),
+                                        _ => fmt.set_align(FormatAlign::Left),
+                                    };
+                                }
+                                if let Some(ref bg) = cd.style.bg {
+                                    if let Some(rgb) = parse_hex_rgb(bg) { fmt = fmt.set_background_color(Color::RGB(rgb)); }
+                                }
+                                if let Some(ref col) = cd.style.color {
+                                    if let Some(rgb) = parse_hex_rgb(col) { fmt = fmt.set_font_color(Color::RGB(rgb)); }
+                                }
+                            }
+                            let _ = ws.merge_range(
+                                r1.min(r2) as u32,
+                                c1.min(c2) as u16,
+                                r1.max(r2) as u32,
+                                c1.max(c2) as u16,
+                                text,
+                                &fmt,
+                            );
+                        }
+                    }
+                }
             }
             excel
                 .save(path)
@@ -260,6 +301,342 @@ pub fn save_workbook(path: &str, wb: &mut WorkbookData, format: &str) -> Result<
             Ok(path.to_string())
         }
         other => Err(format!("Không hỗ trợ lưu định dạng .{}", other)),
+    }
+}
+
+fn normalize_xlsx_argb(val: &str) -> Option<String> {
+    let v = val.trim().trim_start_matches('#');
+    if v.len() == 8 && v.chars().all(|c| c.is_ascii_hexdigit()) {
+        // AARRGGBB -> #RRGGBB
+        Some(format!("#{}", &v[2..]))
+    } else if v.len() == 6 && v.chars().all(|c| c.is_ascii_hexdigit()) {
+        Some(format!("#{}", v))
+    } else {
+        None
+    }
+}
+
+fn classify_xlsx_num_format(num_fmt_id: u32, custom_code: Option<&str>) -> Option<String> {
+    if let Some(code) = custom_code {
+        let lower = code.to_lowercase();
+        if lower.contains('₫') || lower.contains("vnd") || lower.contains('$') {
+            return Some("currency_vnd".to_string());
+        }
+        if lower.contains('%') {
+            return Some("percent".to_string());
+        }
+        if lower.contains("#,##0") {
+            return Some("number".to_string());
+        }
+    }
+    match num_fmt_id {
+        9 | 10 => Some("percent".to_string()),
+        3 | 4 | 37 | 38 | 39 | 40 => Some("number".to_string()),
+        5 | 6 | 7 | 8 | 41 | 42 | 43 | 44 => Some("currency_vnd".to_string()),
+        _ => None,
+    }
+}
+
+fn parse_xlsx_styles_xml(xml: &str) -> Vec<CellStyle> {
+    let mut fonts: Vec<(bool, bool, Option<String>)> = Vec::new();
+    let mut fills: Vec<Option<String>> = Vec::new();
+    let mut custom_fmts: HashMap<u32, String> = HashMap::new();
+    let mut xf_styles: Vec<CellStyle> = Vec::new();
+
+    let mut reader = XmlReader::from_str(xml);
+    let mut buf = Vec::new();
+    let mut section = "";
+    let mut in_font = false;
+    let mut f_bold = false;
+    let mut f_italic = false;
+    let mut f_color: Option<String> = None;
+
+    let mut in_fill = false;
+    let mut fill_pattern_solid = false;
+    let mut fill_bg: Option<String> = None;
+
+    let mut in_xf = false;
+    let mut xf_font_id: usize = 0;
+    let mut xf_fill_id: usize = 0;
+    let mut xf_num_fmt_id: u32 = 0;
+    let mut xf_align: Option<String> = None;
+
+    loop {
+        let ev = reader.read_event_into(&mut buf);
+        match ev {
+            Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
+                let is_empty = matches!(ev, Ok(Event::Empty(_)));
+                let q = e.name();
+                let loc = q.local_name();
+                match loc.as_ref() {
+                    b"numFmts" if !is_empty => section = "numFmts",
+                    b"fonts" if !is_empty => section = "fonts",
+                    b"fills" if !is_empty => section = "fills",
+                    b"cellXfs" if !is_empty => section = "cellXfs",
+                    b"numFmt" if section == "numFmts" => {
+                        let mut id = 0u32;
+                        let mut code = String::new();
+                        for a in e.attributes().flatten() {
+                            let k = a.key.local_name();
+                            let v = a.unescape_value().unwrap_or_default().to_string();
+                            if k.as_ref() == b"numFmtId" { id = v.parse().unwrap_or(0); }
+                            else if k.as_ref() == b"formatCode" { code = v; }
+                        }
+                        if id > 0 && !code.is_empty() {
+                            custom_fmts.insert(id, code);
+                        }
+                    }
+                    b"font" if section == "fonts" => {
+                        f_bold = false;
+                        f_italic = false;
+                        f_color = None;
+                        if is_empty {
+                            fonts.push((false, false, None));
+                        } else {
+                            in_font = true;
+                        }
+                    }
+                    b"b" if in_font => {
+                        let mut on = true;
+                        for a in e.attributes().flatten() {
+                            if a.key.local_name().as_ref() == b"val" {
+                                let v = a.unescape_value().unwrap_or_default();
+                                if v == "0" || v.eq_ignore_ascii_case("false") { on = false; }
+                            }
+                        }
+                        f_bold = on;
+                    }
+                    b"i" if in_font => {
+                        let mut on = true;
+                        for a in e.attributes().flatten() {
+                            if a.key.local_name().as_ref() == b"val" {
+                                let v = a.unescape_value().unwrap_or_default();
+                                if v == "0" || v.eq_ignore_ascii_case("false") { on = false; }
+                            }
+                        }
+                        f_italic = on;
+                    }
+                    b"color" if in_font => {
+                        for a in e.attributes().flatten() {
+                            if a.key.local_name().as_ref() == b"rgb" {
+                                let v = a.unescape_value().unwrap_or_default();
+                                if let Some(hex) = normalize_xlsx_argb(&v) {
+                                    if !hex.eq_ignore_ascii_case("#000000") {
+                                        f_color = Some(hex);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    b"fill" if section == "fills" => {
+                        fill_pattern_solid = false;
+                        fill_bg = None;
+                        if is_empty {
+                            fills.push(None);
+                        } else {
+                            in_fill = true;
+                        }
+                    }
+                    b"patternFill" if in_fill => {
+                        for a in e.attributes().flatten() {
+                            if a.key.local_name().as_ref() == b"patternType" {
+                                let v = a.unescape_value().unwrap_or_default();
+                                fill_pattern_solid = v.eq_ignore_ascii_case("solid");
+                            }
+                        }
+                    }
+                    b"fgColor" if in_fill && fill_pattern_solid => {
+                        for a in e.attributes().flatten() {
+                            if a.key.local_name().as_ref() == b"rgb" {
+                                let v = a.unescape_value().unwrap_or_default();
+                                if let Some(hex) = normalize_xlsx_argb(&v) {
+                                    if !hex.eq_ignore_ascii_case("#ffffff") && !hex.eq_ignore_ascii_case("#000000") {
+                                        fill_bg = Some(hex);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    b"xf" if section == "cellXfs" => {
+                        xf_font_id = 0;
+                        xf_fill_id = 0;
+                        xf_num_fmt_id = 0;
+                        xf_align = None;
+                        for a in e.attributes().flatten() {
+                            let k = a.key.local_name();
+                            let v = a.unescape_value().unwrap_or_default();
+                            match k.as_ref() {
+                                b"fontId" => xf_font_id = v.parse().unwrap_or(0),
+                                b"fillId" => xf_fill_id = v.parse().unwrap_or(0),
+                                b"numFmtId" => xf_num_fmt_id = v.parse().unwrap_or(0),
+                                _ => {}
+                            }
+                        }
+                        if is_empty {
+                            let (bold, italic, color) = fonts.get(xf_font_id).cloned().unwrap_or((false, false, None));
+                            let bg = fills.get(xf_fill_id).cloned().flatten();
+                            let num_format = classify_xlsx_num_format(xf_num_fmt_id, custom_fmts.get(&xf_num_fmt_id).map(|s| s.as_str()));
+                            xf_styles.push(CellStyle { bold, italic, align: None, bg, color, num_format });
+                        } else {
+                            in_xf = true;
+                        }
+                    }
+                    b"alignment" if in_xf => {
+                        for a in e.attributes().flatten() {
+                            if a.key.local_name().as_ref() == b"horizontal" {
+                                let v = a.unescape_value().unwrap_or_default().to_lowercase();
+                                xf_align = match v.as_str() {
+                                    "center" | "centercontinuous" => Some("center".to_string()),
+                                    "right" => Some("right".to_string()),
+                                    "left" => Some("left".to_string()),
+                                    _ => None,
+                                };
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::End(ref e)) => {
+                let q = e.name();
+                let loc = q.local_name();
+                match loc.as_ref() {
+                    b"numFmts" | b"fonts" | b"fills" | b"cellXfs" => section = "",
+                    b"font" if in_font => {
+                        fonts.push((f_bold, f_italic, f_color.take()));
+                        in_font = false;
+                    }
+                    b"fill" if in_fill => {
+                        fills.push(if fill_pattern_solid { fill_bg.take() } else { None });
+                        in_fill = false;
+                    }
+                    b"xf" if in_xf => {
+                        let (bold, italic, color) = fonts.get(xf_font_id).cloned().unwrap_or((false, false, None));
+                        let bg = fills.get(xf_fill_id).cloned().flatten();
+                        let num_format = classify_xlsx_num_format(xf_num_fmt_id, custom_fmts.get(&xf_num_fmt_id).map(|s| s.as_str()));
+                        xf_styles.push(CellStyle {
+                            bold,
+                            italic,
+                            align: xf_align.take(),
+                            bg,
+                            color,
+                            num_format,
+                        });
+                        in_xf = false;
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+    xf_styles
+}
+
+fn apply_xlsx_styles_and_layout(path: &str, sheets: &mut [SheetData]) {
+    let Ok(file) = File::open(path) else { return };
+    let Ok(mut archive) = ZipArchive::new(file) else { return };
+
+    let xf_styles = archive
+        .by_name("xl/styles.xml")
+        .ok()
+        .and_then(|mut f| {
+            let mut s = String::new();
+            f.read_to_string(&mut s).ok().map(|_| parse_xlsx_styles_xml(&s))
+        })
+        .unwrap_or_default();
+
+    for (idx, sheet) in sheets.iter_mut().enumerate() {
+        let ws_path = format!("xl/worksheets/sheet{}.xml", idx + 1);
+        let Ok(mut ws_file) = archive.by_name(&ws_path) else { continue };
+        let mut ws_xml = String::new();
+        if ws_file.read_to_string(&mut ws_xml).is_err() {
+            continue;
+        }
+
+        let mut reader = XmlReader::from_str(&ws_xml);
+        let mut buf = Vec::new();
+        loop {
+            match reader.read_event_into(&mut buf) {
+                Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
+                    let q = e.name();
+                    let loc = q.local_name();
+                    match loc.as_ref() {
+                        b"col" => {
+                            let mut min_c = 0usize;
+                            let mut max_c = 0usize;
+                            let mut width = 0.0f64;
+                            for a in e.attributes().flatten() {
+                                let k = a.key.local_name();
+                                let v = a.unescape_value().unwrap_or_default();
+                                match k.as_ref() {
+                                    b"min" => min_c = v.parse().unwrap_or(0),
+                                    b"max" => max_c = v.parse().unwrap_or(0),
+                                    b"width" => width = v.parse().unwrap_or(0.0),
+                                    _ => {}
+                                }
+                            }
+                            if min_c >= 1 && max_c >= min_c && width > 0.0 {
+                                let w_px = (width * 7.5).round().clamp(45.0, 420.0) as u32;
+                                for c1 in min_c..=max_c.min(min_c + 40) {
+                                    sheet.col_widths.insert(c1 - 1, w_px);
+                                }
+                            }
+                        }
+                        b"c" => {
+                            let mut cell_ref = String::new();
+                            let mut s_idx: Option<usize> = None;
+                            for a in e.attributes().flatten() {
+                                let k = a.key.local_name();
+                                let v = a.unescape_value().unwrap_or_default();
+                                if k.as_ref() == b"r" { cell_ref = v.to_string(); }
+                                else if k.as_ref() == b"s" { s_idx = v.parse().ok(); }
+                            }
+                            if let (false, Some(si)) = (cell_ref.is_empty(), s_idx) {
+                                if let Some(style) = xf_styles.get(si) {
+                                    let has_style = style.bold
+                                        || style.italic
+                                        || style.align.is_some()
+                                        || style.bg.is_some()
+                                        || style.color.is_some()
+                                        || style.num_format.is_some();
+                                    if has_style {
+                                        if let Some(cell) = sheet.cells.get_mut(&cell_ref) {
+                                            cell.style = style.clone();
+                                        } else if style.bg.is_some() {
+                                            sheet.cells.insert(
+                                                cell_ref,
+                                                CellData {
+                                                    raw: String::new(),
+                                                    display: String::new(),
+                                                    style: style.clone(),
+                                                },
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        b"mergeCell" => {
+                            for a in e.attributes().flatten() {
+                                if a.key.local_name().as_ref() == b"ref" {
+                                    let r = a.unescape_value().unwrap_or_default().to_string();
+                                    if r.contains(':') && !sheet.merges.contains(&r) {
+                                        sheet.merges.push(r);
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                Ok(Event::Eof) | Err(_) => break,
+                _ => {}
+            }
+            buf.clear();
+        }
     }
 }
 
@@ -308,10 +685,36 @@ mod tests {
         let xlsx_path = dir.path().join("chi-tieu.xlsx").to_string_lossy().to_string();
 
         let mut sheet = SheetData::new("Tháng 12");
-        sheet.cells.insert("A1".into(), CellData { raw: "Khoản mục".into(), ..Default::default() });
-        sheet.cells.insert("B1".into(), CellData { raw: "Số tiền".into(), ..Default::default() });
+        sheet.col_widths.insert(0, 180);
+        sheet.merges.push("A1:B1".into());
+        sheet.cells.insert(
+            "A1".into(),
+            CellData {
+                raw: "Báo cáo chi tiêu".into(),
+                display: String::new(),
+                style: CellStyle {
+                    bold: true,
+                    italic: false,
+                    align: Some("center".into()),
+                    bg: Some("#DCFCE7".into()),
+                    color: Some("#14532D".into()),
+                    num_format: None,
+                },
+            },
+        );
         sheet.cells.insert("A2".into(), CellData { raw: "Tiền nhà".into(), ..Default::default() });
-        sheet.cells.insert("B2".into(), CellData { raw: "5000000".into(), ..Default::default() });
+        sheet.cells.insert(
+            "B2".into(),
+            CellData {
+                raw: "5000000".into(),
+                display: String::new(),
+                style: CellStyle {
+                    num_format: Some("currency_vnd".into()),
+                    align: Some("right".into()),
+                    ..Default::default()
+                },
+            },
+        );
         sheet.cells.insert("A3".into(), CellData { raw: "Tổng".into(), ..Default::default() });
         sheet.cells.insert("B3".into(), CellData { raw: "=SUM(B2:B2)".into(), ..Default::default() });
 
@@ -326,7 +729,11 @@ mod tests {
         let loaded = open_workbook(&xlsx_path).unwrap();
         assert_eq!(loaded.sheets[0].name, "Tháng 12");
         assert_eq!(loaded.sheets[0].cells["A2"].display, "Tiền nhà");
-        assert_eq!(loaded.sheets[0].cells["B2"].display, "5000000");
+        assert!(loaded.sheets[0].cells["A1"].style.bold);
+        assert_eq!(loaded.sheets[0].cells["A1"].style.align.as_deref(), Some("center"));
+        assert_eq!(loaded.sheets[0].cells["A1"].style.bg.as_deref(), Some("#DCFCE7"));
+        assert!(loaded.sheets[0].col_widths.get(&0).copied().unwrap_or(0) >= 160);
+        assert!(loaded.sheets[0].merges.iter().any(|m| m == "A1:B1"));
         assert_eq!(loaded.sheets[0].cells["B3"].display, "5000000");
     }
 }

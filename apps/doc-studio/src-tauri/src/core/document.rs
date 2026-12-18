@@ -505,6 +505,170 @@ enum DocBlock {
     Image(String),
 }
 
+fn extract_ooxml_part_text(xml: &str) -> String {
+    let mut reader = Reader::from_str(xml);
+    let mut buf = Vec::new();
+    let mut in_t = false;
+    let mut out = String::new();
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(ref e)) => {
+                if local_name(e.name().as_ref()) == b"t" {
+                    in_t = true;
+                }
+            }
+            Ok(Event::Text(e)) if in_t => {
+                if let Ok(t) = e.unescape() {
+                    out.push_str(&t);
+                }
+            }
+            Ok(Event::End(ref e)) => {
+                let q = e.name();
+                let loc = local_name(q.as_ref());
+                if loc == b"t" {
+                    in_t = false;
+                } else if loc == b"p" && !out.is_empty() && !out.ends_with(' ') {
+                    out.push(' ');
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+    out.trim().to_string()
+}
+
+fn parse_docx_default_style(xml: &str) -> (Option<String>, Option<f32>) {
+    let mut reader = Reader::from_str(xml);
+    let mut buf = Vec::new();
+    let mut in_rpr_default = false;
+    let mut def_font: Option<String> = None;
+    let mut def_size: Option<f32> = None;
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
+                let q = e.name();
+                let loc = local_name(q.as_ref());
+                if loc == b"rPrDefault" {
+                    in_rpr_default = true;
+                } else if in_rpr_default && loc == b"rFonts" && def_font.is_none() {
+                    for attr in e.attributes().flatten() {
+                        let k = local_name(attr.key.as_ref());
+                        if k == b"ascii" || k == b"hAnsi" {
+                            let v = attr.unescape_value().unwrap_or_default().to_string();
+                            if !v.is_empty() {
+                                def_font = Some(v);
+                                break;
+                            }
+                        }
+                    }
+                } else if in_rpr_default && loc == b"sz" && def_size.is_none() {
+                    for attr in e.attributes().flatten() {
+                        if local_name(attr.key.as_ref()) == b"val" {
+                            if let Ok(hp) = attr.unescape_value().unwrap_or_default().parse::<f32>() {
+                                if hp > 0.0 {
+                                    def_size = Some(hp / 2.0);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(Event::End(ref e)) => {
+                if local_name(e.name().as_ref()) == b"rPrDefault" {
+                    in_rpr_default = false;
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+    (def_font, def_size)
+}
+
+fn parse_docx_ordered_num_ids(xml: &str) -> HashMap<String, bool> {
+    // Map abstractNumId -> is_ordered, then numId -> is_ordered
+    let mut abstract_ordered: HashMap<String, bool> = HashMap::new();
+    let mut num_to_abstract: HashMap<String, String> = HashMap::new();
+    let mut reader = Reader::from_str(xml);
+    let mut buf = Vec::new();
+    let mut cur_abs: Option<String> = None;
+    let mut cur_num: Option<String> = None;
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
+                let q = e.name();
+                let loc = local_name(q.as_ref());
+                if loc == b"abstractNum" {
+                    for attr in e.attributes().flatten() {
+                        if local_name(attr.key.as_ref()) == b"abstractNumId" {
+                            cur_abs = Some(attr.unescape_value().unwrap_or_default().to_string());
+                        }
+                    }
+                } else if loc == b"numFmt" {
+                    if let Some(ref abs_id) = cur_abs {
+                        if !abstract_ordered.contains_key(abs_id) {
+                            for attr in e.attributes().flatten() {
+                                if local_name(attr.key.as_ref()) == b"val" {
+                                    let v = attr.unescape_value().unwrap_or_default().to_lowercase();
+                                    let ordered = v != "bullet" && v != "none";
+                                    abstract_ordered.insert(abs_id.clone(), ordered);
+                                }
+                            }
+                        }
+                    }
+                } else if loc == b"num" {
+                    for attr in e.attributes().flatten() {
+                        if local_name(attr.key.as_ref()) == b"numId" {
+                            cur_num = Some(attr.unescape_value().unwrap_or_default().to_string());
+                        }
+                    }
+                } else if loc == b"abstractNumId" {
+                    if let Some(ref nid) = cur_num {
+                        for attr in e.attributes().flatten() {
+                            if local_name(attr.key.as_ref()) == b"val" {
+                                num_to_abstract.insert(nid.clone(), attr.unescape_value().unwrap_or_default().to_string());
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(Event::End(ref e)) => {
+                let q = e.name();
+                let loc = local_name(q.as_ref());
+                if loc == b"abstractNum" { cur_abs = None; }
+                else if loc == b"num" { cur_num = None; }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+    let mut out = HashMap::new();
+    for (nid, aid) in num_to_abstract {
+        if let Some(&ord) = abstract_ordered.get(&aid) {
+            out.insert(nid, ord);
+        }
+    }
+    out
+}
+
+fn map_word_highlight_color(name: &str) -> Option<&'static str> {
+    match name.to_lowercase().as_str() {
+        "yellow" => Some("#fef08a"),
+        "green" => Some("#bbf7d0"),
+        "cyan" => Some("#a5f3fc"),
+        "magenta" => Some("#f5d0fe"),
+        "blue" => Some("#bfdbfe"),
+        "red" => Some("#fecaca"),
+        "lightgray" | "lightGray" => Some("#e5e7eb"),
+        "darkgray" | "darkGray" => Some("#9ca3af"),
+        _ => None,
+    }
+}
+
 fn read_docx_to_html(path: &str) -> Result<(String, PageSetup), String> {
     let file = File::open(path).map_err(|e| format!("Không thể mở file .docx: {}", e))?;
     let mut archive = ZipArchive::new(file)
@@ -542,8 +706,14 @@ fn read_docx_to_html(path: &str) -> Result<(String, PageSetup), String> {
                                 target = val;
                             }
                         }
-                        if !id.is_empty() && target.starts_with("media/") {
-                            pairs.push((id, format!("word/{}", target)));
+                        let norm = target.trim_start_matches('/').trim_start_matches("../");
+                        if !id.is_empty() && (norm.starts_with("media/") || norm.starts_with("word/media/")) {
+                            let zip_key = if norm.starts_with("word/") {
+                                norm.to_string()
+                            } else {
+                                format!("word/{}", norm)
+                            };
+                            pairs.push((id, zip_key));
                         }
                     }
                 }
@@ -573,6 +743,39 @@ fn read_docx_to_html(path: &str) -> Result<(String, PageSetup), String> {
         }
     }
 
+    // 1b. Read optional default styles, numbering, header & footer
+    let (doc_default_font, doc_default_size) = archive
+        .by_name("word/styles.xml")
+        .ok()
+        .and_then(|mut f| {
+            let mut s = String::new();
+            f.read_to_string(&mut s).ok().map(|_| parse_docx_default_style(&s))
+        })
+        .unwrap_or((None, None));
+
+    let ordered_nums = archive
+        .by_name("word/numbering.xml")
+        .ok()
+        .and_then(|mut f| {
+            let mut s = String::new();
+            f.read_to_string(&mut s).ok().map(|_| parse_docx_ordered_num_ids(&s))
+        })
+        .unwrap_or_default();
+
+    let mut page_setup = PageSetup::default();
+    if let Ok(mut hf) = archive.by_name("word/header1.xml") {
+        let mut s = String::new();
+        if hf.read_to_string(&mut s).is_ok() {
+            page_setup.header_text = extract_ooxml_part_text(&s);
+        }
+    }
+    if let Ok(mut ff) = archive.by_name("word/footer1.xml") {
+        let mut s = String::new();
+        if ff.read_to_string(&mut s).is_ok() {
+            page_setup.footer_text = extract_ooxml_part_text(&s);
+        }
+    }
+
     // 2. Read word/document.xml
     let mut doc_xml = String::new();
     {
@@ -591,32 +794,47 @@ fn read_docx_to_html(path: &str) -> Result<(String, PageSetup), String> {
     let mut in_table = false;
     let mut in_tr = false;
     let mut in_tc = false;
-    let mut in_list = false;
+    let mut in_tc_pr = false;
+    let mut tc_colspan: u32 = 1;
+    let mut tc_bg: Option<String> = None;
+    let mut tc_buf = String::new();
+    let mut active_list_tag: Option<&'static str> = None;
 
     let mut in_p = false;
+    let mut in_num_pr = false;
     let mut p_heading: Option<u8> = None;
     let mut p_is_list = false;
+    let mut p_list_ordered = false;
     let mut p_align: Option<String> = None;
+    let mut p_line_height: Option<f32> = None;
+    let mut p_indent_pt: Option<f32> = None;
+    let mut p_margin_left_pt: Option<f32> = None;
     let mut p_content = String::new();
-    let mut page_setup = PageSetup::default();
 
     let mut in_r = false;
     let mut r_bold = false;
     let mut r_italic = false;
     let mut r_underline = false;
+    let mut r_strike = false;
+    let mut r_vert: Option<String> = None;
     let mut r_font: Option<String> = None;
     let mut r_size_pt: Option<f32> = None;
     let mut r_color: Option<String> = None;
+    let mut r_bg: Option<String> = None;
     let mut in_t = false;
     let mut r_text = String::new();
+    let mut pending_img_w_px: Option<u32> = None;
 
     let flush_run = |r_text: &mut String,
                      r_bold: bool,
                      r_italic: bool,
                      r_underline: bool,
+                     r_strike: bool,
+                     r_vert: &Option<String>,
                      r_font: &Option<String>,
                      r_size_pt: Option<f32>,
                      r_color: &Option<String>,
+                     r_bg: &Option<String>,
                      p_content: &mut String| {
         if r_text.is_empty() {
             return;
@@ -632,8 +850,21 @@ fn read_docx_to_html(path: &str) -> Result<(String, PageSetup), String> {
         if let Some(ref c) = r_color {
             styles.push(format!("color: #{}", escape_xml(c)));
         }
+        if let Some(ref bg) = r_bg {
+            styles.push(format!("background-color: {}", escape_xml(bg)));
+        }
         if !styles.is_empty() {
             seg = format!("<span style=\"{}\">{}</span>", styles.join("; "), seg);
+        }
+        if r_strike {
+            seg = format!("<s>{}</s>", seg);
+        }
+        if let Some(ref v) = r_vert {
+            if v == "superscript" {
+                seg = format!("<sup>{}</sup>", seg);
+            } else if v == "subscript" {
+                seg = format!("<sub>{}</sub>", seg);
+            }
         }
         if r_underline {
             seg = format!("<u>{}</u>", seg);
@@ -649,32 +880,63 @@ fn read_docx_to_html(path: &str) -> Result<(String, PageSetup), String> {
     };
 
     loop {
-        match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e)) => {
+        let ev = reader.read_event_into(&mut buf);
+        match ev {
+            Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
+                let is_empty = matches!(ev, Ok(Event::Empty(_)));
                 let name = e.name();
                 let local = local_name(name.as_ref());
                 match local {
-                    b"tbl" => {
-                        if in_list {
-                            html.push_str("</ul>");
-                            in_list = false;
+                    b"tbl" if !is_empty => {
+                        if let Some(tag) = active_list_tag.take() {
+                            html.push_str(&format!("</{}>", tag));
                         }
                         in_table = true;
                         html.push_str("<table><tbody>");
                     }
-                    b"tr" if in_table => {
+                    b"tr" if in_table && !is_empty => {
                         in_tr = true;
                         html.push_str("<tr>");
                     }
-                    b"tc" if in_tr => {
+                    b"tc" if in_tr && !is_empty => {
                         in_tc = true;
-                        html.push_str("<td>");
+                        tc_colspan = 1;
+                        tc_bg = None;
+                        tc_buf.clear();
                     }
-                    b"p" => {
+                    b"tcPr" if in_tc && !is_empty => {
+                        in_tc_pr = true;
+                    }
+                    b"gridSpan" if in_tc_pr => {
+                        for attr in e.attributes().flatten() {
+                            if local_name(attr.key.as_ref()) == b"val" {
+                                if let Ok(n) = attr.unescape_value().unwrap_or_default().parse::<u32>() {
+                                    if n > 1 {
+                                        tc_colspan = n;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    b"shd" if in_tc_pr => {
+                        for attr in e.attributes().flatten() {
+                            if local_name(attr.key.as_ref()) == b"fill" {
+                                let v = attr.unescape_value().unwrap_or_default().to_string();
+                                if v.len() == 6 && v.chars().all(|c| c.is_ascii_hexdigit()) && !v.eq_ignore_ascii_case("FFFFFF") {
+                                    tc_bg = Some(format!("#{}", v));
+                                }
+                            }
+                        }
+                    }
+                    b"p" if !is_empty => {
                         in_p = true;
                         p_heading = None;
                         p_is_list = false;
+                        p_list_ordered = false;
                         p_align = None;
+                        p_line_height = None;
+                        p_indent_pt = None;
+                        p_margin_left_pt = None;
                         p_content.clear();
                     }
                     b"jc" if in_p => {
@@ -691,94 +953,43 @@ fn read_docx_to_html(path: &str) -> Result<(String, PageSetup), String> {
                             }
                         }
                     }
-                    b"pStyle" if in_p => {
+                    b"spacing" if in_p && !in_r => {
                         for attr in e.attributes().flatten() {
-                            if local_name(attr.key.as_ref()) == b"val" {
-                                let v = attr.unescape_value().unwrap_or_default().to_lowercase();
-                                if v.contains("heading1") || v == "1" {
-                                    p_heading = Some(1);
-                                } else if v.contains("heading2") || v == "2" {
-                                    p_heading = Some(2);
-                                } else if v.contains("heading3") || v == "3" {
-                                    p_heading = Some(3);
-                                }
-                            }
-                        }
-                    }
-                    b"numPr" if in_p => {
-                        p_is_list = true;
-                    }
-                    b"r" if in_p => {
-                        in_r = true;
-                        r_bold = false;
-                        r_italic = false;
-                        r_underline = false;
-                        r_font = None;
-                        r_size_pt = None;
-                        r_color = None;
-                        r_text.clear();
-                    }
-                    b"b" if in_r => r_bold = ooxml_flag_enabled(&e),
-                    b"i" if in_r => r_italic = ooxml_flag_enabled(&e),
-                    b"u" if in_r => r_underline = ooxml_flag_enabled(&e),
-                    b"rFonts" if in_r => {
-                        for attr in e.attributes().flatten() {
-                            let k = local_name(attr.key.as_ref());
-                            if k == b"ascii" || k == b"hAnsi" {
-                                let v = attr.unescape_value().unwrap_or_default().to_string();
-                                if !v.is_empty() {
-                                    r_font = Some(v);
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    b"sz" if in_r => {
-                        for attr in e.attributes().flatten() {
-                            if local_name(attr.key.as_ref()) == b"val" {
-                                if let Ok(half_pt) = attr.unescape_value().unwrap_or_default().parse::<f32>() {
-                                    if half_pt > 0.0 {
-                                        r_size_pt = Some(half_pt / 2.0);
+                            if local_name(attr.key.as_ref()) == b"line" {
+                                if let Ok(line_240) = attr.unescape_value().unwrap_or_default().parse::<f32>() {
+                                    let ratio = line_240 / 240.0;
+                                    if (0.9..=3.0).contains(&ratio) {
+                                        p_line_height = Some((ratio * 100.0).round() / 100.0);
                                     }
                                 }
                             }
                         }
                     }
-                    b"color" if in_r => {
+                    b"ind" if in_p && !in_r => {
                         for attr in e.attributes().flatten() {
-                            if local_name(attr.key.as_ref()) == b"val" {
-                                let v = attr.unescape_value().unwrap_or_default().to_string();
-                                if v.len() == 6 && v.chars().all(|c| c.is_ascii_hexdigit()) {
-                                    r_color = Some(v);
+                            let k = local_name(attr.key.as_ref());
+                            if k == b"firstLine" {
+                                if let Ok(tw) = attr.unescape_value().unwrap_or_default().parse::<f32>() {
+                                    if tw > 0.0 {
+                                        p_indent_pt = Some((tw / 20.0).min(120.0));
+                                    }
+                                }
+                            } else if k == b"left" {
+                                if let Ok(tw) = attr.unescape_value().unwrap_or_default().parse::<f32>() {
+                                    if tw > 0.0 {
+                                        p_margin_left_pt = Some((tw / 20.0).min(180.0));
+                                    }
                                 }
                             }
                         }
                     }
-                    b"t" if in_r => in_t = true,
-                    b"blip" if in_p => {
-                        for attr in e.attributes().flatten() {
-                            if local_name(attr.key.as_ref()) == b"embed" {
-                                let rid = attr.unescape_value().unwrap_or_default().to_string();
-                                if let Some(data_url) = rel_images.get(&rid) {
-                                    p_content.push_str(&format!("<img src=\"{}\" />", data_url));
-                                }
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            Ok(Event::Empty(e)) => {
-                let name = e.name();
-                let local = local_name(name.as_ref());
-                match local {
                     b"pStyle" if in_p => {
                         for attr in e.attributes().flatten() {
                             if local_name(attr.key.as_ref()) == b"val" {
                                 let v = attr.unescape_value().unwrap_or_default().to_lowercase();
-                                if v.contains("heading1") || v == "1" {
+                                if v.contains("heading1") || v == "1" || v == "title" {
                                     p_heading = Some(1);
-                                } else if v.contains("heading2") || v == "2" {
+                                } else if v.contains("heading2") || v == "2" || v == "subtitle" {
                                     p_heading = Some(2);
                                 } else if v.contains("heading3") || v == "3" {
                                     p_heading = Some(3);
@@ -786,33 +997,113 @@ fn read_docx_to_html(path: &str) -> Result<(String, PageSetup), String> {
                             }
                         }
                     }
-                    b"jc" if in_p => {
+                    b"numPr" if in_p && !is_empty => {
+                        in_num_pr = true;
+                        p_is_list = true;
+                    }
+                    b"numId" if in_num_pr => {
                         for attr in e.attributes().flatten() {
                             if local_name(attr.key.as_ref()) == b"val" {
-                                let v = attr.unescape_value().unwrap_or_default().to_lowercase();
-                                p_align = match v.as_str() {
-                                    "center" => Some("center".to_string()),
-                                    "right" => Some("right".to_string()),
-                                    "both" | "justify" => Some("justify".to_string()),
-                                    "left" => Some("left".to_string()),
-                                    _ => None,
-                                };
-                            }
-                        }
-                    }
-                    b"pgSz" => {
-                        for attr in e.attributes().flatten() {
-                            if local_name(attr.key.as_ref()) == b"orient" {
-                                let v = attr.unescape_value().unwrap_or_default().to_lowercase();
-                                if v == "landscape" {
-                                    page_setup.orientation = "landscape".to_string();
+                                let id = attr.unescape_value().unwrap_or_default().to_string();
+                                if id == "0" {
+                                    p_is_list = false;
+                                } else if let Some(&ord) = ordered_nums.get(&id) {
+                                    p_list_ordered = ord;
                                 }
                             }
                         }
                     }
-                    b"b" if in_r => r_bold = ooxml_flag_enabled(&e),
-                    b"i" if in_r => r_italic = ooxml_flag_enabled(&e),
-                    b"u" if in_r => r_underline = ooxml_flag_enabled(&e),
+                    b"pgSz" => {
+                        let mut w_tw: f64 = 0.0;
+                        let mut h_tw: f64 = 0.0;
+                        for attr in e.attributes().flatten() {
+                            let k = local_name(attr.key.as_ref());
+                            let v = attr.unescape_value().unwrap_or_default().to_lowercase();
+                            if k == b"orient" && v == "landscape" {
+                                page_setup.orientation = "landscape".to_string();
+                            } else if k == b"w" {
+                                w_tw = v.parse::<f64>().unwrap_or(0.0);
+                            } else if k == b"h" {
+                                h_tw = v.parse::<f64>().unwrap_or(0.0);
+                            }
+                        }
+                        if w_tw > 0.0 && h_tw > 0.0 {
+                            if w_tw > h_tw {
+                                page_setup.orientation = "landscape".to_string();
+                            }
+                            let short_mm = w_tw.min(h_tw) / 56.6929;
+                            let long_mm = w_tw.max(h_tw) / 56.6929;
+                            if short_mm < 170.0 {
+                                page_setup.paper_size = "A5".to_string();
+                            } else if (short_mm - 215.9).abs() < 4.0 && (long_mm - 279.4).abs() < 6.0 {
+                                page_setup.paper_size = "Letter".to_string();
+                            } else {
+                                page_setup.paper_size = "A4".to_string();
+                            }
+                        }
+                    }
+                    b"pgMar" => {
+                        for attr in e.attributes().flatten() {
+                            let k = local_name(attr.key.as_ref());
+                            if let Ok(tw) = attr.unescape_value().unwrap_or_default().parse::<f64>() {
+                                let mm = (tw / 56.6929).round().clamp(5.0, 60.0) as u32;
+                                match k {
+                                    b"top" => page_setup.margin_top_mm = mm,
+                                    b"right" => page_setup.margin_right_mm = mm,
+                                    b"bottom" => page_setup.margin_bottom_mm = mm,
+                                    b"left" => page_setup.margin_left_mm = mm,
+                                    _ => {}
+                                }
+                            }
+                        }
+                    }
+                    b"r" if in_p && !is_empty => {
+                        in_r = true;
+                        r_bold = false;
+                        r_italic = false;
+                        r_underline = false;
+                        r_strike = false;
+                        r_vert = None;
+                        r_font = doc_default_font.clone();
+                        r_size_pt = doc_default_size;
+                        r_color = None;
+                        r_bg = None;
+                        r_text.clear();
+                    }
+                    b"b" if in_r => r_bold = ooxml_flag_enabled(e),
+                    b"i" if in_r => r_italic = ooxml_flag_enabled(e),
+                    b"u" if in_r => r_underline = ooxml_flag_enabled(e),
+                    b"strike" | b"dstrike" if in_r => r_strike = ooxml_flag_enabled(e),
+                    b"vertAlign" if in_r => {
+                        for attr in e.attributes().flatten() {
+                            if local_name(attr.key.as_ref()) == b"val" {
+                                let v = attr.unescape_value().unwrap_or_default().to_lowercase();
+                                if v == "superscript" || v == "subscript" {
+                                    r_vert = Some(v);
+                                }
+                            }
+                        }
+                    }
+                    b"highlight" if in_r => {
+                        for attr in e.attributes().flatten() {
+                            if local_name(attr.key.as_ref()) == b"val" {
+                                let v = attr.unescape_value().unwrap_or_default().to_string();
+                                if let Some(hex) = map_word_highlight_color(&v) {
+                                    r_bg = Some(hex.to_string());
+                                }
+                            }
+                        }
+                    }
+                    b"shd" if in_r => {
+                        for attr in e.attributes().flatten() {
+                            if local_name(attr.key.as_ref()) == b"fill" {
+                                let v = attr.unescape_value().unwrap_or_default().to_string();
+                                if v.len() == 6 && v.chars().all(|c| c.is_ascii_hexdigit()) && !v.eq_ignore_ascii_case("FFFFFF") {
+                                    r_bg = Some(format!("#{}", v));
+                                }
+                            }
+                        }
+                    }
                     b"rFonts" if in_r => {
                         for attr in e.attributes().flatten() {
                             let k = local_name(attr.key.as_ref());
@@ -847,12 +1138,31 @@ fn read_docx_to_html(path: &str) -> Result<(String, PageSetup), String> {
                         }
                     }
                     b"br" if in_r => p_content.push_str("<br />"),
+                    b"tab" if in_r => r_text.push_str("    "),
+                    b"t" if in_r && !is_empty => in_t = true,
+                    b"extent" if in_p => {
+                        for attr in e.attributes().flatten() {
+                            if local_name(attr.key.as_ref()) == b"cx" {
+                                if let Ok(cx_emu) = attr.unescape_value().unwrap_or_default().parse::<f64>() {
+                                    let px = (cx_emu / 9525.0).round().clamp(40.0, 640.0) as u32;
+                                    pending_img_w_px = Some(px);
+                                }
+                            }
+                        }
+                    }
                     b"blip" if in_p => {
                         for attr in e.attributes().flatten() {
                             if local_name(attr.key.as_ref()) == b"embed" {
                                 let rid = attr.unescape_value().unwrap_or_default().to_string();
                                 if let Some(data_url) = rel_images.get(&rid) {
-                                    p_content.push_str(&format!("<img src=\"{}\" />", data_url));
+                                    if let Some(w_px) = pending_img_w_px.take() {
+                                        p_content.push_str(&format!(
+                                            "<img src=\"{}\" style=\"width: {}px; max-width: 100%; height: auto;\" />",
+                                            data_url, w_px
+                                        ));
+                                    } else {
+                                        p_content.push_str(&format!("<img src=\"{}\" />", data_url));
+                                    }
                                 }
                             }
                         }
@@ -870,36 +1180,63 @@ fn read_docx_to_html(path: &str) -> Result<(String, PageSetup), String> {
                 let local = local_name(name.as_ref());
                 match local {
                     b"t" => in_t = false,
+                    b"numPr" => in_num_pr = false,
+                    b"tcPr" => in_tc_pr = false,
                     b"r" if in_r => {
                         flush_run(
                             &mut r_text,
                             r_bold,
                             r_italic,
                             r_underline,
+                            r_strike,
+                            &r_vert,
                             &r_font,
                             r_size_pt,
                             &r_color,
+                            &r_bg,
                             &mut p_content,
                         );
                         in_r = false;
                     }
                     b"p" if in_p => {
-                        let style_attr = match p_align.as_deref() {
-                            Some(a) if a != "left" => format!(" style=\"text-align: {}\"", a),
-                            _ => String::new(),
+                        let mut p_styles = Vec::new();
+                        if let Some(ref a) = p_align {
+                            if a != "left" {
+                                p_styles.push(format!("text-align: {}", a));
+                            }
+                        }
+                        if let Some(lh) = p_line_height {
+                            p_styles.push(format!("line-height: {}", lh));
+                        }
+                        if let Some(ind) = p_indent_pt {
+                            p_styles.push(format!("text-indent: {:.1}pt", ind));
+                        }
+                        if let Some(ml) = p_margin_left_pt {
+                            if !p_is_list {
+                                p_styles.push(format!("margin-left: {:.1}pt", ml));
+                            }
+                        }
+                        let style_attr = if p_styles.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" style=\"{}\"", p_styles.join("; "))
                         };
+
                         if in_tc {
-                            html.push_str(&format!("<p{}>{}</p>", style_attr, p_content));
+                            tc_buf.push_str(&format!("<p{}>{}</p>", style_attr, p_content));
                         } else if p_is_list {
-                            if !in_list {
-                                html.push_str("<ul>");
-                                in_list = true;
+                            let wanted = if p_list_ordered { "ol" } else { "ul" };
+                            if active_list_tag != Some(wanted) {
+                                if let Some(prev_tag) = active_list_tag.take() {
+                                    html.push_str(&format!("</{}>", prev_tag));
+                                }
+                                html.push_str(&format!("<{}>", wanted));
+                                active_list_tag = Some(wanted);
                             }
                             html.push_str(&format!("<li><p{}>{}</p></li>", style_attr, p_content));
                         } else {
-                            if in_list {
-                                html.push_str("</ul>");
-                                in_list = false;
+                            if let Some(prev_tag) = active_list_tag.take() {
+                                html.push_str(&format!("</{}>", prev_tag));
                             }
                             if let Some(level) = p_heading {
                                 html.push_str(&format!("<h{0}{1}>{2}</h{0}>", level, style_attr, p_content));
@@ -908,10 +1245,20 @@ fn read_docx_to_html(path: &str) -> Result<(String, PageSetup), String> {
                             }
                         }
                         in_p = false;
+                        pending_img_w_px = None;
                     }
                     b"tc" if in_tc => {
-                        html.push_str("</td>");
+                        let mut td_attrs = String::new();
+                        if tc_colspan > 1 {
+                            td_attrs.push_str(&format!(" colspan=\"{}\"", tc_colspan));
+                        }
+                        if let Some(ref bg) = tc_bg {
+                            td_attrs.push_str(&format!(" style=\"background-color: {}\"", bg));
+                        }
+                        html.push_str(&format!("<td{}>{}</td>", td_attrs, tc_buf));
+                        tc_buf.clear();
                         in_tc = false;
+                        in_tc_pr = false;
                     }
                     b"tr" if in_tr => {
                         html.push_str("</tr>");
@@ -931,8 +1278,8 @@ fn read_docx_to_html(path: &str) -> Result<(String, PageSetup), String> {
         buf.clear();
     }
 
-    if in_list {
-        html.push_str("</ul>");
+    if let Some(prev_tag) = active_list_tag.take() {
+        html.push_str(&format!("</{}>", prev_tag));
     }
 
     Ok((html, page_setup))

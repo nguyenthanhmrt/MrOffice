@@ -22,6 +22,7 @@ export interface SheetData {
   cells: Record<string, CellData>;
   col_widths: Record<number, number>;
   freeze_header: boolean;
+  merges?: string[];
 }
 
 export interface WorkbookData {

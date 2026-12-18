@@ -134,6 +134,85 @@ fn extract_plain_xml_text(xml: &str) -> String {
     lines.join("\n")
 }
 
+fn parse_pptx_slide_size(xml: &str) -> (f64, f64) {
+    let mut reader = Reader::from_str(xml);
+    let mut buf = Vec::new();
+    let mut cx = 12_192_000.0_f64;
+    let mut cy = 6_858_000.0_f64;
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
+                if e.name().local_name().as_ref() == b"sldSz" {
+                    for attr in e.attributes().flatten() {
+                        let k = attr.key.local_name();
+                        let v = String::from_utf8_lossy(&attr.value).parse::<f64>().unwrap_or(0.0);
+                        if k.as_ref() == b"cx" && v > 0.0 { cx = v; }
+                        else if k.as_ref() == b"cy" && v > 0.0 { cy = v; }
+                    }
+                    break;
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+    (cx, cy)
+}
+
+fn parse_pptx_theme_colors(xml: &str) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    let mut reader = Reader::from_str(xml);
+    let mut buf = Vec::new();
+    let mut in_scheme = false;
+    let mut cur_slot: Option<String> = None;
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
+                let loc = String::from_utf8_lossy(e.name().local_name().as_ref()).to_string();
+                if loc == "clrScheme" {
+                    in_scheme = true;
+                } else if in_scheme {
+                    match loc.as_str() {
+                        "dk1" | "lt1" | "dk2" | "lt2" | "accent1" | "accent2" | "accent3"
+                        | "accent4" | "accent5" | "accent6" | "hlink" | "folHlink" => {
+                            cur_slot = Some(loc);
+                        }
+                        "srgbClr" | "sysClr" => {
+                            if let Some(ref slot) = cur_slot {
+                                for attr in e.attributes().flatten() {
+                                    let k = attr.key.local_name();
+                                    if k.as_ref() == b"val" || k.as_ref() == b"lastClr" {
+                                        let v = String::from_utf8_lossy(&attr.value).to_string();
+                                        if v.len() == 6 && v.chars().all(|c| c.is_ascii_hexdigit()) {
+                                            map.insert(slot.clone(), format!("#{}", v));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Ok(Event::End(ref e)) => {
+                let loc = String::from_utf8_lossy(e.name().local_name().as_ref()).to_string();
+                if loc == "clrScheme" { in_scheme = false; cur_slot = None; }
+                else if cur_slot.as_deref() == Some(loc.as_str()) { cur_slot = None; }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+    // Standard PowerPoint color-map aliases
+    if let Some(c) = map.get("dk1").cloned() { map.entry("tx1".into()).or_insert(c); }
+    if let Some(c) = map.get("lt1").cloned() { map.entry("bg1".into()).or_insert(c); }
+    if let Some(c) = map.get("dk2").cloned() { map.entry("tx2".into()).or_insert(c); }
+    if let Some(c) = map.get("lt2").cloned() { map.entry("bg2".into()).or_insert(c); }
+    map
+}
+
 /// Imports an OpenXML PowerPoint (.pptx) presentation into editable MrOffice Slide format.
 pub fn import_pptx(path: &str) -> Result<DeckData, String> {
     let file = File::open(path).map_err(|e| format!("Không mở được tệp PPTX: {}", e))?;
@@ -157,8 +236,26 @@ pub fn import_pptx(path: &str) -> Result<DeckData, String> {
         return Err("Không tìm thấy slide nào trong tệp PPTX.".to_string());
     }
 
-    let canvas_w = 12_192_000.0_f64;
-    let canvas_h = 6_858_000.0_f64;
+    // Read actual slide canvas dimensions from ppt/presentation.xml (supports 16:9, 4:3, custom)
+    let (canvas_w, canvas_h) = archive
+        .by_name("ppt/presentation.xml")
+        .ok()
+        .and_then(|mut f| {
+            let mut s = String::new();
+            f.read_to_string(&mut s).ok().map(|_| parse_pptx_slide_size(&s))
+        })
+        .unwrap_or((12_192_000.0, 6_858_000.0));
+
+    // Read theme color scheme from ppt/theme/theme1.xml for resolving <a:schemeClr>
+    let theme_colors = archive
+        .by_name("ppt/theme/theme1.xml")
+        .ok()
+        .and_then(|mut f| {
+            let mut s = String::new();
+            f.read_to_string(&mut s).ok().map(|_| parse_pptx_theme_colors(&s))
+        })
+        .unwrap_or_default();
+
     let mut slides = Vec::new();
 
     for (s_idx, (slide_num, entry_name)) in slide_entries.into_iter().enumerate() {
@@ -199,6 +296,8 @@ pub fn import_pptx(path: &str) -> Result<DeckData, String> {
         let mut in_bg = false;
         let mut in_sp = false;
         let mut in_pic = false;
+        let mut in_tbl = false;
+        let mut in_ln = false;
         let mut in_tx = false;
         let mut in_t = false;
 
@@ -207,25 +306,43 @@ pub fn import_pptx(path: &str) -> Result<DeckData, String> {
         let mut cur_y = 12.0_f64;
         let mut cur_w = 84.0_f64;
         let mut cur_h = 20.0_f64;
+        let mut cur_has_xfrm = false;
+        let mut cur_ph_type: Option<String> = None;
         let mut cur_lines: Vec<String> = Vec::new();
         let mut cur_para = String::new();
+        let mut cur_tbl_rows: Vec<Vec<String>> = Vec::new();
+        let mut cur_tbl_row: Vec<String> = Vec::new();
+        let mut cur_tbl_cell = String::new();
         let mut cur_font = 22.0_f64;
         let mut cur_bold = false;
         let mut cur_italic = false;
+        let mut cur_underline = false;
         let mut cur_align = "left".to_string();
         let mut cur_color = "#111827".to_string();
         let mut cur_fill: Option<String> = None;
+        let mut cur_border: Option<String> = None;
         let mut cur_shape = "rect".to_string();
         let mut cur_pic_rid: Option<String> = None;
 
         loop {
-            match reader.read_event_into(&mut buf) {
+            let ev = reader.read_event_into(&mut buf);
+            match ev {
                 Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
+                    let is_empty = matches!(ev, Ok(Event::Empty(_)));
                     let qname = e.name();
                     let local = String::from_utf8_lossy(qname.local_name().as_ref()).to_string();
                     match local.as_str() {
-                        "bg" => in_bg = true,
-                        "pic" => {
+                        "bg" if !is_empty => in_bg = true,
+                        "ln" if in_sp && !is_empty => in_ln = true,
+                        "tbl" if !is_empty => {
+                            in_tbl = true;
+                            cur_tbl_rows.clear();
+                            cur_tbl_row.clear();
+                            cur_tbl_cell.clear();
+                        }
+                        "tr" if in_tbl && !is_empty => { cur_tbl_row.clear(); }
+                        "tc" if in_tbl && !is_empty => { cur_tbl_cell.clear(); }
+                        "pic" if !is_empty => {
                             in_pic = true;
                             cur_x = 15.0;
                             cur_y = 15.0;
@@ -240,8 +357,10 @@ pub fn import_pptx(path: &str) -> Result<DeckData, String> {
                                 }
                             }
                         }
-                        "sp" => {
+                        "sp" if !is_empty => {
                             in_sp = true;
+                            cur_has_xfrm = false;
+                            cur_ph_type = None;
                             cur_x = 8.0;
                             cur_y = (12.0 + (elements.len() as f64) * 18.0).min(78.0);
                             cur_w = 84.0;
@@ -251,13 +370,23 @@ pub fn import_pptx(path: &str) -> Result<DeckData, String> {
                             cur_font = 22.0;
                             cur_bold = false;
                             cur_italic = false;
+                            cur_underline = false;
                             cur_align = "left".to_string();
                             cur_color = "#111827".to_string();
                             cur_fill = None;
+                            cur_border = None;
                             cur_shape = "rect".to_string();
                         }
-                        "txBody" if in_sp => in_tx = true,
+                        "ph" if in_sp => {
+                            for attr in e.attributes().flatten() {
+                                if attr.key.local_name().as_ref() == b"type" {
+                                    cur_ph_type = Some(String::from_utf8_lossy(&attr.value).to_string());
+                                }
+                            }
+                        }
+                        "txBody" if in_sp && !is_empty => in_tx = true,
                         "off" if in_sp || in_pic => {
+                            cur_has_xfrm = true;
                             for attr in e.attributes().flatten() {
                                 let k = String::from_utf8_lossy(attr.key.local_name().as_ref()).to_string();
                                 let v = String::from_utf8_lossy(&attr.value).parse::<f64>().unwrap_or(0.0);
@@ -309,30 +438,48 @@ pub fn import_pptx(path: &str) -> Result<DeckData, String> {
                                     cur_bold = true;
                                 } else if k == "i" && (v == "1" || v == "true") {
                                     cur_italic = true;
+                                } else if k == "u" && v != "none" && v != "0" {
+                                    cur_underline = true;
                                 }
                             }
                         }
-                        "srgbClr" => {
+                        "srgbClr" | "schemeClr" => {
+                            let is_scheme = local == "schemeClr";
                             for attr in e.attributes().flatten() {
                                 if attr.key.local_name().as_ref() == b"val" {
-                                    let hex = format!("#{}", String::from_utf8_lossy(&attr.value));
-                                    if in_bg {
-                                        bg = hex;
-                                    } else if in_tx {
-                                        cur_color = hex;
-                                    } else if in_sp {
-                                        cur_fill = Some(hex);
+                                    let raw_v = String::from_utf8_lossy(&attr.value).to_string();
+                                    let resolved = if is_scheme {
+                                        theme_colors.get(&raw_v).cloned()
+                                    } else if raw_v.len() == 6 && raw_v.chars().all(|c| c.is_ascii_hexdigit()) {
+                                        Some(format!("#{}", raw_v))
+                                    } else {
+                                        None
+                                    };
+                                    if let Some(hex) = resolved {
+                                        if in_bg {
+                                            bg = hex;
+                                        } else if in_tx {
+                                            cur_color = hex;
+                                        } else if in_ln {
+                                            cur_border = Some(hex);
+                                        } else if in_sp {
+                                            cur_fill = Some(hex);
+                                        }
                                     }
                                 }
                             }
                         }
-                        "t" if in_tx => in_t = true,
+                        "t" if (in_tx || in_tbl) && !is_empty => in_t = true,
                         _ => {}
                     }
                 }
                 Ok(Event::Text(e)) if in_t => {
                     if let Ok(txt) = e.unescape() {
-                        cur_para.push_str(&txt);
+                        if in_tbl {
+                            cur_tbl_cell.push_str(&txt);
+                        } else {
+                            cur_para.push_str(&txt);
+                        }
                     }
                 }
                 Ok(Event::End(ref e)) => {
@@ -340,7 +487,50 @@ pub fn import_pptx(path: &str) -> Result<DeckData, String> {
                     let local = String::from_utf8_lossy(qname.local_name().as_ref()).to_string();
                     match local.as_str() {
                         "bg" => in_bg = false,
+                        "ln" => in_ln = false,
                         "t" => in_t = false,
+                        "tc" if in_tbl => {
+                            cur_tbl_row.push(std::mem::take(&mut cur_tbl_cell).trim().to_string());
+                        }
+                        "tr" if in_tbl => {
+                            if !cur_tbl_row.is_empty() {
+                                cur_tbl_rows.push(std::mem::take(&mut cur_tbl_row));
+                            }
+                        }
+                        "tbl" if in_tbl => {
+                            in_tbl = false;
+                            if !cur_tbl_rows.is_empty() {
+                                let table_txt = cur_tbl_rows
+                                    .iter()
+                                    .map(|r| r.join("  |  "))
+                                    .collect::<Vec<_>>()
+                                    .join("\n");
+                                elements.push(SlideElement {
+                                    id: format!("imp_tbl_{}_{}", s_idx + 1, elements.len() + 1),
+                                    kind: "shape".into(),
+                                    x: 6.0,
+                                    y: 24.0,
+                                    w: 88.0,
+                                    h: 58.0,
+                                    text: table_txt,
+                                    src: None,
+                                    shape: Some("rounded".into()),
+                                    font_size: 16.0,
+                                    bold: false,
+                                    italic: false,
+                                    underline: false,
+                                    align: "left".into(),
+                                    color: "#1e293b".into(),
+                                    bg: Some("#f8fafc".into()),
+                                    border_color: Some("#cbd5e1".into()),
+                                    border_radius: Some(8.0),
+                                    opacity: Some(1.0),
+                                    animation: "fadeIn".into(),
+                                    anim_delay: 0.08,
+                                    anim_duration: 0.45,
+                                });
+                            }
+                        }
                         "p" if in_tx => {
                             cur_lines.push(std::mem::take(&mut cur_para));
                         }
@@ -405,11 +595,21 @@ pub fn import_pptx(path: &str) -> Result<DeckData, String> {
                         }
                         "sp" => {
                             in_sp = false;
+                            in_ln = false;
+                            if !cur_has_xfrm {
+                                match cur_ph_type.as_deref() {
+                                    Some("ctrTitle") => { cur_x = 8.0; cur_y = 28.0; cur_w = 84.0; cur_h = 20.0; cur_font = cur_font.max(36.0); cur_bold = true; cur_align = "center".into(); }
+                                    Some("title") => { cur_x = 6.0; cur_y = 7.0; cur_w = 88.0; cur_h = 14.0; cur_font = cur_font.max(30.0); cur_bold = true; }
+                                    Some("subTitle") => { cur_x = 12.0; cur_y = 52.0; cur_w = 76.0; cur_h = 16.0; cur_align = "center".into(); }
+                                    Some("body") => { cur_x = 6.0; cur_y = 25.0; cur_w = 88.0; cur_h = 62.0; }
+                                    _ => {}
+                                }
+                            }
                             let text = cur_lines.join("\n").trim().to_string();
-                            if !text.is_empty() || cur_fill.is_some() {
+                            if !text.is_empty() || cur_fill.is_some() || cur_border.is_some() {
                                 elements.push(SlideElement {
                                     id: format!("imp_{}_{}", s_idx + 1, elements.len() + 1),
-                                    kind: if cur_fill.is_some() { "shape".into() } else { "text".into() },
+                                    kind: if cur_fill.is_some() || cur_border.is_some() { "shape".into() } else { "text".into() },
                                     x: (cur_x * 10.0).round() / 10.0,
                                     y: (cur_y * 10.0).round() / 10.0,
                                     w: (cur_w * 10.0).round() / 10.0,
@@ -420,11 +620,11 @@ pub fn import_pptx(path: &str) -> Result<DeckData, String> {
                                     font_size: cur_font,
                                     bold: cur_bold,
                                     italic: cur_italic,
-                                    underline: false,
+                                    underline: cur_underline,
                                     align: cur_align.clone(),
                                     color: cur_color.clone(),
                                     bg: cur_fill.clone(),
-                                    border_color: None,
+                                    border_color: cur_border.clone(),
                                     border_radius: Some(if cur_shape == "rounded" { 10.0 } else { 0.0 }),
                                     opacity: Some(1.0),
                                     animation: "fadeIn".into(),
@@ -675,6 +875,13 @@ pub fn export_pptx(path: &str, deck: &DeckData) -> Result<String, String> {
                 }
                 _ => "<a:noFill/>".to_string(),
             };
+            let ln_xml = match el.border_color.as_deref() {
+                Some(bc) if !bc.trim().is_empty() => format!(
+                    r#"<a:ln w="19050"><a:solidFill><a:srgbClr val="{}"/></a:solidFill></a:ln>"#,
+                    extract_hex6(bc, "2563EB")
+                ),
+                _ => String::new(),
+            };
             let algn = match el.align.as_str() {
                 "center" => "ctr",
                 "right" => "r",
@@ -684,15 +891,17 @@ pub fn export_pptx(path: &str, deck: &DeckData) -> Result<String, String> {
             let sz_hundredths = (el.font_size.clamp(8.0, 96.0) * 100.0) as i64;
             let b_attr = if el.bold { "1" } else { "0" };
             let i_attr = if el.italic { "1" } else { "0" };
+            let u_attr = if el.underline { r#" u="sng""# } else { "" };
 
             let mut paras = String::new();
             for line in el.text.split('\n') {
                 paras.push_str(&format!(
-                    r#"<a:p><a:pPr algn="{algn}"/><a:r><a:rPr lang="vi-VN" sz="{sz}" b="{b}" i="{it}"><a:solidFill><a:srgbClr val="{clr}"/></a:solidFill><a:latin typeface="Segoe UI"/></a:rPr><a:t>{txt}</a:t></a:r></a:p>"#,
+                    r#"<a:p><a:pPr algn="{algn}"/><a:r><a:rPr lang="vi-VN" sz="{sz}" b="{b}" i="{it}"{u}><a:solidFill><a:srgbClr val="{clr}"/></a:solidFill><a:latin typeface="Segoe UI"/></a:rPr><a:t>{txt}</a:t></a:r></a:p>"#,
                     algn = algn,
                     sz = sz_hundredths,
                     b = b_attr,
                     it = i_attr,
+                    u = u_attr,
                     clr = txt_hex,
                     txt = xml_escape(line)
                 ));
@@ -708,6 +917,7 @@ pub fn export_pptx(path: &str, deck: &DeckData) -> Result<String, String> {
     <a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm>
     <a:prstGeom prst="{geom}"><a:avLst/></a:prstGeom>
     {fill_xml}
+    {ln_xml}
   </p:spPr>
   <p:txBody><a:bodyPr wrap="square"/><a:lstStyle/>{paras}</p:txBody>
 </p:sp>"#

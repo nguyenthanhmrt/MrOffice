@@ -36,6 +36,8 @@ pub struct SheetData {
     pub col_widths: HashMap<usize, u32>,
     #[serde(default)]
     pub freeze_header: bool,
+    #[serde(default)]
+    pub merges: Vec<String>, // e.g. ["A1:D1", "B2:B4"]
 }
 
 impl SheetData {
@@ -47,6 +49,7 @@ impl SheetData {
             cells: HashMap::new(),
             col_widths: HashMap::new(),
             freeze_header: true,
+            merges: Vec::new(),
         }
     }
 }
