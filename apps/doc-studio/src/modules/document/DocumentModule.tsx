@@ -210,8 +210,30 @@ export function DocumentModule({
   const [voiceListening, setVoiceListening] = useState(false);
   const [voiceProcessing, setVoiceProcessing] = useState(false);
   const [voiceInterim, setVoiceInterim] = useState("");
+  const [voiceLang, setVoiceLang] = useState<"vi-VN" | "en-US">("vi-VN");
+  const [voiceMode, setVoiceMode] = useState<"auto" | "live" | "ai">("auto");
+  const [voiceLevel, setVoiceLevel] = useState(0);
+  const [voiceSeconds, setVoiceSeconds] = useState(0);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const speechRecRef = useRef<any>(null);
+  const voiceAudioCtxRef = useRef<AudioContext | null>(null);
+  const voiceRafRef = useRef<number | null>(null);
+  const voiceTimerRef = useRef<number | null>(null);
+
+  // Live Read-Aloud HUD state (shows exact sentence & highlighted word being read)
+  const [readSentences, setReadSentences] = useState<string[]>([]);
+  const [readIdx, setReadIdx] = useState(0);
+  const [readPaused, setReadPaused] = useState(false);
+  const [readRate, setReadRate] = useState(1.0);
+  const [readLang, setReadLang] = useState<"vi-VN" | "en-US">("vi-VN");
+  const [readWordRange, setReadWordRange] = useState<{ start: number; end: number }>({ start: 0, end: 0 });
+  const readActiveRef = useRef(false);
+  const readSentencesRef = useRef<string[]>([]);
+  const readRateRef = useRef(1.0);
+  const readLangRef = useRef<"vi-VN" | "en-US">("vi-VN");
+  useEffect(() => { readRateRef.current = readRate; }, [readRate]);
+  useEffect(() => { readLangRef.current = readLang; }, [readLang]);
 
   const [headings, setHeadings] = useState<HeadingItem[]>([]);
   const [zoom, setZoom] = useState(100);
@@ -834,34 +856,106 @@ export function DocumentModule({
     setStatusMsg("Đã từ chối toàn bộ đề xuất sửa");
   }, [editor]);
 
+  const speakSentenceAt = useCallback((sentences: string[], idx: number) => {
+    if (!readActiveRef.current || idx < 0 || idx >= sentences.length) {
+      readActiveRef.current = false;
+      setReadingAloud(false);
+      setReadPaused(false);
+      setReadWordRange({ start: 0, end: 0 });
+      setStatusMsg(t("Đã đọc xong văn bản", "Finished reading aloud"));
+      return;
+    }
+    const sentence = sentences[idx];
+    setReadIdx(idx);
+    setReadWordRange({ start: 0, end: Math.min(sentence.length, sentence.indexOf(" ") > 0 ? sentence.indexOf(" ") : sentence.length) });
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(sentence);
+    utter.lang = readLangRef.current;
+    utter.rate = readRateRef.current;
+    utter.onboundary = (ev) => {
+      if (typeof ev.charIndex === "number") {
+        const start = ev.charIndex;
+        let len = (ev as any).charLength || 0;
+        if (!len) {
+          const nextSpace = sentence.indexOf(" ", start);
+          len = nextSpace > start ? nextSpace - start : sentence.length - start;
+        }
+        setReadWordRange({ start, end: Math.min(sentence.length, start + Math.max(1, len)) });
+      }
+    };
+    utter.onend = () => {
+      if (readActiveRef.current) {
+        speakSentenceAt(sentences, idx + 1);
+      }
+    };
+    utter.onerror = () => {
+      if (readActiveRef.current) {
+        readActiveRef.current = false;
+        setReadingAloud(false);
+        setReadPaused(false);
+      }
+    };
+    window.speechSynthesis.speak(utter);
+  }, [t]);
+
+  const stopReadAloud = useCallback(() => {
+    readActiveRef.current = false;
+    window.speechSynthesis?.cancel();
+    setReadingAloud(false);
+    setReadPaused(false);
+    setReadWordRange({ start: 0, end: 0 });
+    setStatusMsg(t("Đã dừng đọc soát lỗi", "Stopped reading aloud"));
+  }, [t]);
+
   const handleToggleReadAloud = useCallback(() => {
     if (!("speechSynthesis" in window)) {
-      message("Trình duyệt WebView chưa hỗ trợ đọc văn bản thành tiếng.", {
-        title: "Đọc soát lỗi",
+      message(t("Trình duyệt WebView chưa hỗ trợ đọc văn bản thành tiếng.", "WebView does not support SpeechSynthesis."), {
+        title: t("Đọc soát lỗi", "Read Aloud"),
         kind: "info",
       });
       return;
     }
     if (readingAloud) {
-      window.speechSynthesis.cancel();
-      setReadingAloud(false);
-      setStatusMsg("Đã dừng đọc soát lỗi");
+      stopReadAloud();
       return;
     }
     if (!editor) return;
     const { from, to } = editor.state.selection;
     const text =
-      from !== to ? editor.state.doc.textBetween(from, to, " ") : editor.getText();
-    if (!text.trim()) return;
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text.slice(0, 4000));
-    utter.lang = "vi-VN";
-    utter.onend = () => setReadingAloud(false);
-    utter.onerror = () => setReadingAloud(false);
+      from !== to ? editor.state.doc.textBetween(from, to, "\n") : editor.getText();
+    const sentences = text
+      .split(/(?<=[.!?\n])\s+|\n+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    if (sentences.length === 0) return;
+
+    readSentencesRef.current = sentences;
+    setReadSentences(sentences);
+    readActiveRef.current = true;
     setReadingAloud(true);
-    setStatusMsg("Đang đọc soát lỗi (Tiếng Việt)...");
-    window.speechSynthesis.speak(utter);
-  }, [readingAloud, editor]);
+    setReadPaused(false);
+    setStatusMsg(t(`Đang đọc soát lỗi (${sentences.length} câu)...`, `Reading aloud (${sentences.length} sentences)...`));
+    speakSentenceAt(sentences, 0);
+  }, [readingAloud, editor, stopReadAloud, speakSentenceAt, t]);
+
+  const handlePauseResumeRead = useCallback(() => {
+    if (!("speechSynthesis" in window)) return;
+    if (readPaused) {
+      window.speechSynthesis.resume();
+      setReadPaused(false);
+    } else {
+      window.speechSynthesis.pause();
+      setReadPaused(true);
+    }
+  }, [readPaused]);
+
+  const handleJumpSentence = useCallback((delta: number) => {
+    const list = readSentencesRef.current;
+    if (!list.length) return;
+    const nextIdx = Math.max(0, Math.min(list.length - 1, readIdx + delta));
+    setReadPaused(false);
+    speakSentenceAt(list, nextIdx);
+  }, [readIdx, speakSentenceAt]);
 
   const handleConfigurePassword = useCallback(() => {
     if (activeTab.password) {
@@ -883,58 +977,182 @@ export function DocumentModule({
     }
   }, [activeTab.password, updateActiveTab]);
 
+  const applyVoicePunctuation = (raw: string): string => {
+    return raw
+      .replace(/\b(xuống dòng|new line)\b/gi, "\n")
+      .replace(/\s*\b(chấm hỏi|question mark)\b/gi, "?")
+      .replace(/\s*\b(chấm than|exclamation mark)\b/gi, "!")
+      .replace(/\s*\b(hai chấm|colon)\b/gi, ":")
+      .replace(/\s*\b(chấm phẩy|semicolon)\b/gi, ";")
+      .replace(/\s*\b(phẩy|comma)\b/gi, ",")
+      .replace(/\s*\b(dấu chấm|chấm|period)\b/gi, ".")
+      .trim();
+  };
+
+  const stopVoiceMeters = useCallback(() => {
+    if (voiceRafRef.current) { cancelAnimationFrame(voiceRafRef.current); voiceRafRef.current = null; }
+    if (voiceTimerRef.current) { window.clearInterval(voiceTimerRef.current); voiceTimerRef.current = null; }
+    if (voiceAudioCtxRef.current) { voiceAudioCtxRef.current.close().catch(() => {}); voiceAudioCtxRef.current = null; }
+    setVoiceLevel(0);
+    setVoiceSeconds(0);
+  }, []);
+
+  const startMicMeter = useCallback((stream: MediaStream) => {
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      voiceAudioCtxRef.current = ctx;
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      const tick = () => {
+        analyser.getByteFrequencyData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) sum += data[i];
+        const avg = sum / data.length;
+        setVoiceLevel(Math.min(100, Math.round((avg / 90) * 100)));
+        voiceRafRef.current = requestAnimationFrame(tick);
+      };
+      voiceRafRef.current = requestAnimationFrame(tick);
+    } catch {}
+    setVoiceSeconds(0);
+    voiceTimerRef.current = window.setInterval(() => setVoiceSeconds((s) => s + 1), 1000);
+  }, []);
+
   const handleToggleVoice = useCallback(async () => {
     if (voiceProcessing) return;
 
-    // If currently recording -> stop & send audio to Rust AI transcription
-    if (voiceListening && mediaRecorderRef.current) {
-      mediaRecorderRef.current.stop();
+    // Stop active recording / live speech recognition
+    if (voiceListening) {
+      if (speechRecRef.current) {
+        try { speechRecRef.current.stop(); } catch {}
+        speechRecRef.current = null;
+      }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        mediaRecorderRef.current.stop();
+      }
+      stopVoiceMeters();
       setVoiceListening(false);
       return;
     }
 
     const aiCreds = getAudioAiCredentials(loadAiConfig());
+    const SpeechRecCtor = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    const useAiMode = (voiceMode === "ai" || (voiceMode === "auto" && Boolean(aiCreds))) && Boolean(aiCreds);
+
+    // Free Real-Time Web Speech Recognition mode (no API key needed, inserts live as you speak!)
+    if (!useAiMode && SpeechRecCtor) {
+      try {
+        const rec = new SpeechRecCtor();
+        rec.lang = voiceLang;
+        rec.continuous = true;
+        rec.interimResults = true;
+        rec.onresult = (ev: any) => {
+          let interim = "";
+          for (let i = ev.resultIndex; i < ev.results.length; i++) {
+            const txt = ev.results[i][0]?.transcript || "";
+            if (ev.results[i].isFinal) {
+              const formatted = applyVoicePunctuation(txt);
+              if (formatted && editor) {
+                if (formatted.includes("\n")) {
+                  editor.chain().focus().insertContent(formatted.replace(/\n/g, "<br/>") + " ").run();
+                } else {
+                  editor.chain().focus().insertContent(`${formatted} `).run();
+                }
+              }
+            } else {
+              interim += txt;
+            }
+          }
+          setVoiceInterim(interim || t("Đang lắng nghe trực tiếp... (hỗ trợ khẩu lệnh: chấm, phẩy, xuống dòng)", "Listening live..."));
+        };
+        rec.onerror = (ev: any) => {
+          setStatusMsg(`Lỗi nhận diện giọng nói: ${ev.error || "unknown"}`);
+        };
+        rec.onend = () => {
+          speechRecRef.current = null;
+          stopVoiceMeters();
+          setVoiceListening(false);
+          setVoiceInterim("");
+        };
+        rec.start();
+        speechRecRef.current = rec;
+        if (navigator.mediaDevices?.getUserMedia) {
+          navigator.mediaDevices.getUserMedia({ audio: true }).then((st) => startMicMeter(st)).catch(() => {});
+        }
+        setVoiceListening(true);
+        setVoiceInterim(t("Đang lắng nghe trực tiếp... hãy nói vào Micro!", "Listening live... speak into your microphone!"));
+        setStatusMsg(t("Nhập liệu giọng nói trực tiếp (Miễn phí)", "Live Voice Dictation active"));
+        return;
+      } catch {}
+    }
+
     if (!aiCreds) {
       setRightPanel("ai");
       await message(
-        "Để dùng Nhập giọng nói AI Tiếng Việt chính xác ngay trong app, vui lòng nhập API Key của Google Gemini (AIza...), Groq (gsk_...) hoặc OpenAI (sk-...) ở bảng Trợ lý AI bên phải (hoặc trong Cài đặt).\n\nMẹo miễn phí không cần API: nhấn phím tắt Windows + H để dùng bộ gõ giọng nói Tiếng Việt có sẵn của Windows.",
-        { title: "Cần API Key cho Giọng nói AI", kind: "info" }
+        t(
+          "WebView hiện không hỗ trợ SpeechRecognition trực tiếp. Vui lòng nhập API Key của Google Gemini / Groq / OpenAI ở bảng Trợ lý AI bên phải để dùng Nhập giọng nói AI, hoặc nhấn Windows + H.",
+          "Live SpeechRecognition unavailable. Add a Gemini/Groq/OpenAI API Key in AI Settings for AI Voice Transcription, or press Windows + H."
+        ),
+        { title: t("Cần API Key cho Giọng nói AI", "Voice API Key Needed"), kind: "info" }
       );
       return;
     }
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       await message(
-        "Không tìm thấy thiết bị Micro trong WebView. Vui lòng kiểm tra quyền Micro của Windows hoặc dùng Windows + H.",
-        { title: "Không truy cập được Micro", kind: "warning" }
+        t("Không tìm thấy thiết bị Micro. Vui lòng kiểm tra quyền Micro của Windows.", "Microphone not accessible. Check Windows privacy settings."),
+        { title: t("Không truy cập được Micro", "Microphone Unavailable"), kind: "warning" }
       );
       return;
     }
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      startMicMeter(stream);
       const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
         ? "audio/webm;codecs=opus"
         : "audio/webm";
       const recorder = new MediaRecorder(stream, { mimeType });
       audioChunksRef.current = [];
 
+      // Also run live preview captions alongside AI recording if supported
+      if (SpeechRecCtor) {
+        try {
+          const previewRec = new SpeechRecCtor();
+          previewRec.lang = voiceLang;
+          previewRec.continuous = true;
+          previewRec.interimResults = true;
+          previewRec.onresult = (ev: any) => {
+            let txt = "";
+            for (let i = Math.max(0, ev.results.length - 3); i < ev.results.length; i++) {
+              txt += (ev.results[i][0]?.transcript || "") + " ";
+            }
+            if (txt.trim()) setVoiceInterim(txt.trim());
+          };
+          previewRec.start();
+          speechRecRef.current = previewRec;
+        } catch {}
+      }
+
       recorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) {
-          audioChunksRef.current.push(ev.data);
-        }
+        if (ev.data && ev.data.size > 0) audioChunksRef.current.push(ev.data);
       };
 
       recorder.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
+        stream.getTracks().forEach((tr) => tr.stop());
         mediaRecorderRef.current = null;
+        stopVoiceMeters();
         const blob = new Blob(audioChunksRef.current, { type: mimeType });
         if (blob.size < 200) {
-          setStatusMsg("Đoạn ghi âm quá ngắn.");
+          setStatusMsg(t("Đoạn ghi âm quá ngắn.", "Recording too short."));
           return;
         }
         setVoiceProcessing(true);
-        setVoiceInterim("Đang chuyển giọng nói thành chữ bằng AI...");
+        setVoiceInterim(t("Đang chuyển giọng nói thành chữ bằng AI...", "Transcribing with AI..."));
         try {
           const base64Audio = await new Promise<string>((resolve, reject) => {
             const reader = new FileReader();
@@ -957,11 +1175,12 @@ export function DocumentModule({
           });
 
           if (transcript && editor) {
-            editor.chain().focus().insertContent(`${transcript} `).run();
-            setStatusMsg("Đã chèn văn bản từ giọng nói AI");
+            const formatted = applyVoicePunctuation(transcript);
+            editor.chain().focus().insertContent(`${formatted} `).run();
+            setStatusMsg(t("Đã chèn văn bản từ giọng nói AI", "Inserted AI voice transcript"));
           }
         } catch (err) {
-          await message(String(err), { title: "Lỗi chuyển giọng nói thành chữ", kind: "error" });
+          await message(String(err), { title: t("Lỗi chuyển giọng nói thành chữ", "Transcription Error"), kind: "error" });
         } finally {
           setVoiceProcessing(false);
           setVoiceInterim("");
@@ -971,15 +1190,16 @@ export function DocumentModule({
       recorder.start();
       mediaRecorderRef.current = recorder;
       setVoiceListening(true);
-      setVoiceInterim("Đang ghi âm Tiếng Việt — nói xong bấm Dừng & Chuyển chữ");
-      setStatusMsg("Đang ghi âm giọng nói Tiếng Việt...");
+      setVoiceInterim(t("Đang ghi âm AI — nói xong bấm Dừng & Chuyển chữ", "Recording for AI — click Stop & Transcribe when done"));
+      setStatusMsg(t("Đang ghi âm giọng nói AI...", "Recording AI voice..."));
     } catch (err) {
+      stopVoiceMeters();
       await message(
         `Không mở được Micro (${String(err)}). Vui lòng cấp quyền Micro trong Windows Settings > Privacy > Microphone.`,
         { title: "Lỗi Micro", kind: "error" }
       );
     }
-  }, [voiceListening, voiceProcessing, editor]);
+  }, [voiceListening, voiceProcessing, voiceLang, voiceMode, editor, startMicMeter, stopVoiceMeters, t]);
 
   useEffect(() => {
     if (!active) return;
@@ -1188,16 +1408,149 @@ export function DocumentModule({
       )}
 
       {(voiceListening || voiceProcessing) && (
-        <div className="banner-warn no-print" style={{ background: "#fee2e2", color: "#991b1b" }}>
-          <span>
-            🎙️ <strong>{voiceProcessing ? "Đang chuyển giọng nói thành chữ bằng AI..." : "Đang ghi âm Tiếng Việt"}</strong>{" "}
-            {voiceInterim && <em>— {voiceInterim}</em>}
-          </span>
-          {voiceListening && (
-            <button type="button" className="btn btn-primary" onClick={handleToggleVoice}>
-              Dừng &amp; Chuyển thành chữ
-            </button>
-          )}
+        <div className="banner-warn no-print" style={{ background: "#fef2f2", color: "#991b1b", borderBottom: "1px solid #fecaca", flexWrap: "wrap", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flex: 1, minWidth: 260 }}>
+            <span style={{ fontSize: 16 }}>🎙️</span>
+            {/* Live 10-bar Mic Level Meter */}
+            {voiceListening && (
+              <div style={{ display: "inline-flex", alignItems: "flex-end", gap: 2, height: 18 }} title={t("Cường độ âm thanh Micro", "Live Microphone Level")}>
+                {Array.from({ length: 10 }, (_, i) => {
+                  const activeBar = voiceLevel >= (i + 1) * 10;
+                  return (
+                    <span
+                      key={i}
+                      style={{
+                        width: 3,
+                        height: 5 + i * 1.3,
+                        borderRadius: 2,
+                        background: activeBar ? (i > 7 ? "#dc2626" : "#ef4444") : "#fecaca",
+                        transition: "background 80ms",
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            )}
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 700, fontSize: 12.5 }}>
+                {voiceProcessing
+                  ? t("Đang chuyển giọng nói thành chữ bằng AI...", "Transcribing with AI...")
+                  : `${t("Đang nghe giọng nói", "Listening")} (${String(Math.floor(voiceSeconds / 60)).padStart(2, "0")}:${String(voiceSeconds % 60).padStart(2, "0")})`}
+              </div>
+              {voiceInterim && (
+                <div style={{ fontSize: 12, color: "#7f1d1d", fontStyle: "italic", marginTop: 2 }}>
+                  “{voiceInterim}”
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <select
+              className="input-field"
+              style={{ fontSize: 11.5, padding: "2px 6px", height: 26 }}
+              value={voiceLang}
+              onChange={(e) => setVoiceLang(e.target.value as "vi-VN" | "en-US")}
+              disabled={voiceListening}
+            >
+              <option value="vi-VN">Tiếng Việt</option>
+              <option value="en-US">English</option>
+            </select>
+            <select
+              className="input-field"
+              style={{ fontSize: 11.5, padding: "2px 6px", height: 26 }}
+              value={voiceMode}
+              onChange={(e) => setVoiceMode(e.target.value as "auto" | "live" | "ai")}
+              disabled={voiceListening}
+            >
+              <option value="auto">{t("Tự động", "Auto")}</option>
+              <option value="live">{t("Trực tiếp (Miễn phí)", "Live (Free)")}</option>
+              <option value="ai">{t("AI Chính xác cao", "AI High Accuracy")}</option>
+            </select>
+            {voiceListening && (
+              <button type="button" className="btn btn-primary" style={{ background: "#dc2626", borderColor: "#dc2626" }} onClick={handleToggleVoice}>
+                {t("Dừng & Chèn chữ", "Stop & Insert")}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {readingAloud && readSentences.length > 0 && (
+        <div
+          className="banner-warn no-print"
+          style={{
+            background: "var(--bg-surface)",
+            color: "var(--text-primary)",
+            borderBottom: "2px solid var(--accent)",
+            flexDirection: "column",
+            alignItems: "stretch",
+            gap: 6,
+            padding: "8px 14px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+            <span style={{ fontWeight: 700, fontSize: 12.5, color: "var(--accent)" }}>
+              🔊 {t(`Đang đọc câu ${readIdx + 1} / ${readSentences.length}`, `Reading sentence ${readIdx + 1} / ${readSentences.length}`)}
+              {readPaused ? ` (${t("Tạm dừng", "Paused")})` : ""}
+            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+              <button type="button" className="btn" style={{ padding: "2px 7px", fontSize: 11.5 }} onClick={() => handleJumpSentence(-1)} disabled={readIdx <= 0}>◀</button>
+              <button type="button" className="btn btn-primary" style={{ padding: "2px 9px", fontSize: 11.5 }} onClick={handlePauseResumeRead}>
+                {readPaused ? t("▶ Tiếp tục", "▶ Resume") : t("⏸ Tạm dừng", "⏸ Pause")}
+              </button>
+              <button type="button" className="btn" style={{ padding: "2px 7px", fontSize: 11.5 }} onClick={() => handleJumpSentence(1)} disabled={readIdx >= readSentences.length - 1}>▶</button>
+              <select
+                className="input-field"
+                style={{ fontSize: 11.5, padding: "2px 5px", height: 24 }}
+                value={readRate}
+                onChange={(e) => {
+                  const r = Number(e.target.value);
+                  setReadRate(r);
+                  readRateRef.current = r;
+                  speakSentenceAt(readSentencesRef.current, readIdx);
+                }}
+              >
+                <option value={0.8}>0.8x</option>
+                <option value={1}>1.0x</option>
+                <option value={1.25}>1.25x</option>
+                <option value={1.5}>1.5x</option>
+              </select>
+              <select
+                className="input-field"
+                style={{ fontSize: 11.5, padding: "2px 5px", height: 24 }}
+                value={readLang}
+                onChange={(e) => {
+                  const l = e.target.value as "vi-VN" | "en-US";
+                  setReadLang(l);
+                  readLangRef.current = l;
+                  speakSentenceAt(readSentencesRef.current, readIdx);
+                }}
+              >
+                <option value="vi-VN">VN</option>
+                <option value="en-US">EN</option>
+              </select>
+              <button type="button" className="btn" style={{ padding: "2px 8px", fontSize: 11.5, color: "var(--danger)" }} onClick={stopReadAloud}>
+                ⏹ {t("Dừng", "Stop")}
+              </button>
+            </div>
+          </div>
+
+          {/* Live Highlighted Sentence Display */}
+          {(() => {
+            const cur = readSentences[readIdx] || "";
+            const s = Math.max(0, Math.min(cur.length, readWordRange.start));
+            const e = Math.max(s, Math.min(cur.length, readWordRange.end));
+            return (
+              <div style={{ fontSize: 13.5, lineHeight: 1.5, padding: "6px 10px", borderRadius: 6, background: "var(--bg-surface-2)", border: "1px solid var(--border)" }}>
+                <span>{cur.slice(0, s)}</span>
+                <mark style={{ background: "#fde047", color: "#111827", fontWeight: 700, padding: "1px 4px", borderRadius: 4 }}>
+                  {cur.slice(s, e)}
+                </mark>
+                <span>{cur.slice(e)}</span>
+              </div>
+            );
+          })()}
         </div>
       )}
 
