@@ -910,6 +910,8 @@ export function PdfDirectEditorModal({
                         ? "#ffffff"
                         : ed.tool === "redact"
                         ? "#0f172a"
+                        : ed.tool === "highlight"
+                        ? "rgba(250, 204, 21, 0.35)"
                         : "transparent",
                     border: isSel
                       ? "2px solid #2563eb"

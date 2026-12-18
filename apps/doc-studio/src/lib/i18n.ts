@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 export type AppLang = "vi" | "en";
 
@@ -38,7 +38,7 @@ export function useAppLang(): [AppLang, (next: AppLang) => void] {
 
 export function useT(): (vi: string, en: string) => string {
   const [lang] = useAppLang();
-  return (vi: string, en: string) => (lang === "en" ? en : vi);
+  return useCallback((vi: string, en: string) => (lang === "en" ? en : vi), [lang]);
 }
 
 export const UI_TEXT = {

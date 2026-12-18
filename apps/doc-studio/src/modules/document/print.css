@@ -141,9 +141,13 @@
   flex: 1;
   min-height: 820px;
   font-family: "Times New Roman", "Calibri", "Segoe UI", serif;
-  line-height: 1.35;
+  line-height: 1.5;
   font-size: 13pt;
-  color: #111827;
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  font-kerning: normal;
+  font-feature-settings: "kern" 1, "liga" 1;
 }
 
 .doc-paper .ProseMirror h1 {
@@ -166,19 +170,6 @@
 
 .doc-paper .ProseMirror p {
   margin: 0 0 6pt 0;
-}
-
-.doc-paper .ProseMirror table {
-  border-collapse: collapse;
-  width: 100%;
-  margin: 8pt 0;
-}
-
-.doc-paper .ProseMirror th,
-.doc-paper .ProseMirror td {
-  border: 1px solid #334155;
-  padding: 4pt 6pt;
-  vertical-align: top;
 }
 
 .doc-paper .ProseMirror a {
@@ -221,23 +212,56 @@
   position: relative;
 }
 
+.doc-paper .ProseMirror .tableWrapper {
+  overflow-x: auto;
+  margin: 10pt 0;
+}
+
 .doc-paper .ProseMirror table {
   border-collapse: collapse;
   width: 100%;
-  margin: 12px 0;
+  margin: 0;
   table-layout: fixed;
 }
 
 .doc-paper .ProseMirror th,
 .doc-paper .ProseMirror td {
-  border: 1px solid var(--border);
-  padding: 6px 10px;
+  border: 1px solid #64748b;
+  padding: 5pt 7pt;
   vertical-align: top;
+  position: relative;
+  min-width: 36px;
+  box-sizing: border-box;
 }
 
 .doc-paper .ProseMirror th {
   background: var(--bg-surface-2);
-  font-weight: 600;
+  font-weight: 700;
+}
+
+.doc-paper .ProseMirror .selectedCell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(37, 99, 235, 0.16);
+  border: 1.5px solid var(--accent);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.doc-paper .ProseMirror .column-resize-handle {
+  position: absolute;
+  right: -2px;
+  top: 0;
+  bottom: -2px;
+  width: 4px;
+  background: var(--accent);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.doc-paper .ProseMirror.resize-cursor {
+  cursor: col-resize;
 }
 
 .find-bar {
@@ -276,6 +300,11 @@
   .find-bar,
   .module-pane.hidden {
     display: none !important;
+  }
+
+  .doc-paper,
+  .doc-paper .ProseMirror {
+    color: #000000 !important;
   }
 
   .doc-paper {

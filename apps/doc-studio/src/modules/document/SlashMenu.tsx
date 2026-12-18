@@ -86,6 +86,7 @@ export function SlashMenu({ open, editor, onClose, onOpenAi }: SlashMenuProps) {
       label: "Ngắt trang (Page Break)",
       icon: <Minus size={15} />,
       action: () =>
+        (editor.chain().focus() as any).insertPageBreak?.().run?.() ||
         editor.chain().focus().insertContent('<hr data-page-break="true" /><p></p>').run(),
     },
     {

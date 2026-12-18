@@ -1,4 +1,4 @@
-import { FileText, FileType2, Image as ImageIcon, Trash2, X } from "lucide-react";
+import { FileSpreadsheet, FileText, FileType2, Image as ImageIcon, Presentation, Trash2, X } from "lucide-react";
 import { RecentFile } from "../lib/storage";
 import { useT } from "../lib/i18n";
 
@@ -53,6 +53,8 @@ export function RecentFilesModal({
               >
                 <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
                   {file.mode === "document" && <FileText size={16} />}
+                  {file.mode === "sheet" && <FileSpreadsheet size={16} color="#16a34a" />}
+                  {file.mode === "slide" && <Presentation size={16} color="#ea580c" />}
                   {file.mode === "pdf" && <FileType2 size={16} />}
                   {file.mode === "image" && <ImageIcon size={16} />}
                   <div style={{ minWidth: 0 }}>

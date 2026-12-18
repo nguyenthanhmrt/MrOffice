@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { BarChart3, X } from "lucide-react";
-import { cellKey, colToLetter, SheetData } from "./sheetApi";
+import { cellKey, colToLetter, parseSheetNumber, SheetData } from "./sheetApi";
 import { useAppLang, useT } from "../../lib/i18n";
 
 interface ChartModalProps {
@@ -25,8 +25,7 @@ export function ChartModal({ open, sheet, onClose }: ChartModalProps) {
   const points: Array<{ label: string; value: number }> = [];
   for (let r = 1; r < sheet.rows; r++) {
     const lbl = sheet.cells[cellKey(r, labelCol)]?.display?.trim() || "";
-    const rawVal = sheet.cells[cellKey(r, valueCol)]?.display?.replace(/[^\d.-]/g, "") || "";
-    const num = parseFloat(rawVal);
+    const num = parseSheetNumber(sheet.cells[cellKey(r, valueCol)]);
     if (lbl && Number.isFinite(num) && !lbl.toLowerCase().startsWith("tổng") && !lbl.toLowerCase().startsWith("total")) {
       points.push({ label: lbl, value: num });
     }
@@ -79,7 +78,7 @@ export function ChartModal({ open, sheet, onClose }: ChartModalProps) {
                 value={labelCol}
                 onChange={(e) => setLabelCol(Number(e.target.value))}
               >
-                {Array.from({ length: Math.min(sheet.cols, 12) }, (_, c) => (
+                {Array.from({ length: Math.min(sheet.cols, 26) }, (_, c) => (
                   <option key={c} value={c}>
                     {t("Cột", "Col")} {colToLetter(c)}
                   </option>
@@ -94,7 +93,7 @@ export function ChartModal({ open, sheet, onClose }: ChartModalProps) {
                 value={valueCol}
                 onChange={(e) => setValueCol(Number(e.target.value))}
               >
-                {Array.from({ length: Math.min(sheet.cols, 12) }, (_, c) => (
+                {Array.from({ length: Math.min(sheet.cols, 26) }, (_, c) => (
                   <option key={c} value={c}>
                     {t("Cột", "Col")} {colToLetter(c)}
                   </option>
@@ -182,6 +181,9 @@ export function ChartModal({ open, sheet, onClose }: ChartModalProps) {
                       let startAngle = -Math.PI / 2;
                       return points.map((p, idx) => {
                         const frac = Math.max(0, p.value) / totalVal;
+                        if (frac >= 0.9999) {
+                          return <circle key={idx} cx="120" cy="120" r="100" fill={PALETTE[idx % PALETTE.length]} stroke="#fff" strokeWidth="1.5" />;
+                        }
                         const angle = frac * Math.PI * 2;
                         const x1 = 120 + 100 * Math.cos(startAngle);
                         const y1 = 120 + 100 * Math.sin(startAngle);

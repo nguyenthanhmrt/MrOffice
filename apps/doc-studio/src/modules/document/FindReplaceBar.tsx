@@ -13,18 +13,58 @@ export function FindReplaceBar({ editor, open, onClose }: FindReplaceBarProps) {
   const t = useT();
   const [query, setQuery] = useState("");
   const [replacement, setReplacement] = useState("");
+  const [caseSensitive, setCaseSensitive] = useState(false);
+  const [matchIdx, setMatchIdx] = useState(0);
   const [status, setStatus] = useState("");
 
   if (!open || !editor) return null;
+
+  const findAllRanges = (q: string): Array<{ from: number; to: number }> => {
+    if (!q) return [];
+    const needle = caseSensitive ? q : q.toLowerCase();
+    const ranges: Array<{ from: number; to: number }> = [];
+    editor.state.doc.descendants((node, pos) => {
+      if (!node.isText || !node.text) return;
+      const hay = caseSensitive ? node.text : node.text.toLowerCase();
+      let idx = hay.indexOf(needle);
+      while (idx !== -1) {
+        ranges.push({ from: pos + idx, to: pos + idx + q.length });
+        idx = hay.indexOf(needle, idx + Math.max(1, needle.length));
+      }
+    });
+    return ranges;
+  };
+
+  const jumpToMatch = (dir: 1 | -1) => {
+    if (!query) {
+      setStatus("");
+      return;
+    }
+    const ranges = findAllRanges(query);
+    if (ranges.length === 0) {
+      setStatus(t("Không tìm thấy", "No matches"));
+      return;
+    }
+    const nextIdx = ((matchIdx + dir) % ranges.length + ranges.length) % ranges.length;
+    setMatchIdx(nextIdx);
+    const hit = ranges[nextIdx];
+    editor.chain().focus().setTextSelection({ from: hit.from, to: hit.to }).scrollIntoView().run();
+    setStatus(`${nextIdx + 1} / ${ranges.length}`);
+  };
 
   const handleFindCount = () => {
     if (!query) {
       setStatus("");
       return;
     }
-    const text = editor.getText();
-    const matches = text.split(query).length - 1;
-    setStatus(matches > 0 ? t(`Tìm thấy ${matches} kết quả`, `Found ${matches} matches`) : t("Không tìm thấy", "No matches"));
+    const ranges = findAllRanges(query);
+    if (ranges.length === 0) {
+      setStatus(t("Không tìm thấy", "No matches"));
+      return;
+    }
+    setMatchIdx(0);
+    editor.chain().focus().setTextSelection({ from: ranges[0].from, to: ranges[0].to }).scrollIntoView().run();
+    setStatus(`1 / ${ranges.length}`);
   };
 
   const decodeHtml = (s: string) =>
@@ -47,15 +87,17 @@ export function FindReplaceBar({ editor, open, onClose }: FindReplaceBarProps) {
     if (!query) return;
     const html = editor.getHTML();
     const parts = html.split(/(<[^>]+>)/g);
+    const escapedRe = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(escapedRe, caseSensitive ? "g" : "gi");
     let count = 0;
     const updated = parts
       .map((part) => {
         if (part.startsWith("<")) return part;
         const decoded = decodeHtml(part);
-        const pieces = decoded.split(query);
-        if (pieces.length > 1) {
-          count += pieces.length - 1;
-          return encodeHtml(pieces.join(replacement));
+        const matches = decoded.match(re);
+        if (matches && matches.length > 0) {
+          count += matches.length;
+          return encodeHtml(decoded.replace(re, () => replacement));
         }
         return part;
       })
@@ -75,11 +117,25 @@ export function FindReplaceBar({ editor, open, onClose }: FindReplaceBarProps) {
         className="input-field"
         placeholder={t("Tìm kiếm...", "Find...")}
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={(e) => e.key === "Enter" && handleFindCount()}
+        onChange={(e) => { setQuery(e.target.value); setMatchIdx(0); }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") jumpToMatch(e.shiftKey ? -1 : 1);
+          else if (e.key === "Escape") onClose();
+        }}
       />
       <button type="button" className="btn" onClick={handleFindCount}>
         {t("Tìm", "Find")}
+      </button>
+      <button type="button" className="btn btn-icon" onClick={() => jumpToMatch(-1)} title={t("Kết quả trước (Shift+Enter)", "Previous match")}>▲</button>
+      <button type="button" className="btn btn-icon" onClick={() => jumpToMatch(1)} title={t("Kết quả tiếp (Enter)", "Next match")}>▼</button>
+      <button
+        type="button"
+        className={`btn btn-icon ${caseSensitive ? "active" : ""}`}
+        onClick={() => setCaseSensitive((v) => !v)}
+        title={t("Phân biệt HOA/thường", "Match case")}
+        style={{ fontSize: 11, fontWeight: 700 }}
+      >
+        Aa
       </button>
       <input
         className="input-field"

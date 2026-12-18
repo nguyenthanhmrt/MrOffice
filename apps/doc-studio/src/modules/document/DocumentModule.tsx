@@ -888,7 +888,8 @@ export function DocumentModule({
         speakSentenceAt(sentences, idx + 1);
       }
     };
-    utter.onerror = () => {
+    utter.onerror = (ev: SpeechSynthesisErrorEvent) => {
+      if (ev.error === "canceled" || ev.error === "interrupted") return;
       if (readActiveRef.current) {
         readActiveRef.current = false;
         setReadingAloud(false);
@@ -989,13 +990,31 @@ export function DocumentModule({
       .trim();
   };
 
+  const voiceMicStreamRef = useRef<MediaStream | null>(null);
+
   const stopVoiceMeters = useCallback(() => {
     if (voiceRafRef.current) { cancelAnimationFrame(voiceRafRef.current); voiceRafRef.current = null; }
     if (voiceTimerRef.current) { window.clearInterval(voiceTimerRef.current); voiceTimerRef.current = null; }
     if (voiceAudioCtxRef.current) { voiceAudioCtxRef.current.close().catch(() => {}); voiceAudioCtxRef.current = null; }
+    if (voiceMicStreamRef.current) {
+      voiceMicStreamRef.current.getTracks().forEach((tr) => tr.stop());
+      voiceMicStreamRef.current = null;
+    }
     setVoiceLevel(0);
     setVoiceSeconds(0);
   }, []);
+
+  useEffect(() => {
+    return () => {
+      readActiveRef.current = false;
+      window.speechSynthesis?.cancel();
+      if (speechRecRef.current) { try { speechRecRef.current.stop(); } catch {} speechRecRef.current = null; }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        try { mediaRecorderRef.current.stop(); } catch {}
+      }
+      stopVoiceMeters();
+    };
+  }, [stopVoiceMeters]);
 
   const startMicMeter = useCallback((stream: MediaStream) => {
     try {
@@ -1081,7 +1100,10 @@ export function DocumentModule({
         rec.start();
         speechRecRef.current = rec;
         if (navigator.mediaDevices?.getUserMedia) {
-          navigator.mediaDevices.getUserMedia({ audio: true }).then((st) => startMicMeter(st)).catch(() => {});
+          navigator.mediaDevices.getUserMedia({ audio: true }).then((st) => {
+            voiceMicStreamRef.current = st;
+            startMicMeter(st);
+          }).catch(() => {});
         }
         setVoiceListening(true);
         setVoiceInterim(t("Đang lắng nghe trực tiếp... hãy nói vào Micro!", "Listening live... speak into your microphone!"));
@@ -1241,7 +1263,7 @@ export function DocumentModule({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [active, slashOpen, handleToggleVoice, handleSave, handleOpen, handleNewTab, handleExportPdf]);
+  }, [active, slashOpen, focusMode, handleToggleVoice, handleSave, handleOpen, handleNewTab, handleExportPdf]);
 
   const handleDropImage = (e: React.DragEvent) => {
     if (e.defaultPrevented) return;

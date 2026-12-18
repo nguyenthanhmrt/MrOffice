@@ -1137,7 +1137,13 @@ fn read_docx_to_html(path: &str) -> Result<(String, PageSetup), String> {
                             }
                         }
                     }
-                    b"br" if in_r => p_content.push_str("<br />"),
+                    b"br" if in_r => {
+                        flush_run(
+                            &mut r_text, r_bold, r_italic, r_underline, r_strike,
+                            &r_vert, &r_font, r_size_pt, &r_color, &r_bg, &mut p_content,
+                        );
+                        p_content.push_str("<br />");
+                    }
                     b"tab" if in_r => r_text.push_str("    "),
                     b"t" if in_r && !is_empty => in_t = true,
                     b"extent" if in_p => {
@@ -1151,6 +1157,12 @@ fn read_docx_to_html(path: &str) -> Result<(String, PageSetup), String> {
                         }
                     }
                     b"blip" if in_p => {
+                        if in_r && !r_text.is_empty() {
+                            flush_run(
+                                &mut r_text, r_bold, r_italic, r_underline, r_strike,
+                                &r_vert, &r_font, r_size_pt, &r_color, &r_bg, &mut p_content,
+                            );
+                        }
                         for attr in e.attributes().flatten() {
                             if local_name(attr.key.as_ref()) == b"embed" {
                                 let rid = attr.unescape_value().unwrap_or_default().to_string();

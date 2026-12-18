@@ -156,7 +156,7 @@ pub fn pdf_merge(input_paths: &[String], output_path: &str) -> Result<PdfInfo, S
     }
 
     let mut max_id = 1u32;
-    let mut documents_pages: BTreeMap<ObjectId, Object> = BTreeMap::new();
+    let mut documents_pages: Vec<(ObjectId, Object)> = Vec::new();
     let mut documents_objects: BTreeMap<ObjectId, Object> = BTreeMap::new();
     let mut merged = Document::with_version("1.5");
 
@@ -164,13 +164,11 @@ pub fn pdf_merge(input_paths: &[String], output_path: &str) -> Result<PdfInfo, S
         doc.renumber_objects_with(max_id);
         max_id = doc.max_id + 1;
 
-        let mut page_entries: Vec<(ObjectId, Object)> = Vec::new();
         for (_, object_id) in doc.get_pages() {
             if let Ok(obj) = doc.get_object(object_id) {
-                page_entries.push((object_id, obj.to_owned()));
+                documents_pages.push((object_id, obj.to_owned()));
             }
         }
-        documents_pages.extend(page_entries);
         documents_objects.extend(doc.objects);
     }
 
@@ -223,8 +221,8 @@ pub fn pdf_merge(input_paths: &[String], output_path: &str) -> Result<PdfInfo, S
         dictionary.set(
             "Kids",
             documents_pages
-                .keys()
-                .map(|&id| Object::Reference(id))
+                .iter()
+                .map(|(id, _)| Object::Reference(*id))
                 .collect::<Vec<_>>(),
         );
         merged.objects.insert(pages_id, Object::Dictionary(dictionary));
@@ -521,6 +519,9 @@ pub fn pdf_reorder(
             if p == 0 || p > total {
                 return Err(format!("Trang {} nằm ngoài phạm vi 1..{}.", p, total));
             }
+            if parsed.contains(&p) {
+                return Err(format!("Trang {} bị lặp lại trong thứ tự sắp xếp.", p));
+            }
             parsed.push(p);
         }
         if parsed.is_empty() {
@@ -529,9 +530,13 @@ pub fn pdf_reorder(
         parsed
     };
 
-    let ordered_kids: Vec<Object> = order
+    let ordered_page_ids: Vec<ObjectId> = order
         .iter()
-        .filter_map(|p| pages.get(p).map(|id| Object::Reference(*id)))
+        .filter_map(|p| pages.get(p).copied())
+        .collect();
+    let ordered_kids: Vec<Object> = ordered_page_ids
+        .iter()
+        .map(|id| Object::Reference(*id))
         .collect();
 
     let pages_root_id = doc
@@ -540,6 +545,12 @@ pub fn pdf_reorder(
         .get(b"Pages")
         .and_then(Object::as_reference)
         .map_err(|e| format!("Lỗi đọc danh sách trang PDF: {}", e))?;
+
+    for page_id in &ordered_page_ids {
+        if let Ok(Object::Dictionary(page_dict)) = doc.get_object_mut(*page_id) {
+            page_dict.set("Parent", Object::Reference(pages_root_id));
+        }
+    }
 
     if let Ok(Object::Dictionary(pages_dict)) = doc.get_object_mut(pages_root_id) {
         pages_dict.set("Count", Object::Integer(ordered_kids.len() as i64));

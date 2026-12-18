@@ -41,6 +41,7 @@ import {
   cellKey,
   colToLetter,
   createSampleWorkbook,
+  parseSheetNumber,
   sheetApi,
   SheetData,
   WorkbookData,
@@ -91,16 +92,73 @@ function detectDateOrTimeInputFormat(raw: string): "date_vn" | "datetime_vn" | "
   return null;
 }
 
+function shiftFormulaRefsAt(formula: string, axis: "row" | "col", threshold: number, delta: number): string {
+  if (!formula.startsWith("=")) return formula;
+  return formula.replace(/(\$?)([A-Z]+)(\$?)(\d+)/g, (_m, cAbs, colStr, rAbs, rowStr) => {
+    let c = colLetterToIdx(colStr);
+    let r = parseInt(rowStr, 10) - 1;
+    if (axis === "row" && r >= threshold) r = Math.max(0, r + delta);
+    if (axis === "col" && c >= threshold) c = Math.max(0, c + delta);
+    return `${cAbs}${colToLetter(c)}${rAbs}${r + 1}`;
+  });
+}
+
+function shiftMergesAt(merges: string[] | undefined, axis: "row" | "col", threshold: number, delta: number): string[] {
+  if (!merges || merges.length === 0) return [];
+  const out: string[] = [];
+  for (const ref of merges) {
+    const m = ref.match(/^([A-Z]+)(\d+):([A-Z]+)(\d+)$/i);
+    if (!m) continue;
+    let c1 = colLetterToIdx(m[1]), r1 = parseInt(m[2], 10) - 1;
+    let c2 = colLetterToIdx(m[3]), r2 = parseInt(m[4], 10) - 1;
+    if (delta < 0) {
+      if (axis === "row") {
+        if (r1 === threshold && r2 === threshold) continue;
+        if (r1 > threshold) r1 += delta;
+        if (r2 >= threshold) r2 = Math.max(r1, r2 + delta);
+      } else {
+        if (c1 === threshold && c2 === threshold) continue;
+        if (c1 > threshold) c1 += delta;
+        if (c2 >= threshold) c2 = Math.max(c1, c2 + delta);
+      }
+    } else {
+      if (axis === "row") {
+        if (r1 >= threshold) r1 += delta;
+        if (r2 >= threshold) r2 += delta;
+      } else {
+        if (c1 >= threshold) c1 += delta;
+        if (c2 >= threshold) c2 += delta;
+      }
+    }
+    if (r2 > r1 || c2 > c1) out.push(`${cellKey(r1, c1)}:${cellKey(r2, c2)}`);
+  }
+  return out;
+}
+
 function parseVnDateStr(s: string): Date | null {
-  const m = s.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  if (!m) return null;
-  const d = parseInt(m[1], 10);
-  const mo = parseInt(m[2], 10);
-  const y = parseInt(m[3], 10);
-  if (mo < 1 || mo > 12 || d < 1 || d > 31 || y < 1900 || y > 2999) return null;
-  const dt = new Date(Date.UTC(y, mo - 1, d));
-  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
-  return dt;
+  const t = s.trim().split(/[ T]/)[0] ?? "";
+  let m = t.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/);
+  if (m) {
+    const d = parseInt(m[1], 10);
+    const mo = parseInt(m[2], 10);
+    let y = parseInt(m[3], 10);
+    if (m[3].length === 2) y += y <= 69 ? 2000 : 1900;
+    if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && y >= 1900 && y <= 2999) {
+      const dt = new Date(Date.UTC(y, mo - 1, d));
+      if (dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d) return dt;
+    }
+  }
+  m = t.match(/^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/);
+  if (m) {
+    const y = parseInt(m[1], 10);
+    const mo = parseInt(m[2], 10);
+    const d = parseInt(m[3], 10);
+    if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && y >= 1900 && y <= 2999) {
+      const dt = new Date(Date.UTC(y, mo - 1, d));
+      if (dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d) return dt;
+    }
+  }
+  return null;
 }
 
 function formatVnDateObj(dt: Date): string {
@@ -226,11 +284,12 @@ function parseFormulaHighlights(
       masked += inQuotes ? " " : ch;
     }
   }
-  const re = /(?:([A-Za-z0-9_]+)!)?\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?/g;
+  const re = /(?:(?:'([^']+)'|([A-Za-z0-9_]+))!)?\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?/g;
   let m: RegExpExecArray | null;
   let colorIdx = 0;
   while ((m = re.exec(masked)) !== null) {
-    const [full, refSheet, c1Str, r1Str, c2Str, r2Str] = m;
+    const [full, refQuotedSheet, refPlainSheet, c1Str, r1Str, c2Str, r2Str] = m;
+    const refSheet = refQuotedSheet || refPlainSheet;
     // Skip if preceded/followed by identifier char (e.g. inside a function name like LOG10)
     const beforeCh = m.index > 0 ? masked[m.index - 1] : "";
     const afterCh = m.index + full.length < masked.length ? masked[m.index + full.length] : "";
@@ -318,6 +377,8 @@ export function SheetModule({
   const [selEnd, setSelEnd] = useState<{ r: number; c: number }>({ r: 0, c: 0 });
   const [draggingSel, setDraggingSel] = useState(false);
   const headerDragRef = useRef<{ kind: "col" | "row"; start: number } | null>(null);
+  const hoverRafRef = useRef<number | null>(null);
+  const pendingHoverPosRef = useRef<{ r: number; c: number } | null>(null);
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState("");
   const [acIdx, setAcIdx] = useState(0);
@@ -375,9 +436,21 @@ export function SheetModule({
   const [findQuery, setFindQuery] = useState("");
   const [findIdx, setFindIdx] = useState(0);
   const [undoSnapshot, setUndoSnapshot] = useState<SheetData | null>(null);
+  const [isPrinting, setIsPrinting] = useState(false);
   const [statusMsg, setStatusMsg] = useState(() =>
-    lang === "en" ? "Ready — 69 Formula Functions" : "Sẵn sàng — 69 hàm tính toán"
+    lang === "en" ? `Ready — ${FORMULA_CATALOG.length} Formula Functions` : `Sẵn sàng — ${FORMULA_CATALOG.length} hàm tính toán`
   );
+
+  useEffect(() => {
+    const onBefore = () => setIsPrinting(true);
+    const onAfter = () => setIsPrinting(false);
+    window.addEventListener("beforeprint", onBefore);
+    window.addEventListener("afterprint", onAfter);
+    return () => {
+      window.removeEventListener("beforeprint", onBefore);
+      window.removeEventListener("afterprint", onAfter);
+    };
+  }, []);
 
   useEffect(() => {
     onDirtyChange(dirty);
@@ -457,26 +530,24 @@ export function SheetModule({
   );
 
   const handleUndo = useCallback(() => {
-    setUndoStack((st) => {
-      if (st.length === 0) return st;
-      const last = st[st.length - 1];
-      setRedoStack((r) => [...r.slice(-29), wb]);
-      setWb(last);
-      setStatusMsg(t("Đã hoàn tác (Ctrl+Z)", "Undid (Ctrl+Z)"));
-      return st.slice(0, -1);
-    });
-  }, [wb, t]);
+    if (undoStack.length === 0) return;
+    const last = undoStack[undoStack.length - 1];
+    setUndoStack((st) => st.slice(0, -1));
+    setRedoStack((r) => [...r.slice(-29), wb]);
+    setWb(last);
+    setDirty(true);
+    setStatusMsg(t("Đã hoàn tác (Ctrl+Z)", "Undid (Ctrl+Z)"));
+  }, [undoStack, wb, t]);
 
   const handleRedo = useCallback(() => {
-    setRedoStack((st) => {
-      if (st.length === 0) return st;
-      const next = st[st.length - 1];
-      setUndoStack((u) => [...u.slice(-29), wb]);
-      setWb(next);
-      setStatusMsg(t("Đã làm lại (Ctrl+Y)", "Redid (Ctrl+Y)"));
-      return st.slice(0, -1);
-    });
-  }, [wb, t]);
+    if (redoStack.length === 0) return;
+    const next = redoStack[redoStack.length - 1];
+    setRedoStack((st) => st.slice(0, -1));
+    setUndoStack((u) => [...u.slice(-29), wb]);
+    setWb(next);
+    setDirty(true);
+    setStatusMsg(t("Đã làm lại (Ctrl+Y)", "Redid (Ctrl+Y)"));
+  }, [redoStack, wb, t]);
 
   const commitCellValueOnSheet = useCallback(
     async (targetSheetIdx: number, r: number, c: number, raw: string) => {
@@ -669,11 +740,38 @@ export function SheetModule({
   }, [activePos, selEnd, sheet.cells, t]);
 
   const handlePasteSelection = useCallback(async () => {
-    if (!clipGrid) return;
     const dstR1 = Math.min(activePos.r, selEnd.r);
     const dstR2 = Math.max(activePos.r, selEnd.r);
     const dstC1 = Math.min(activePos.c, selEnd.c);
     const dstC2 = Math.max(activePos.c, selEnd.c);
+
+    if (!clipGrid) {
+      // Fallback: paste TSV/text from OS clipboard (from browser or external spreadsheet)
+      try {
+        const text = await navigator.clipboard?.readText();
+        if (!text) return;
+        const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+        if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+        await updateCurrentSheet((s) => {
+          lines.forEach((line, ri) => {
+            line.split("\t").forEach((val, ci) => {
+              const r = dstR1 + ri;
+              const c = dstC1 + ci;
+              if (r >= s.rows) s.rows = r + 10;
+              if (c >= s.cols) s.cols = c + 4;
+              const detected = detectDateOrTimeInputFormat(val);
+              const style: CellStyle = detected
+                ? { bold: false, italic: false, num_format: detected, align: "center" }
+                : { bold: false, italic: false };
+              s.cells[cellKey(r, c)] = { raw: val, display: val, style };
+            });
+          });
+          return s;
+        }, true);
+        setStatusMsg(t(`Đã dán ${lines.length} dòng từ Clipboard hệ thống`, `Pasted ${lines.length} row(s) from system clipboard`));
+      } catch {}
+      return;
+    }
 
     // Excel behavior: copying 1 single cell and pasting into a multi-cell range fills every cell in the range!
     const isSingleToRange =
@@ -872,48 +970,73 @@ export function SheetModule({
 
   const handleSortCol = async (asc: boolean) => {
     const col = activePos.c;
+    if ((sheet.merges ?? []).some((ref) => {
+      const m = ref.match(/^([A-Z]+)(\d+):([A-Z]+)(\d+)$/i);
+      return m && Math.max(parseInt(m[2], 10), parseInt(m[4], 10)) > 1;
+    })) {
+      setStatusMsg(t("Không thể sắp xếp khi vùng dữ liệu có ô đang gộp (Merge). Hãy bỏ gộp ô trước.", "Cannot sort rows containing merged cells. Unmerge first."));
+      return;
+    }
     let lastRow = 0;
     for (const k of Object.keys(sheet.cells)) {
       const m = k.match(/(\d+)$/);
       if (m) lastRow = Math.max(lastRow, Number(m[1]) - 1);
     }
+    // Exclude trailing summary rows (e.g. "Tổng...", "Total", "Trung bình", "=SUM(...)")
+    while (lastRow >= 2) {
+      let isSummary = false;
+      for (let c = 0; c < sheet.cols; c++) {
+        const cd = sheet.cells[cellKey(lastRow, c)];
+        if (!cd) continue;
+        const low = (cd.display || "").trim().toLowerCase();
+        const rawUp = (cd.raw || "").trim().toUpperCase();
+        if (low.startsWith("tổng") || low.startsWith("total") || low.startsWith("trung bình") || rawUp.startsWith("=SUM(") || rawUp.startsWith("=AVERAGE(")) {
+          isSummary = true;
+          break;
+        }
+      }
+      if (isSummary) lastRow--;
+      else break;
+    }
     if (lastRow < 2) return;
     await updateCurrentSheet((s) => {
-      const rowObjs: Array<Record<number, CellData>> = [];
+      const rowObjs: Array<{ origRow: number; map: Record<number, CellData> }> = [];
       for (let r = 1; r <= lastRow; r++) {
         const rowMap: Record<number, CellData> = {};
         for (let c = 0; c < s.cols; c++) {
           const cell = s.cells[cellKey(r, c)];
           if (cell) rowMap[c] = cell;
         }
-        rowObjs.push(rowMap);
+        rowObjs.push({ origRow: r, map: rowMap });
       }
       rowObjs.sort((a, b) => {
-        const va = a[col]?.display ?? "";
-        const vb = b[col]?.display ?? "";
-        const da = parseVnDateStr(va.split(" ")[0] ?? "");
-        const db = parseVnDateStr(vb.split(" ")[0] ?? "");
+        const ca = a.map[col];
+        const cb = b.map[col];
+        const va = ca?.display ?? "";
+        const vb = cb?.display ?? "";
+        const da = parseVnDateStr(va);
+        const db = parseVnDateStr(vb);
         if (da && db) {
           const cmp = da.getTime() - db.getTime();
           return asc ? cmp : -cmp;
         }
-        const isDateOrTimeA = /[/:]/.test(va);
-        const isDateOrTimeB = /[/:]/.test(vb);
-        const na = !isDateOrTimeA ? parseFloat(va.replace(/[^\d.-]/g, "")) : NaN;
-        const nb = !isDateOrTimeB ? parseFloat(vb.replace(/[^\d.-]/g, "")) : NaN;
+        const na = parseSheetNumber(ca);
+        const nb = parseSheetNumber(cb);
         const cmp = Number.isFinite(na) && Number.isFinite(nb) ? na - nb : va.localeCompare(vb, "vi");
         return asc ? cmp : -cmp;
       });
       for (let r = 1; r <= lastRow; r++) {
         for (let c = 0; c < s.cols; c++) delete s.cells[cellKey(r, c)];
-        const rowMap = rowObjs[r - 1];
-        for (const [cStr, cell] of Object.entries(rowMap)) {
-          s.cells[cellKey(r, Number(cStr))] = cell;
+        const entry = rowObjs[r - 1];
+        const dRow = r - entry.origRow;
+        for (const [cStr, cell] of Object.entries(entry.map)) {
+          const shiftedRaw = dRow !== 0 && cell.raw.startsWith("=") ? shiftFormulaRefs(cell.raw, dRow, 0) : cell.raw;
+          s.cells[cellKey(r, Number(cStr))] = { ...cell, raw: shiftedRaw };
         }
       }
       return s;
     });
-    setStatusMsg(t(`Đã sắp xếp cột ${colToLetter(col)} (${asc ? "A → Z" : "Z → A"})`, `Sorted col ${colToLetter(col)}`));
+    setStatusMsg(t(`Đã sắp xếp cột ${colToLetter(col)} (${asc ? "A → Z" : "Z → A"})`, `Sorted col ${colToLetter(col)} (${asc ? "A → Z" : "Z → A"})`));
   };
 
   const handleNew = async () => {
@@ -947,7 +1070,7 @@ export function SheetModule({
     const target = await save({
       defaultPath: `${wb.title}.${preferred}`,
       filters: [
-        { name: "Excel (.xlsx)", extensions: ["xlsx"] },
+        { name: t("Bảng tính chuẩn (.xlsx)", "Spreadsheet (.xlsx)"), extensions: ["xlsx"] },
         { name: "MrOffice Sheet (.rosheet)", extensions: ["rosheet"] },
         { name: "CSV (.csv)", extensions: ["csv"] },
       ],
@@ -1077,13 +1200,10 @@ export function SheetModule({
         if (!m) continue;
         const c = colLetterToIdx(m[1]);
         const r = parseInt(m[2], 10) - 1;
-        if (r >= atRow) {
-          nextCells[cellKey(r + 1, c)] = { ...cell, raw: shiftFormulaRefs(cell.raw, 1, 0) };
-        } else {
-          nextCells[k] = cell;
-        }
+        const shifted = { ...cell, raw: shiftFormulaRefsAt(cell.raw, "row", atRow, 1) };
+        nextCells[r >= atRow ? cellKey(r + 1, c) : k] = shifted;
       }
-      return { ...s, rows: s.rows + 1, cells: nextCells };
+      return { ...s, rows: s.rows + 1, cells: nextCells, merges: shiftMergesAt(s.merges, "row", atRow, 1) };
     }, true);
     setStatusMsg(t(`Đã chèn dòng mới tại dòng ${atRow + 1}`, `Inserted row at ${atRow + 1}`));
   }, [updateCurrentSheet, t]);
@@ -1098,13 +1218,10 @@ export function SheetModule({
         const c = colLetterToIdx(m[1]);
         const r = parseInt(m[2], 10) - 1;
         if (r === atRow) continue;
-        if (r > atRow) {
-          nextCells[cellKey(r - 1, c)] = { ...cell, raw: shiftFormulaRefs(cell.raw, -1, 0) };
-        } else {
-          nextCells[k] = cell;
-        }
+        const shifted = { ...cell, raw: shiftFormulaRefsAt(cell.raw, "row", atRow + 1, -1) };
+        nextCells[r > atRow ? cellKey(r - 1, c) : k] = shifted;
       }
-      return { ...s, rows: Math.max(10, s.rows - 1), cells: nextCells };
+      return { ...s, rows: Math.max(10, s.rows - 1), cells: nextCells, merges: shiftMergesAt(s.merges, "row", atRow, -1) };
     }, true);
     setStatusMsg(t(`Đã xóa dòng ${atRow + 1}`, `Deleted row ${atRow + 1}`));
   }, [sheet.rows, updateCurrentSheet, t]);
@@ -1117,13 +1234,15 @@ export function SheetModule({
         if (!m) continue;
         const c = colLetterToIdx(m[1]);
         const r = parseInt(m[2], 10) - 1;
-        if (c >= atCol) {
-          nextCells[cellKey(r, c + 1)] = { ...cell, raw: shiftFormulaRefs(cell.raw, 0, 1) };
-        } else {
-          nextCells[k] = cell;
-        }
+        const shifted = { ...cell, raw: shiftFormulaRefsAt(cell.raw, "col", atCol, 1) };
+        nextCells[c >= atCol ? cellKey(r, c + 1) : k] = shifted;
       }
-      return { ...s, cols: s.cols + 1, cells: nextCells };
+      const nextWidths: Record<number, number> = {};
+      for (const [cStr, w] of Object.entries(s.col_widths)) {
+        const ci = Number(cStr);
+        nextWidths[ci >= atCol ? ci + 1 : ci] = w;
+      }
+      return { ...s, cols: s.cols + 1, cells: nextCells, col_widths: nextWidths, merges: shiftMergesAt(s.merges, "col", atCol, 1) };
     }, true);
     setStatusMsg(t(`Đã chèn cột mới tại cột ${colToLetter(atCol)}`, `Inserted column ${colToLetter(atCol)}`));
   }, [updateCurrentSheet, t]);
@@ -1138,13 +1257,16 @@ export function SheetModule({
         const c = colLetterToIdx(m[1]);
         const r = parseInt(m[2], 10) - 1;
         if (c === atCol) continue;
-        if (c > atCol) {
-          nextCells[cellKey(r, c - 1)] = { ...cell, raw: shiftFormulaRefs(cell.raw, 0, -1) };
-        } else {
-          nextCells[k] = cell;
-        }
+        const shifted = { ...cell, raw: shiftFormulaRefsAt(cell.raw, "col", atCol + 1, -1) };
+        nextCells[c > atCol ? cellKey(r, c - 1) : k] = shifted;
       }
-      return { ...s, cols: Math.max(6, s.cols - 1), cells: nextCells };
+      const nextWidths: Record<number, number> = {};
+      for (const [cStr, w] of Object.entries(s.col_widths)) {
+        const ci = Number(cStr);
+        if (ci === atCol) continue;
+        nextWidths[ci > atCol ? ci - 1 : ci] = w;
+      }
+      return { ...s, cols: Math.max(6, s.cols - 1), cells: nextCells, col_widths: nextWidths, merges: shiftMergesAt(s.merges, "col", atCol, -1) };
     }, true);
     setStatusMsg(t(`Đã xóa cột ${colToLetter(atCol)}`, `Deleted column ${colToLetter(atCol)}`));
   }, [sheet.cols, updateCurrentSheet, t]);
@@ -1219,17 +1341,69 @@ export function SheetModule({
       if (e.key === "Escape" && !editing) { setClipBounds(null); setSttMenuOpen(false); setCtxMenu(null); setFindOpen(false); return; }
       if (editing) return;
       if (document.activeElement?.tagName === "INPUT" || document.activeElement?.tagName === "TEXTAREA") return;
-      if (e.key === "ArrowDown") { e.preventDefault(); setActivePos((p) => { const n = { r: Math.min(sheet.rows - 1, p.r + 1), c: p.c }; setSelEnd(n); return n; }); }
-      else if (e.key === "ArrowUp") { e.preventDefault(); setActivePos((p) => { const n = { r: Math.max(0, p.r - 1), c: p.c }; setSelEnd(n); return n; }); }
-      else if (e.key === "ArrowRight" || e.key === "Tab") { e.preventDefault(); setActivePos((p) => { const n = { r: p.r, c: Math.min(sheet.cols - 1, p.c + 1) }; setSelEnd(n); return n; }); }
-      else if (e.key === "ArrowLeft") { e.preventDefault(); setActivePos((p) => { const n = { r: p.r, c: Math.max(0, p.c - 1) }; setSelEnd(n); return n; }); }
-      else if (e.key === "Enter" || e.key === "F2") { e.preventDefault(); startEditing(activePos.r, activePos.c, activeCell?.raw ?? "", "cell"); }
+      const moveFocus = (nextR: number, nextC: number, extend: boolean) => {
+        const clamped = {
+          r: Math.max(0, Math.min(sheet.rows - 1, nextR)),
+          c: Math.max(0, Math.min(sheet.cols - 1, nextC)),
+        };
+        if (extend) {
+          setSelEnd(clamped);
+        } else {
+          setActivePos(clamped);
+          setSelEnd(clamped);
+        }
+        window.requestAnimationFrame(() => {
+          const td = gridScrollerRef.current?.querySelector(`td[data-rc="${clamped.r}:${clamped.c}"]`);
+          if (td) (td as HTMLElement).scrollIntoView({ block: "nearest", inline: "nearest" });
+        });
+      };
+      const jumpEdge = (dr: number, dc: number, fromR: number, fromC: number) => {
+        let r = fromR + dr;
+        let c = fromC + dc;
+        const startHas = Boolean((sheet.cells[cellKey(fromR, fromC)]?.raw ?? "").trim());
+        const nextHas = r >= 0 && r < sheet.rows && c >= 0 && c < sheet.cols && Boolean((sheet.cells[cellKey(r, c)]?.raw ?? "").trim());
+        if (startHas && nextHas) {
+          while (r + dr >= 0 && r + dr < sheet.rows && c + dc >= 0 && c + dc < sheet.cols && (sheet.cells[cellKey(r + dr, c + dc)]?.raw ?? "").trim()) {
+            r += dr; c += dc;
+          }
+        } else {
+          while (r >= 0 && r < sheet.rows && c >= 0 && c < sheet.cols && !(sheet.cells[cellKey(r, c)]?.raw ?? "").trim()) {
+            r += dr; c += dc;
+          }
+          if (r < 0 || r >= sheet.rows || c < 0 || c >= sheet.cols) {
+            r = Math.max(0, Math.min(sheet.rows - 1, r));
+            c = Math.max(0, Math.min(sheet.cols - 1, c));
+          }
+        }
+        return { r, c };
+      };
+      const base = e.shiftKey ? selEnd : activePos;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        const dest = e.ctrlKey ? jumpEdge(1, 0, base.r, base.c) : { r: base.r + 1, c: base.c };
+        moveFocus(dest.r, dest.c, e.shiftKey);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        const dest = e.ctrlKey ? jumpEdge(-1, 0, base.r, base.c) : { r: base.r - 1, c: base.c };
+        moveFocus(dest.r, dest.c, e.shiftKey);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        const dest = e.ctrlKey ? jumpEdge(0, 1, base.r, base.c) : { r: base.r, c: base.c + 1 };
+        moveFocus(dest.r, dest.c, e.shiftKey);
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        const dest = e.ctrlKey ? jumpEdge(0, -1, base.r, base.c) : { r: base.r, c: base.c - 1 };
+        moveFocus(dest.r, dest.c, e.shiftKey);
+      } else if (e.key === "Tab") {
+        e.preventDefault();
+        moveFocus(activePos.r, activePos.c + (e.shiftKey ? -1 : 1), false);
+      } else if (e.key === "Enter" || e.key === "F2") { e.preventDefault(); startEditing(activePos.r, activePos.c, activeCell?.raw ?? "", "cell"); }
       else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); handleClearSelection(); }
       else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); startEditing(activePos.r, activePos.c, e.key, "cell"); }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [active, editing, sheet.rows, sheet.cols, activePos, activeCell, handleSave, handleUndo, handleRedo, handleCopySelection, handleCutSelection, handlePasteSelection, handleClearSelection, handleInsertCurrentDateOrTime, startEditing]);
+  }, [active, editing, sheet.rows, sheet.cols, sheet.cells, activePos, selEnd, activeCell, handleSave, handleUndo, handleRedo, handleCopySelection, handleCutSelection, handlePasteSelection, handleClearSelection, handleInsertCurrentDateOrTime, startEditing]);
 
   const selStats = useMemo(() => {
     const r1 = Math.min(activePos.r, selEnd.r);
@@ -1241,9 +1415,7 @@ export function SheetModule({
       const d = cell?.display?.trim();
       if (!d) return;
       count++;
-      const fmt = cell?.style.num_format;
-      if (fmt === "date_vn" || fmt === "datetime_vn" || fmt === "time_vn" || /[/:]/.test(d)) return;
-      const n = parseFloat(d.replace(/[^\d.-]/g, ""));
+      const n = parseSheetNumber(cell);
       if (Number.isFinite(n)) { sum += n; numCount++; }
     };
     if ((r2 - r1 + 1) * (c2 - c1 + 1) > 500) {
@@ -1267,14 +1439,28 @@ export function SheetModule({
     e.preventDefault();
     const startX = e.clientX;
     const startW = sheet.col_widths[col] ?? 110;
+    let rafId: number | null = null;
+    let latestW = startW;
+    document.body.style.cursor = "col-resize";
     const onMove = (mv: MouseEvent) => {
-      const nextW = Math.max(50, Math.min(420, startW + (mv.clientX - startX)));
-      setWb((prev) => ({
-        ...prev,
-        sheets: prev.sheets.map((s, i) => (i === sheetIdx ? { ...s, col_widths: { ...s.col_widths, [col]: nextW } } : s)),
-      }));
+      latestW = Math.max(50, Math.min(420, Math.round(startW + (mv.clientX - startX))));
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        const w = latestW;
+        setWb((prev) => ({
+          ...prev,
+          sheets: prev.sheets.map((s, i) => (i === sheetIdx ? { ...s, col_widths: { ...s.col_widths, [col]: w } } : s)),
+        }));
+      });
     };
-    const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
+    const onUp = () => {
+      if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
+      document.body.style.cursor = "";
+      setDirty(true);
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
   };
@@ -1591,7 +1777,8 @@ export function SheetModule({
       if (!existingTok && !canInsertAtCursor) return false;
 
       suppressBlurRef.current = true;
-      const sheetPrefix = origin.sheetIdx !== sheetIdx ? `${sheet.name}!` : "";
+      const needsQuote = /[^A-Za-z0-9_]/.test(sheet.name);
+      const sheetPrefix = origin.sheetIdx !== sheetIdx ? `${needsQuote ? `'${sheet.name.replace(/'/g, "''")}'` : sheet.name}!` : "";
       const refText = `${sheetPrefix}${cellKey(r, c)}`;
       formulaPickAnchorRef.current = { r, c, sheetPrefix };
 
@@ -1737,7 +1924,7 @@ export function SheetModule({
 
         <span className="office-sep" />
 
-        <button type="button" className="btn" onClick={() => setFormulaModalOpen(true)}><FunctionSquare size={14} /> {t("Hàm (69)", "Fn (69)")}</button>
+        <button type="button" className="btn" onClick={() => setFormulaModalOpen(true)}><FunctionSquare size={14} /> {t(`Hàm (${FORMULA_CATALOG.length})`, `Fn (${FORMULA_CATALOG.length})`)}</button>
         <button type="button" className={`btn ${macroOpen ? "btn-primary" : ""}`} onClick={() => { setMacroOpen((v) => !v); setAiOpen(false); }}><Code2 size={14} /> Macro</button>
         <button type="button" className="btn" onClick={() => setPivotOpen(true)}><Table2 size={14} /> Pivot</button>
         <button type="button" className="btn" onClick={() => setChartOpen(true)}><BarChart3 size={14} /> {t("Biểu đồ", "Chart")}</button>
@@ -1778,7 +1965,7 @@ export function SheetModule({
           className="btn btn-icon"
           style={{ fontStyle: "italic", fontWeight: 800, color: "var(--accent)", height: 26, minWidth: 28 }}
           onMouseDown={(e) => { e.preventDefault(); setFormulaModalOpen(true); }}
-          title={t("Thư viện 69 Hàm tính toán", "69 Spreadsheet Functions")}
+          title={t(`Thư viện ${FORMULA_CATALOG.length} Hàm tính toán`, `${FORMULA_CATALOG.length} Spreadsheet Functions`)}
         >
           fx
         </button>
@@ -1787,7 +1974,7 @@ export function SheetModule({
           className="input-field"
           style={{ flex: 1, fontFamily: "Consolas, monospace" }}
           value={editing ? editValue : activeCell?.raw ?? ""}
-          placeholder={t("Nhập giá trị hoặc gõ dấu = để hiện 69 hàm tính toán • Ctrl+; chèn ngày hôm nay • Ctrl+Shift+; chèn giờ", "Enter value or type = for 69 functions • Ctrl+; today • Ctrl+Shift+; time")}
+          placeholder={t(`Nhập giá trị hoặc gõ dấu = để hiện ${FORMULA_CATALOG.length} hàm tính toán • Ctrl+; chèn ngày hôm nay • Ctrl+Shift+; chèn giờ`, `Enter value or type = for ${FORMULA_CATALOG.length} functions • Ctrl+; today • Ctrl+Shift+; time`)}
           onFocus={() => {
             lastEditorRef.current = "formula";
             if (!editing) {
@@ -1946,7 +2133,11 @@ export function SheetModule({
       )}
 
       <div className="sheet-main-split">
-        <div className="grid-scroller" ref={gridScrollerRef} onScroll={handleGridScroll}>
+        <div
+          className={`grid-scroller ${fillDrag ? "is-fill-dragging" : ""} ${draggingSel ? "is-sel-dragging" : ""}`}
+          ref={gridScrollerRef}
+          onScroll={handleGridScroll}
+        >
           <table className="sheet-table">
             <thead>
               <tr>
@@ -1976,6 +2167,7 @@ export function SheetModule({
                         if (e.button === 2) return;
                         if (editing) finishEditing(true, false);
                         if (e.shiftKey) {
+                          setActivePos((p) => ({ r: 0, c: p.c }));
                           setSelEnd({ r: sheet.rows - 1, c });
                         } else {
                           headerDragRef.current = { kind: "col", start: c };
@@ -2021,7 +2213,7 @@ export function SheetModule({
             <tbody>
               {(() => {
                 const ROW_H = 26;
-                const useVirt = !filterLower && sheet.rows > 80;
+                const useVirt = !isPrinting && !filterLower && sheet.rows > 80;
                 const firstBodyRow = sheet.freeze_header ? 1 : 0;
                 const startR = useVirt
                   ? Math.max(firstBodyRow, Math.floor(virtWindow.scrollTop / ROW_H) - 12)
@@ -2058,6 +2250,7 @@ export function SheetModule({
                           if (e.button === 2) return;
                           if (editing) finishEditing(true, false);
                           if (e.shiftKey) {
+                            setActivePos((p) => ({ r: p.r, c: 0 }));
                             setSelEnd({ r, c: sheet.cols - 1 });
                           } else {
                             headerDragRef.current = { kind: "row", start: r };
@@ -2104,7 +2297,10 @@ export function SheetModule({
                         const selR2 = Math.max(activePos.r, selEnd.r);
                         const selC1 = Math.min(activePos.c, selEnd.c);
                         const selC2 = Math.max(activePos.c, selEnd.c);
-                        const isFillCorner = !editing && isViewingOriginSheet && r === selR2 && c === selC2;
+                        const isFillCorner = !editing && isViewingOriginSheet && (
+                          (r === selR2 && c === selC2) ||
+                          (Boolean(mSpan) && r + mSpan!.rowSpan - 1 === selR2 && c + mSpan!.colSpan - 1 === selC2)
+                        );
                         const inFillPreview = Boolean(
                           fillDrag &&
                             ((fillDrag.curR > fillDrag.srcR2 &&
@@ -2119,13 +2315,19 @@ export function SheetModule({
                             r >= clipBounds.r1 && r <= clipBounds.r2 && c >= clipBounds.c1 && c <= clipBounds.c2
                         );
                         const justify = cell?.style.align === "center" ? "center" : cell?.style.align === "right" ? "flex-end" : "flex-start";
-                        const numVal = cell?.display ? parseFloat(cell.display.replace(/[^\d.-]/g, "")) : NaN;
+                        const numVal = parseSheetNumber(cell);
                         const matchedHi = isFormulaPickMode
                           ? formulaHighlights.find((h) => r >= h.r1 && r <= h.r2 && c >= h.c1 && c <= h.c2)
                           : undefined;
+                        const hasMultiSel = sel && (selR2 > selR1 || selC2 > selC1);
+                        const selOnTop = hasMultiSel && r === selR1;
+                        const selOnBottom = hasMultiSel && (r === selR2 || (Boolean(mSpan) && r + mSpan!.rowSpan - 1 === selR2));
+                        const selOnLeft = hasMultiSel && c === selC1;
+                        const selOnRight = hasMultiSel && (c === selC2 || (Boolean(mSpan) && c + mSpan!.colSpan - 1 === selC2));
                         return (
                           <td
                             key={c}
+                            data-rc={`${r}:${c}`}
                             rowSpan={mSpan?.rowSpan}
                             colSpan={mSpan?.colSpan}
                             style={{ width: sheet.col_widths[c] ?? 110, background: cell?.style.bg || undefined }}
@@ -2152,15 +2354,21 @@ export function SheetModule({
                               setActivePos({ r, c }); setSelEnd({ r, c }); setDraggingSel(true);
                             }}
                             onMouseEnter={() => {
-                              if (fillDragRef.current) {
-                                setFillDrag((prev) => (prev ? { ...prev, curR: r, curC: c } : null));
-                                return;
-                              }
-                              if (formulaPickAnchorRef.current) {
-                                handleFormulaCellPickDrag(r, c);
-                                return;
-                              }
-                              if (draggingSel) setSelEnd({ r, c });
+                              if (!fillDragRef.current && !formulaPickAnchorRef.current && !draggingSel) return;
+                              pendingHoverPosRef.current = { r, c };
+                              if (hoverRafRef.current !== null) return;
+                              hoverRafRef.current = window.requestAnimationFrame(() => {
+                                hoverRafRef.current = null;
+                                const pos = pendingHoverPosRef.current;
+                                if (!pos) return;
+                                if (fillDragRef.current) {
+                                  setFillDrag((prev) => (prev ? { ...prev, curR: pos.r, curC: pos.c } : null));
+                                } else if (formulaPickAnchorRef.current) {
+                                  handleFormulaCellPickDrag(pos.r, pos.c);
+                                } else if (draggingSel) {
+                                  setSelEnd(pos);
+                                }
+                              });
                             }}
                             onDoubleClick={() => { startEditing(r, c, cell?.raw ?? "", "cell"); }}
                           >
@@ -2199,6 +2407,17 @@ export function SheetModule({
                               >
                                 {cell?.display ?? ""}
                               </div>
+                            )}
+                            {(selOnTop || selOnBottom || selOnLeft || selOnRight) && (
+                              <div
+                                className="sel-border-overlay"
+                                style={{
+                                  borderTop: selOnTop ? "2px solid var(--accent)" : "none",
+                                  borderBottom: selOnBottom ? "2px solid var(--accent)" : "none",
+                                  borderLeft: selOnLeft ? "2px solid var(--accent)" : "none",
+                                  borderRight: selOnRight ? "2px solid var(--accent)" : "none",
+                                }}
+                              />
                             )}
                             {inFillPreview && (
                               <div

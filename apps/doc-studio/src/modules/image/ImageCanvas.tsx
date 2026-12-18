@@ -165,6 +165,7 @@ export function ImageCanvas({
       });
       ctx.stroke();
     } else if (tool === "rect") {
+      if (Math.hypot(pt.x - s.x, pt.y - s.y) > 2) penPoints.current = [s, pt];
       ctx.clearRect(0, 0, overlay.width, overlay.height);
       ctx.strokeRect(
         Math.min(s.x, pt.x),
@@ -173,6 +174,7 @@ export function ImageCanvas({
         Math.abs(pt.y - s.y)
       );
     } else if (tool === "arrow") {
+      if (Math.hypot(pt.x - s.x, pt.y - s.y) > 2) penPoints.current = [s, pt];
       ctx.clearRect(0, 0, overlay.width, overlay.height);
       drawArrow(ctx, s.x, s.y, pt.x, pt.y, lw);
     }
@@ -183,9 +185,12 @@ export function ImageCanvas({
     setDragging(false);
 
     if (tool === "pen" || tool === "rect" || tool === "arrow") {
+      const hasDrawn =
+        (tool === "pen" && penPoints.current.length > 1) ||
+        (tool !== "pen" && startPt.current !== null && penPoints.current.length > 0);
       const base = baseCanvasRef.current;
       const overlay = overlayCanvasRef.current;
-      if (base && overlay) {
+      if (base && overlay && hasDrawn) {
         const bctx = base.getContext("2d");
         const octx = overlay.getContext("2d");
         if (bctx && octx) {
@@ -193,6 +198,8 @@ export function ImageCanvas({
           octx.clearRect(0, 0, overlay.width, overlay.height);
           onCommitAnnotatedDataUrl(base.toDataURL("image/png"));
         }
+      } else if (overlay) {
+        overlay.getContext("2d")?.clearRect(0, 0, overlay.width, overlay.height);
       }
     }
     startPt.current = null;

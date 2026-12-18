@@ -32,12 +32,11 @@ fn extract_hex6(color: &str, fallback: &str) -> String {
             return out.to_uppercase();
         }
     }
-    // Extract first #RRGGBB inside a CSS gradient
-    let bytes = trimmed.as_bytes();
-    for i in 0..bytes.len() {
-        if bytes[i] == b'#' && i + 7 <= bytes.len() {
-            let candidate = &trimmed[i + 1..i + 7];
-            if candidate.chars().all(|c| c.is_ascii_hexdigit()) {
+    // Extract first #RRGGBB inside a CSS gradient (UTF-8 char-safe)
+    for (byte_idx, ch) in trimmed.char_indices() {
+        if ch == '#' {
+            let candidate: String = trimmed[byte_idx + 1..].chars().take(6).collect();
+            if candidate.len() == 6 && candidate.chars().all(|c| c.is_ascii_hexdigit()) {
                 return candidate.to_uppercase();
             }
         }
@@ -826,7 +825,22 @@ pub fn export_pptx(path: &str, deck: &DeckData) -> Result<String, String> {
     let canvas_h: f64 = 6_858_000.0;
     let mut media_counter: usize = 0;
 
-    for (idx, slide) in deck.slides.iter().enumerate() {
+    let fallback_slides;
+    let slides_to_write: &[SlideData] = if deck.slides.is_empty() {
+        fallback_slides = vec![SlideData {
+            id: "s1".to_string(),
+            background: "#ffffff".to_string(),
+            notes: String::new(),
+            transition: "none".to_string(),
+            transition_duration: 0.4,
+            elements: vec![],
+        }];
+        &fallback_slides
+    } else {
+        &deck.slides
+    };
+
+    for (idx, slide) in slides_to_write.iter().enumerate() {
         let s_num = idx + 1;
         let bg_hex = extract_hex6(&slide.background, "FFFFFF");
         let mut shapes_xml = String::new();
@@ -958,7 +972,9 @@ pub fn export_pptx(path: &str, deck: &DeckData) -> Result<String, String> {
 
 /// Exports a standalone interactive HTML presentation with full CSS animations & keyboard controls.
 pub fn export_html(path: &str, deck: &DeckData) -> Result<String, String> {
-    let deck_json = serde_json::to_string(deck).map_err(|e| e.to_string())?;
+    let deck_json = serde_json::to_string(deck)
+        .map_err(|e| e.to_string())?
+        .replace("</", "<\\/");
     let title = xml_escape(&deck.title);
     let html = format!(
         r#"<!doctype html>

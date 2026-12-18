@@ -211,6 +211,7 @@ doc.log('Xin chào từ Script!');`,
         }
       },
       replaceAll: (from: string, to: string) => {
+        if (!from) return;
         const html = editor.getHTML();
         const parts = html.split(/(<[^>]+>)/g);
         const updated = parts

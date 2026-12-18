@@ -155,12 +155,18 @@ pub fn open_workbook(path: &str) -> Result<WorkbookData, String> {
                                 } else {
                                     format!("={}", f_str)
                                 };
+                                let key = make_cell_key(f_start_r as usize + r, f_start_c as usize + c);
+                                let preserved_style = sheet
+                                    .cells
+                                    .get(&key)
+                                    .map(|cd| cd.style.clone())
+                                    .unwrap_or_default();
                                 sheet.cells.insert(
-                                    make_cell_key(f_start_r as usize + r, f_start_c as usize + c),
+                                    key,
                                     CellData {
                                         raw: formula_raw,
                                         display: String::new(),
-                                        style: CellStyle::default(),
+                                        style: preserved_style,
                                     },
                                 );
                             }
@@ -244,75 +250,84 @@ pub fn save_workbook(path: &str, wb: &mut WorkbookData, format: &str) -> Result<
 
                 for (key, cell) in &sheet.cells {
                     let Some((r, c)) = parse_cell_key(key) else { continue };
-                    let mut fmt = Format::new();
-                    if cell.style.bold {
-                        fmt = fmt.set_bold();
-                    }
-                    if cell.style.italic {
-                        fmt = fmt.set_italic();
-                    }
-                    if let Some(ref al) = cell.style.align {
-                        fmt = match al.as_str() {
-                            "center" => fmt.set_align(FormatAlign::Center),
-                            "right" => fmt.set_align(FormatAlign::Right),
-                            _ => fmt.set_align(FormatAlign::Left),
-                        };
-                    }
-                    if let Some(ref bg) = cell.style.bg {
-                        if let Some(rgb) = parse_hex_rgb(bg) {
-                            fmt = fmt.set_background_color(Color::RGB(rgb));
+                    let build_cell_format = |style: &CellStyle| -> Format {
+                        let mut fmt = Format::new();
+                        if style.bold { fmt = fmt.set_bold(); }
+                        if style.italic { fmt = fmt.set_italic(); }
+                        if let Some(ref al) = style.align {
+                            fmt = match al.as_str() {
+                                "center" => fmt.set_align(FormatAlign::Center),
+                                "right" => fmt.set_align(FormatAlign::Right),
+                                _ => fmt.set_align(FormatAlign::Left),
+                            };
                         }
-                    }
-                    if let Some(ref col) = cell.style.color {
-                        if let Some(rgb) = parse_hex_rgb(col) {
-                            fmt = fmt.set_font_color(Color::RGB(rgb));
+                        if let Some(ref bg) = style.bg {
+                            if let Some(rgb) = parse_hex_rgb(bg) { fmt = fmt.set_background_color(Color::RGB(rgb)); }
                         }
-                    }
-                    match cell.style.num_format.as_deref() {
-                        Some("currency_vnd") => fmt = fmt.set_num_format("#,##0 \"₫\""),
-                        Some("percent") => fmt = fmt.set_num_format("0.0%"),
-                        Some("number") => fmt = fmt.set_num_format("#,##0.00"),
-                        Some("date_vn") => fmt = fmt.set_num_format("dd/mm/yyyy"),
-                        Some("datetime_vn") => fmt = fmt.set_num_format("dd/mm/yyyy hh:mm"),
-                        Some("time_vn") => fmt = fmt.set_num_format("hh:mm:ss"),
-                        _ => {}
-                    }
+                        if let Some(ref col) = style.color {
+                            if let Some(rgb) = parse_hex_rgb(col) { fmt = fmt.set_font_color(Color::RGB(rgb)); }
+                        }
+                        match style.num_format.as_deref() {
+                            Some("currency_vnd") => fmt = fmt.set_num_format("#,##0 \"₫\""),
+                            Some("percent") => fmt = fmt.set_num_format("0.0%"),
+                            Some("number") => fmt = fmt.set_num_format("#,##0.00"),
+                            Some("date_vn") => fmt = fmt.set_num_format("dd/mm/yyyy"),
+                            Some("datetime_vn") => fmt = fmt.set_num_format("dd/mm/yyyy hh:mm"),
+                            Some("time_vn") => fmt = fmt.set_num_format("hh:mm:ss"),
+                            _ => {}
+                        }
+                        fmt
+                    };
 
-                    let raw = cell.raw.trim();
-                    if raw.starts_with('=') {
-                        let _ = ws.write_formula_with_format(r as u32, c as u16, raw, &fmt);
-                    } else if let Ok(num) = raw.replace(',', "").parse::<f64>() {
-                        let _ = ws.write_number_with_format(r as u32, c as u16, num, &fmt);
-                    } else if matches!(
-                        cell.style.num_format.as_deref(),
-                        Some("date_vn") | Some("datetime_vn") | Some("time_vn")
-                    ) {
-                        let serial_opt = match cell.style.num_format.as_deref() {
-                            Some("time_vn") => parse_time_hms(raw)
-                                .map(|(h, m, s)| (h as f64 * 3600.0 + m as f64 * 60.0 + s as f64) / 86_400.0),
-                            Some("datetime_vn") => parse_date_strict(raw).map(|d| {
-                                let (h, m, s) = parse_time_hms(raw).unwrap_or((0, 0, 0));
-                                date_hms_to_excel_serial(d, h, m, s)
-                            }),
-                            _ => parse_date_strict(raw).map(|d| date_hms_to_excel_serial(d, 0, 0, 0)),
-                        };
-                        if let Some(serial) = serial_opt {
-                            let _ = ws.write_number_with_format(r as u32, c as u16, serial, &fmt);
+                    let write_cell_typed = |ws: &mut rust_xlsxwriter::Worksheet, r: u32, c: u16, cell: &CellData, fmt: &Format| {
+                        let raw = cell.raw.trim();
+                        let unsigned = raw.strip_prefix('-').or_else(|| raw.strip_prefix('+')).unwrap_or(raw);
+                        let is_leading_zero_code = unsigned.len() > 1 && unsigned.starts_with('0') && !unsigned.starts_with("0.");
+                        if raw.starts_with('=') {
+                            let _ = ws.write_formula_with_format(r, c, raw, fmt);
+                        } else if !is_leading_zero_code {
+                            if let Ok(num) = raw.replace(',', "").parse::<f64>() {
+                                if num.is_finite() {
+                                    let _ = ws.write_number_with_format(r, c, num, fmt);
+                                    return;
+                                }
+                            }
+                            if matches!(
+                                cell.style.num_format.as_deref(),
+                                Some("date_vn") | Some("datetime_vn") | Some("time_vn")
+                            ) {
+                                let serial_opt = match cell.style.num_format.as_deref() {
+                                    Some("time_vn") => parse_time_hms(raw)
+                                        .map(|(h, m, s)| (h as f64 * 3600.0 + m as f64 * 60.0 + s as f64) / 86_400.0),
+                                    Some("datetime_vn") => parse_date_strict(raw).map(|d| {
+                                        let (h, m, s) = parse_time_hms(raw).unwrap_or((0, 0, 0));
+                                        date_hms_to_excel_serial(d, h, m, s)
+                                    }),
+                                    _ => parse_date_strict(raw).map(|d| date_hms_to_excel_serial(d, 0, 0, 0)),
+                                };
+                                if let Some(serial) = serial_opt {
+                                    let _ = ws.write_number_with_format(r, c, serial, fmt);
+                                    return;
+                                }
+                            }
+                            let _ = ws.write_string_with_format(r, c, &cell.raw, fmt);
                         } else {
-                            let _ = ws.write_string_with_format(r as u32, c as u16, &cell.raw, &fmt);
+                            let _ = ws.write_string_with_format(r, c, &cell.raw, fmt);
                         }
-                    } else {
-                        let _ = ws.write_string_with_format(r as u32, c as u16, &cell.raw, &fmt);
-                    }
+                    };
+
+                    let fmt = build_cell_format(&cell.style);
+                    write_cell_typed(ws, r as u32, c as u16, cell, &fmt);
                 }
 
-                // Export merged cell ranges
+                // Export merged cell ranges without overwriting formulas/numbers/dates
                 for m_ref in &sheet.merges {
                     if let Some((a, b)) = m_ref.split_once(':') {
                         if let (Some((r1, c1)), Some((r2, c2))) = (parse_cell_key(a), parse_cell_key(b)) {
-                            let top_key = make_cell_key(r1.min(r2), c1.min(c2));
+                            let (min_r, max_r) = (r1.min(r2), r1.max(r2));
+                            let (min_c, max_c) = (c1.min(c2), c1.max(c2));
+                            let top_key = make_cell_key(min_r, min_c);
                             let top_cell = sheet.cells.get(&top_key);
-                            let text = top_cell.map(|cd| cd.raw.as_str()).unwrap_or("");
                             let mut fmt = Format::new();
                             if let Some(cd) = top_cell {
                                 if cd.style.bold { fmt = fmt.set_bold(); }
@@ -330,15 +345,51 @@ pub fn save_workbook(path: &str, wb: &mut WorkbookData, format: &str) -> Result<
                                 if let Some(ref col) = cd.style.color {
                                     if let Some(rgb) = parse_hex_rgb(col) { fmt = fmt.set_font_color(Color::RGB(rgb)); }
                                 }
+                                match cd.style.num_format.as_deref() {
+                                    Some("currency_vnd") => fmt = fmt.set_num_format("#,##0 \"₫\""),
+                                    Some("percent") => fmt = fmt.set_num_format("0.0%"),
+                                    Some("number") => fmt = fmt.set_num_format("#,##0.00"),
+                                    Some("date_vn") => fmt = fmt.set_num_format("dd/mm/yyyy"),
+                                    Some("datetime_vn") => fmt = fmt.set_num_format("dd/mm/yyyy hh:mm"),
+                                    Some("time_vn") => fmt = fmt.set_num_format("hh:mm:ss"),
+                                    _ => {}
+                                }
                             }
                             let _ = ws.merge_range(
-                                r1.min(r2) as u32,
-                                c1.min(c2) as u16,
-                                r1.max(r2) as u32,
-                                c1.max(c2) as u16,
-                                text,
+                                min_r as u32,
+                                min_c as u16,
+                                max_r as u32,
+                                max_c as u16,
+                                "",
                                 &fmt,
                             );
+                            if let Some(cd) = top_cell {
+                                let raw = cd.raw.trim();
+                                if raw.starts_with('=') {
+                                    let _ = ws.write_formula_with_format(min_r as u32, min_c as u16, raw, &fmt);
+                                } else if let Ok(num) = raw.replace(',', "").parse::<f64>() {
+                                    let unsigned = raw.strip_prefix('-').or_else(|| raw.strip_prefix('+')).unwrap_or(raw);
+                                    let is_lz = unsigned.len() > 1 && unsigned.starts_with('0') && !unsigned.starts_with("0.");
+                                    if !is_lz && num.is_finite() {
+                                        let _ = ws.write_number_with_format(min_r as u32, min_c as u16, num, &fmt);
+                                    } else {
+                                        let _ = ws.write_string_with_format(min_r as u32, min_c as u16, &cd.raw, &fmt);
+                                    }
+                                } else if matches!(cd.style.num_format.as_deref(), Some("date_vn") | Some("datetime_vn") | Some("time_vn")) {
+                                    let serial_opt = match cd.style.num_format.as_deref() {
+                                        Some("time_vn") => parse_time_hms(raw).map(|(h, m, s)| (h as f64 * 3600.0 + m as f64 * 60.0 + s as f64) / 86_400.0),
+                                        Some("datetime_vn") => parse_date_strict(raw).map(|d| { let (h, m, s) = parse_time_hms(raw).unwrap_or((0, 0, 0)); date_hms_to_excel_serial(d, h, m, s) }),
+                                        _ => parse_date_strict(raw).map(|d| date_hms_to_excel_serial(d, 0, 0, 0)),
+                                    };
+                                    if let Some(serial) = serial_opt {
+                                        let _ = ws.write_number_with_format(min_r as u32, min_c as u16, serial, &fmt);
+                                    } else {
+                                        let _ = ws.write_string_with_format(min_r as u32, min_c as u16, &cd.raw, &fmt);
+                                    }
+                                } else {
+                                    let _ = ws.write_string_with_format(min_r as u32, min_c as u16, &cd.raw, &fmt);
+                                }
+                            }
                         }
                     }
                 }

@@ -1,4 +1,4 @@
-import { CellData, CellStyle, cellKey, colToLetter, SheetData } from "./sheetApi";
+import { CellData, CellStyle, cellKey, colToLetter, parseSheetNumber, SheetData } from "./sheetApi";
 
 export type MacroCategory = "format" | "clean" | "calc" | "template" | "util";
 
@@ -55,11 +55,7 @@ export function runSheetMacro(
 
   const getRaw = (r: number, c: number): string => next.cells[cellKey(r, c)]?.raw ?? "";
   const getDisplay = (r: number, c: number): string => next.cells[cellKey(r, c)]?.display ?? "";
-  const getNum = (r: number, c: number): number => {
-    const d = (getDisplay(r, c) || getRaw(r, c)).replace(/[^\d.-]/g, "");
-    const n = parseFloat(d);
-    return Number.isFinite(n) ? n : NaN;
-  };
+  const getNum = (r: number, c: number): number => parseSheetNumber(next.cells[cellKey(r, c)]);
   const setCell = (r: number, c: number, raw: string | number, style?: Partial<CellStyle>) => {
     if (r < 0 || c < 0) return;
     if (r >= next.rows) next.rows = r + 10;

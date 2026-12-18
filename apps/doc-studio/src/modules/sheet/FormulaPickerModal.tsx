@@ -43,7 +43,7 @@ export function FormulaPickerModal({
         <div className="modal-header">
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
             <FunctionSquare size={16} color="var(--accent)" />
-            {t(`Thư viện Hàm Excel (${FORMULA_CATALOG.length} hàm) — Ô ${activeCellKey}`, `Excel Formula Library (${FORMULA_CATALOG.length} functions) — Cell ${activeCellKey}`)}
+            {t(`Thư viện Hàm Bảng tính (${FORMULA_CATALOG.length} hàm) — Ô ${activeCellKey}`, `Spreadsheet Formula Library (${FORMULA_CATALOG.length} functions) — Cell ${activeCellKey}`)}
           </span>
           <button type="button" className="btn btn-icon" onClick={onClose}>
             <X size={16} />

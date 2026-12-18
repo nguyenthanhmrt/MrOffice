@@ -38,7 +38,7 @@ export function TemplateGalleryModal({ open, onSelect, onClose }: TemplateGaller
         <div className="modal-header">
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
             <LayoutTemplate size={16} color="var(--accent)" />
-            {t("Thư viện 100 Mẫu PowerPoint Chuyên Nghiệp (Có sẵn Hiệu ứng)", "100 Professional Animated PowerPoint Templates")}
+            {t("Thư viện 100 Mẫu Trình chiếu Chuyên Nghiệp (Có sẵn Hiệu ứng)", "100 Professional Animated Presentation Templates")}
           </span>
           <button type="button" className="btn btn-icon" onClick={onClose}>
             <X size={16} />

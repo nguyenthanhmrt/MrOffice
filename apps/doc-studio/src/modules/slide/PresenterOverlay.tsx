@@ -36,12 +36,25 @@ export function PresenterOverlay({ slides, startIndex, onExit }: PresenterOverla
       setScreenBlank("none");
       return;
     }
-    if (stepMode && revealCount < slide.elements.length) {
+    const elCount = slide?.elements?.length ?? 0;
+    if (stepMode && revealCount < elCount) {
       setRevealCount((c) => c + 1);
     } else {
-      setIdx((i) => Math.min(slides.length - 1, i + 1));
+      setIdx((i) => Math.min(Math.max(0, slides.length - 1), i + 1));
     }
-  }, [screenBlank, stepMode, revealCount, slide.elements.length, slides.length]);
+  }, [screenBlank, stepMode, revealCount, slide?.elements?.length, slides.length]);
+
+  const goBack = useCallback(() => {
+    if (screenBlank !== "none") {
+      setScreenBlank("none");
+      return;
+    }
+    if (stepMode && revealCount > 1) {
+      setRevealCount((c) => c - 1);
+    } else {
+      setIdx((i) => Math.max(0, i - 1));
+    }
+  }, [screenBlank, stepMode, revealCount]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -53,8 +66,7 @@ export function PresenterOverlay({ slides, startIndex, onExit }: PresenterOverla
         advance();
       } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
         e.preventDefault();
-        setScreenBlank("none");
-        setIdx((i) => Math.max(0, i - 1));
+        goBack();
       } else if (e.key.toLowerCase() === "b") {
         e.preventDefault();
         setScreenBlank((s) => (s === "black" ? "none" : "black"));

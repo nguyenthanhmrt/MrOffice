@@ -409,6 +409,23 @@ struct Evaluator<'a> {
     current_key: String,
 }
 
+fn parse_plain_sheet_num(raw: &str) -> Option<f64> {
+    let t = raw.trim();
+    if t.is_empty() {
+        return None;
+    }
+    // Preserve leading-zero identifiers like Vietnamese phone numbers ("0912345678") or codes ("0012")
+    let unsigned = t.strip_prefix('-').or_else(|| t.strip_prefix('+')).unwrap_or(t);
+    if unsigned.len() > 1 && unsigned.starts_with('0') && !unsigned.starts_with("0.") {
+        return None;
+    }
+    let cleaned = t.replace(',', "");
+    match cleaned.parse::<f64>() {
+        Ok(n) if n.is_finite() => Some(n),
+        _ => None,
+    }
+}
+
 impl<'a> Evaluator<'a> {
     fn eval_external_cell(&mut self, sheet_name: &str, key: &str) -> Val {
         let Some(sheets) = self.all_sheets else {
@@ -446,7 +463,7 @@ impl<'a> Evaluator<'a> {
                         }
                         Err(e) => Val::Err(e),
                     }
-                } else if let Ok(n) = raw.replace(',', "").parse::<f64>() {
+                } else if let Some(n) = parse_plain_sheet_num(raw) {
                     Val::Num(n)
                 } else if raw.eq_ignore_ascii_case("true") {
                     Val::Bool(true)
@@ -483,10 +500,11 @@ impl<'a> Evaluator<'a> {
 
     fn eval_cell(&mut self, key: &str) -> Val {
         let up = key.to_uppercase();
-        if let Some(v) = self.cache.get(&up) {
+        let cache_key = format!("{}!{}", self.sheet.name.to_uppercase(), up);
+        if let Some(v) = self.cache.get(&cache_key) {
             return v.clone();
         }
-        if !self.visiting.insert(up.clone()) {
+        if !self.visiting.insert(cache_key.clone()) {
             return Val::Err("#CYCLE!".to_string());
         }
         let prev_key = std::mem::replace(&mut self.current_key, up.clone());
@@ -509,7 +527,7 @@ impl<'a> Evaluator<'a> {
                         }
                         Err(e) => Val::Err(e),
                     }
-                } else if let Ok(n) = raw.replace(',', "").parse::<f64>() {
+                } else if let Some(n) = parse_plain_sheet_num(raw) {
                     Val::Num(n)
                 } else if raw.eq_ignore_ascii_case("true") {
                     Val::Bool(true)
@@ -521,8 +539,8 @@ impl<'a> Evaluator<'a> {
             }
         };
         self.current_key = prev_key;
-        self.visiting.remove(&up);
-        self.cache.insert(up, val.clone());
+        self.visiting.remove(&cache_key);
+        self.cache.insert(cache_key, val.clone());
         val
     }
 
@@ -1308,14 +1326,14 @@ impl<'a> Evaluator<'a> {
                 Val::Num((ns % 1_000_000.0) / 1_000_000.0)
             }
             "RANDBETWEEN" => {
-                let lo = match first_val(0).as_num() { Ok(v) => v.ceil() as i64, Err(e) => return Val::Err(e) };
-                let hi = match first_val(1).as_num() { Ok(v) => v.floor() as i64, Err(e) => return Val::Err(e) };
+                let lo = match first_val(0).as_num() { Ok(v) if v.is_finite() => v.ceil() as i64, Ok(_) => return Val::Err("#NUM!".to_string()), Err(e) => return Val::Err(e) };
+                let hi = match first_val(1).as_num() { Ok(v) if v.is_finite() => v.floor() as i64, Ok(_) => return Val::Err("#NUM!".to_string()), Err(e) => return Val::Err(e) };
                 if lo > hi {
                     Val::Err("#NUM!".to_string())
                 } else {
-                    let span = (hi - lo + 1) as u64;
-                    let ns = Local::now().timestamp_subsec_nanos() as u64;
-                    Val::Num((lo + (ns % span) as i64) as f64)
+                    let span = (hi as i128 - lo as i128 + 1).max(1) as u128;
+                    let ns = Local::now().timestamp_subsec_nanos() as u128;
+                    Val::Num((lo as i128 + (ns % span) as i128) as f64)
                 }
             }
             // Statistics
@@ -1474,16 +1492,15 @@ impl<'a> Evaluator<'a> {
                     0
                 };
                 let sub: String = hay.chars().skip(start_pos).collect();
-                let found = if name == "SEARCH" {
-                    sub.to_lowercase().find(&needle.to_lowercase())
+                let char_idx_opt = if name == "SEARCH" {
+                    let sub_low = sub.to_lowercase();
+                    let needle_low = needle.to_lowercase();
+                    sub_low.find(&needle_low).map(|b| sub_low[..b].chars().count())
                 } else {
-                    sub.find(&needle)
+                    sub.find(&needle).map(|b| sub[..b].chars().count())
                 };
-                match found {
-                    Some(byte_idx) => {
-                        let char_idx = sub[..byte_idx].chars().count();
-                        Val::Num((start_pos + char_idx + 1) as f64)
-                    }
+                match char_idx_opt {
+                    Some(char_idx) => Val::Num((start_pos + char_idx + 1) as f64),
                     None => Val::Err("#VALUE!".to_string()),
                 }
             }
@@ -1612,12 +1629,27 @@ impl<'a> Evaluator<'a> {
             "DATEDIF" => {
                 let d1 = match parse_date_arg(&first_val(0).as_text()) { Some(d) => d, None => return Val::Err("#VALUE!".to_string()) };
                 let d2 = match parse_date_arg(&first_val(1).as_text()) { Some(d) => d, None => return Val::Err("#VALUE!".to_string()) };
+                if d1 > d2 {
+                    return Val::Err("#NUM!".to_string());
+                }
                 let unit = first_val(2).as_text().trim().to_uppercase();
                 let days = (d2 - d1).num_days();
                 match unit.as_str() {
                     "D" => Val::Num(days as f64),
-                    "M" => Val::Num(((d2.year() - d1.year()) * 12 + (d2.month() as i32 - d1.month() as i32)) as f64),
-                    "Y" => Val::Num((d2.year() - d1.year()) as f64),
+                    "M" => {
+                        let mut months = (d2.year() - d1.year()) * 12 + (d2.month() as i32 - d1.month() as i32);
+                        if d2.day() < d1.day() {
+                            months -= 1;
+                        }
+                        Val::Num(months.max(0) as f64)
+                    }
+                    "Y" => {
+                        let mut years = d2.year() - d1.year();
+                        if (d2.month(), d2.day()) < (d1.month(), d1.day()) {
+                            years -= 1;
+                        }
+                        Val::Num(years.max(0) as f64)
+                    }
                     _ => Val::Err("#NUM!".to_string()),
                 }
             }
@@ -1826,9 +1858,11 @@ pub fn recalculate_sheet(sheet: &mut SheetData) {
         }
     }
 
+    let sheet_up = sheet.name.to_uppercase();
     for key in keys {
         if let Some(cell) = sheet.cells.get_mut(&key) {
-            if let Some(val) = cache.get(&key.to_uppercase()) {
+            let ck = format!("{}!{}", sheet_up, key.to_uppercase());
+            if let Some(val) = cache.get(&ck) {
                 cell.display = format_val_with_style(val, &cell.style);
             }
         }
@@ -1853,9 +1887,11 @@ pub fn recalculate_workbook(wb: &mut WorkbookData) {
                 eval.eval_cell(key);
             }
         }
+        let sheet_up = sheet.name.to_uppercase();
         for key in keys {
             if let Some(cell) = sheet.cells.get_mut(&key) {
-                if let Some(val) = cache.get(&key.to_uppercase()) {
+                let ck = format!("{}!{}", sheet_up, key.to_uppercase());
+                if let Some(val) = cache.get(&ck) {
                     cell.display = format_val_with_style(val, &cell.style);
                 }
             }

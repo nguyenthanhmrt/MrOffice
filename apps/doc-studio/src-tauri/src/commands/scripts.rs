@@ -28,12 +28,16 @@ pub async fn run_windows_vbs(code: String) -> Result<String, String> {
 
         #[cfg(target_os = "windows")]
         {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
             let tmp_dir = std::env::temp_dir();
             let stamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis())
+                .map(|d| d.as_nanos())
                 .unwrap_or(0);
-            let script_path = tmp_dir.join(format!("mroffice_macro_{stamp}.vbs"));
+            let pid = std::process::id();
+            let script_path = tmp_dir.join(format!("mroffice_macro_{pid}_{stamp}.vbs"));
 
             // Write UTF-16 LE with BOM so cscript.exe handles Vietnamese Unicode strings cleanly!
             let mut utf16_bytes = vec![0xFFu8, 0xFEu8];
@@ -46,6 +50,7 @@ pub async fn run_windows_vbs(code: String) -> Result<String, String> {
             let output = Command::new("cscript.exe")
                 .args(["//Nologo", "//B", "//T:15", "//U"])
                 .arg(&script_path)
+                .creation_flags(CREATE_NO_WINDOW)
                 .output();
 
             let _ = fs::remove_file(&script_path);

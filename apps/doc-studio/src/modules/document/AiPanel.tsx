@@ -95,7 +95,7 @@ export function AiPanel({ open, editor, onClose }: AiPanelProps) {
     }
   };
 
-  const preset = AI_PROVIDERS[config.provider];
+  const preset = AI_PROVIDERS[config.provider] ?? AI_PROVIDERS.gemini;
 
   return (
     <aside

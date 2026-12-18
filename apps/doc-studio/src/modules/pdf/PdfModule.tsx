@@ -22,12 +22,14 @@ import { PdfDirectEditorModal } from "./PdfDirectEditorModal";
 import { useT } from "../../lib/i18n";
 
 interface PdfModuleProps {
+  active?: boolean;
   externalFilePath: string | null;
   onExternalFileConsumed: () => void;
   onRecordRecent: (path: string) => void;
 }
 
 export function PdfModule({
+  active = true,
   externalFilePath,
   onExternalFileConsumed,
   onRecordRecent,
@@ -69,9 +71,9 @@ export function PdfModule({
     }
   }, [externalFilePath, loadPdfFromPath, onExternalFileConsumed]);
 
-  // Keyboard page flipping when viewing PDF
+  // Keyboard page flipping ONLY when PDF module is active
   useEffect(() => {
-    if (!pdfBytes || directEditorOpen) return;
+    if (!active || !pdfBytes || directEditorOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (document.activeElement?.tagName === "INPUT" || document.activeElement?.tagName === "TEXTAREA") return;
       if (e.key === "ArrowRight" || e.key === "PageDown") {
@@ -82,7 +84,7 @@ export function PdfModule({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [pdfBytes, directEditorOpen, pageCount]);
+  }, [active, pdfBytes, directEditorOpen, pageCount]);
 
   const handleOpenPdf = async () => {
     const selected = await open({
@@ -101,8 +103,8 @@ export function PdfModule({
       filters: [{ name: "Ảnh PNG", extensions: ["png"] }],
     });
     if (!out) return;
+    const loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice() });
     try {
-      const loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice() });
       const pdf = await loadingTask.promise;
       const page = await pdf.getPage(pageNum);
       const vp = page.getViewport({ scale: 2.0 });
@@ -119,6 +121,8 @@ export function PdfModule({
       });
     } catch (err) {
       await message(String(err), { title: "Lỗi xuất ảnh PNG", kind: "error" });
+    } finally {
+      loadingTask.destroy().catch(() => {});
     }
   };
 

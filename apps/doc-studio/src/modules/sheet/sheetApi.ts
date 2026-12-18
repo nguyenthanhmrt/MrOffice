@@ -66,6 +66,50 @@ export function cellKey(row: number, col: number): string {
   return `${colToLetter(col)}${row + 1}`;
 }
 
+/** Parses a sheet cell's numeric value accurately, handling Vietnamese thousands dots ("4.500.000 ₫"),
+ *  percentages ("12.5%"), and excluding dates/times ("18/12/2026", "09:30:00"). */
+export function parseSheetNumber(cell?: CellData | null): number {
+  if (!cell) return NaN;
+  const fmt = cell.style?.num_format;
+  if (fmt === "date_vn" || fmt === "datetime_vn" || fmt === "time_vn") return NaN;
+  const raw = (cell.raw ?? "").trim();
+  // Prefer raw for non-formula plain numbers (exact, unaffected by display separators)
+  if (raw && !raw.startsWith("=") && !/[/:]/.test(raw)) {
+    const cleanedRaw = raw.replace(/,/g, "");
+    if (/^-?\d+(\.\d+)?$/.test(cleanedRaw)) {
+      const n = Number(cleanedRaw);
+      if (Number.isFinite(n)) return n;
+    }
+  }
+  const disp = (cell.display ?? "").trim();
+  if (!disp || /[/:]/.test(disp)) return NaN;
+  if (fmt === "currency_vnd" || disp.includes("₫")) {
+    // Vietnamese currency uses '.' for thousands and ',' for decimals: "4.500.000 ₫" -> 4500000
+    const normalized = disp.replace(/[^\d.,-]/g, "").replace(/\./g, "").replace(",", ".");
+    const n = parseFloat(normalized);
+    return Number.isFinite(n) ? n : NaN;
+  }
+  if (fmt === "percent" || disp.endsWith("%")) {
+    const n = parseFloat(disp.replace(/[^\d.,-]/g, "").replace(/,/g, ""));
+    return Number.isFinite(n) ? n / 100 : NaN;
+  }
+  // Standard formatted number: "1,234.56" or "4.500.000" (multiple dots => thousands sep)
+  const stripped = disp.replace(/[^\d.,-]/g, "");
+  if (!stripped) return NaN;
+  const dotCount = (stripped.match(/\./g) || []).length;
+  const commaCount = (stripped.match(/,/g) || []).length;
+  let normalized = stripped;
+  if (dotCount > 1 && commaCount === 0) {
+    normalized = stripped.replace(/\./g, "");
+  } else if (dotCount === 1 && commaCount === 0 && /\.\d{3}$/.test(stripped)) {
+    normalized = stripped.replace(/\./g, "");
+  } else {
+    normalized = stripped.replace(/,/g, "");
+  }
+  const n = parseFloat(normalized);
+  return Number.isFinite(n) ? n : NaN;
+}
+
 export function createSampleWorkbook(): WorkbookData {
   const hdr: CellStyle = { bold: true, italic: false, align: "center", bg: "#dcfce7", color: "#14532d" };
   const vnd: CellStyle = { bold: false, italic: false, align: "right", num_format: "currency_vnd" };

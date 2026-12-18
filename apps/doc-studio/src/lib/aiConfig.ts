@@ -152,7 +152,7 @@ export const AI_PROVIDERS: Record<AiProviderId, ProviderPreset> = {
     defaultModel: "",
     keyPlaceholder: "sk-...",
     supportsAudio: false,
-    needsKey: false,
+    needsKey: true,
     hasFreeTier: false,
     freeNote: "Nhập Base URL bất kỳ chuẩn OpenAI /v1 rồi bấm 'Cập nhật Model từ API'.",
     suggestedModels: [],

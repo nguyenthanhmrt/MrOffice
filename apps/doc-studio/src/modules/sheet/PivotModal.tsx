@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Table2, X } from "lucide-react";
-import { cellKey, colToLetter, SheetData } from "./sheetApi";
+import { cellKey, colToLetter, parseSheetNumber, SheetData } from "./sheetApi";
 import { useAppLang, useT } from "../../lib/i18n";
 
 interface PivotModalProps {
@@ -20,7 +20,7 @@ export function PivotModal({ open, sheet, onInsertPivotSheet, onClose }: PivotMo
 
   const headers = useMemo(() => {
     const out: Array<{ idx: number; label: string }> = [];
-    for (let c = 0; c < Math.min(sheet.cols, 16); c++) {
+    for (let c = 0; c < Math.min(sheet.cols, 26); c++) {
       const h = sheet.cells[cellKey(0, c)]?.display?.trim() || `${t("Cột", "Col")} ${colToLetter(c)}`;
       out.push({ idx: c, label: `${colToLetter(c)} — ${h}` });
     }
@@ -32,8 +32,7 @@ export function PivotModal({ open, sheet, onInsertPivotSheet, onClose }: PivotMo
     for (let r = 1; r < sheet.rows; r++) {
       const grp = sheet.cells[cellKey(r, groupCol)]?.display?.trim();
       if (!grp || grp.toLowerCase().startsWith("tổng") || grp.toLowerCase().startsWith("total")) continue;
-      const rawVal = sheet.cells[cellKey(r, valueCol)]?.display?.replace(/[^\d.-]/g, "") || "";
-      const num = parseFloat(rawVal);
+      const num = parseSheetNumber(sheet.cells[cellKey(r, valueCol)]);
       if (!map.has(grp)) map.set(grp, []);
       if (Number.isFinite(num)) map.get(grp)!.push(num);
     }

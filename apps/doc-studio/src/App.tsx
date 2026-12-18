@@ -447,6 +447,7 @@ export default function App() {
           {(visitedModes.pdf || mode === "pdf") && (
             <section className={`module-pane ${mode === "pdf" ? "" : "hidden"}`}>
               <PdfModule
+                active={mode === "pdf"}
                 externalFilePath={pendingPdfPath}
                 onExternalFileConsumed={() => setPendingPdfPath(null)}
                 onRecordRecent={(p) => handleRecordRecent(p, "pdf")}

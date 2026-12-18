@@ -100,10 +100,13 @@ export const LineHeight = Extension.create({
     return {
       setLineHeight:
         (lineHeight: string) =>
-        ({ commands }) =>
-          this.options.types.every((type: string) =>
-            commands.updateAttributes(type, { lineHeight })
-          ),
+        ({ commands }) => {
+          let applied = false;
+          for (const type of this.options.types as string[]) {
+            if (commands.updateAttributes(type, { lineHeight })) applied = true;
+          }
+          return applied;
+        },
     };
   },
 });
@@ -677,10 +680,13 @@ export const ParagraphSpacing = Extension.create({
     return {
       setParagraphSpacing:
         (before: string | null, after: string | null) =>
-        ({ commands }) =>
-          this.options.types.every((type: string) =>
-            commands.updateAttributes(type, { marginTop: before, marginBottom: after })
-          ),
+        ({ commands }) => {
+          let applied = false;
+          for (const type of this.options.types as string[]) {
+            if (commands.updateAttributes(type, { marginTop: before, marginBottom: after })) applied = true;
+          }
+          return applied;
+        },
     };
   },
 });

@@ -59,10 +59,16 @@ pub fn mail_merge_to_docx(
     fs::create_dir_all(output_dir)
         .map_err(|e| format!("Không thể tạo thư mục xuất '{}': {}", output_dir, e))?;
 
-    let prefix = if name_prefix.trim().is_empty() {
+    let sanitized_prefix: String = name_prefix
+        .trim()
+        .chars()
+        .filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        .collect::<String>()
+        .replace("..", "");
+    let prefix = if sanitized_prefix.trim().is_empty() {
         "van-ban"
     } else {
-        name_prefix.trim()
+        sanitized_prefix.trim()
     };
 
     let mut created_files = Vec::new();

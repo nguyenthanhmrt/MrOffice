@@ -145,8 +145,11 @@ pub fn check_github_update(
 }
 
 pub fn download_and_install_update(download_url: &str) -> Result<String, String> {
-    if !download_url.starts_with("https://") {
-        return Err("URL tải cập nhật không hợp lệ (chỉ chấp nhận https://).".to_string());
+    let allowed = download_url.starts_with("https://github.com/nguyenthanhmrt/MrOffice/")
+        || download_url.starts_with("https://objects.githubusercontent.com/")
+        || download_url.starts_with("https://release-assets.githubusercontent.com/");
+    if !allowed {
+        return Err("URL tải cập nhật không hợp lệ (chỉ chấp nhận nguồn phát hành chính thức GitHub của MrOffice).".to_string());
     }
 
     let current_exe = std::env::current_exe()

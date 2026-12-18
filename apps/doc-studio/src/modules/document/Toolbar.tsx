@@ -7,11 +7,14 @@ import {
   AlignRight,
   Bold,
   BookOpen,
+  CalendarDays,
   CheckCheck,
   CheckSquare,
   ChevronDown,
   ChevronUp,
+  ClipboardPaste,
   Code2,
+  Copy,
   Eraser,
   FileDown,
   FilePlus2,
@@ -41,6 +44,7 @@ import {
   Redo2,
   Ruler as RulerIcon,
   Save,
+  Scissors,
   Search,
   Sigma,
   Sparkles,
@@ -48,6 +52,7 @@ import {
   Subscript as SubIcon,
   Superscript as SupIcon,
   Table,
+  Trash2,
   Underline,
   Undo2,
   Volume2,
@@ -57,20 +62,30 @@ import {
 import { PageSetup } from "../../lib/tauriApi";
 import { UI_TEXT, useAppLang } from "../../lib/i18n";
 
-type RibbonTab = "home" | "insert" | "layout" | "review";
+type RibbonTab = "home" | "insert" | "layout" | "table" | "review" | "view";
 
 const FONTS = [
   "Times New Roman",
   "Arial",
   "Calibri",
-  "Segoe UI",
   "Cambria",
-  "Georgia",
   "Tahoma",
+  "Segoe UI",
+  "Verdana",
+  "Georgia",
+  "Palatino Linotype",
+  "Book Antiqua",
+  "Trebuchet MS",
+  "Garamond",
+  "Lucida Sans Unicode",
+  "Consolas",
   "Courier New",
 ];
 
-const FONT_SIZES = ["8pt", "9pt", "10pt", "11pt", "12pt", "13pt", "14pt", "16pt", "18pt", "20pt", "24pt", "28pt", "36pt", "48pt"];
+const FONT_SIZES = [
+  "8pt", "9pt", "10pt", "10.5pt", "11pt", "12pt", "13pt", "14pt", "15pt",
+  "16pt", "18pt", "20pt", "22pt", "24pt", "26pt", "28pt", "32pt", "36pt", "48pt", "72pt",
+];
 
 const SPECIAL_CHARS = [
   "±", "×", "÷", "≤", "≥", "≠", "≈", "°",
@@ -157,22 +172,97 @@ export function Toolbar({
   const [collapsed, setCollapsed] = useState(false);
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
   const [symbolsOpen, setSymbolsOpen] = useState(false);
+  const [symbolsAnchor, setSymbolsAnchor] = useState<{ top: number; left: number }>({ top: 120, left: 120 });
+  const [tablePickerOpen, setTablePickerOpen] = useState(false);
+  const [tableAnchor, setTableAnchor] = useState<{ top: number; left: number }>({ top: 120, left: 120 });
+  const [hoverTable, setHoverTable] = useState<{ r: number; c: number }>({ r: 4, c: 4 });
+  const [customRows, setCustomRows] = useState(6);
+  const [customCols, setCustomCols] = useState(5);
+  const [tableHeaderRow, setTableHeaderRow] = useState(true);
   const fileMenuRef = useRef<HTMLDivElement | null>(null);
+  const tablePickerRef = useRef<HTMLDivElement | null>(null);
+  const tableBtnRef = useRef<HTMLButtonElement | null>(null);
+  const symbolsRef = useRef<HTMLDivElement | null>(null);
+  const symbolsBtnRef = useRef<HTMLButtonElement | null>(null);
   const [lang] = useAppLang();
   const t = UI_TEXT[lang];
 
   useEffect(() => {
-    if (!fileMenuOpen) return;
+    if (!fileMenuOpen && !tablePickerOpen && !symbolsOpen) return;
     const onOutside = (e: MouseEvent) => {
-      if (fileMenuRef.current && !fileMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (fileMenuOpen && fileMenuRef.current && !fileMenuRef.current.contains(target)) {
         setFileMenuOpen(false);
+      }
+      if (tablePickerOpen && tablePickerRef.current && !tablePickerRef.current.contains(target)) {
+        setTablePickerOpen(false);
+      }
+      if (symbolsOpen && symbolsRef.current && !symbolsRef.current.contains(target)) {
+        setSymbolsOpen(false);
       }
     };
     window.addEventListener("mousedown", onOutside);
     return () => window.removeEventListener("mousedown", onOutside);
-  }, [fileMenuOpen]);
+  }, [fileMenuOpen, tablePickerOpen, symbolsOpen]);
 
   if (!editor) return null;
+
+  const isInTable = editor.isActive("table");
+
+  const insertCustomTable = (rows: number, cols: number) => {
+    const r = Math.max(1, Math.min(100, Math.round(rows) || 3));
+    const c = Math.max(1, Math.min(25, Math.round(cols) || 3));
+    editor.chain().focus().insertTable({ rows: r, cols: c, withHeaderRow: tableHeaderRow }).run();
+    setTablePickerOpen(false);
+    setTab("table");
+  };
+
+  const insertVnDate = (formal: boolean) => {
+    const now = new Date();
+    const d = String(now.getDate()).padStart(2, "0");
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const y = now.getFullYear();
+    const text = formal ? `ngày ${d} tháng ${m} năm ${y}` : `${d}/${m}/${y}`;
+    editor.chain().focus().insertContent(text).run();
+  };
+
+  const insertVnQuocHieu = () => {
+    editor
+      .chain()
+      .focus()
+      .insertContent(
+        `<p style="text-align: center;"><strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong></p>` +
+        `<p style="text-align: center;"><strong><u>Độc lập - Tự do - Hạnh phúc</u></strong></p>` +
+        `<p style="text-align: right;"><em>……, ngày ${String(new Date().getDate()).padStart(2, "0")} tháng ${String(new Date().getMonth() + 1).padStart(2, "0")} năm ${new Date().getFullYear()}</em></p><p></p>`
+      )
+      .run();
+  };
+
+  const insertSignBlock = () => {
+    editor
+      .chain()
+      .focus()
+      .insertContent(
+        `<table><tbody><tr>` +
+        `<td style="text-align:center;"><p><strong>NGƯỜI LẬP BIỂU</strong></p><p><em>(Ký, ghi rõ họ tên)</em></p><p></p><p></p></td>` +
+        `<td style="text-align:center;"><p><strong>THỦ TRƯỞNG ĐƠN VỊ</strong></p><p><em>(Ký, ghi rõ họ tên, đóng dấu)</em></p><p></p><p></p></td>` +
+        `</tr></tbody></table><p></p>`
+      )
+      .run();
+  };
+
+  const applyNd30Standard = () => {
+    editor.chain().focus().selectAll().setFontFamily("Times New Roman").setFontSize("13pt").setLineHeight("1.5").run();
+    onPageSetupChange({
+      ...pageSetup,
+      paper_size: "A4",
+      orientation: "portrait",
+      margin_top_mm: 20,
+      margin_bottom_mm: 20,
+      margin_left_mm: 30,
+      margin_right_mm: 15,
+    });
+  };
 
   const headingValue = editor.isActive("heading", { level: 1 })
     ? "1"
@@ -183,7 +273,7 @@ export function Toolbar({
     : "0";
 
   const currentFont = (editor.getAttributes("textStyle").fontFamily as string) || "";
-  const currentSize = (editor.getAttributes("textStyle").fontSize as string) || "12pt";
+  const currentSize = (editor.getAttributes("textStyle").fontSize as string) || "13pt";
 
   const stepFontSize = (delta: number) => {
     const curNum = parseFloat(currentSize) || 12;
@@ -259,7 +349,9 @@ export function Toolbar({
               ["home", t.tabHome],
               ["insert", t.tabInsert],
               ["layout", t.tabLayout],
+              ["table", lang === "en" ? (isInTable ? "Table ●" : "Table") : (isInTable ? "Bảng ●" : "Bảng")],
               ["review", t.tabReview],
+              ["view", lang === "en" ? "View" : "Xem"],
             ] as Array<[RibbonTab, string]>
           ).map(([key, label]) => (
             <button
@@ -340,23 +432,47 @@ export function Toolbar({
       {/* Row 2: Grouped Ribbon Body */}
       {!collapsed && tab === "home" && (
         <div className="ribbon-body">
-          {/* Group 1: Thao tác */}
+          {/* Group 1: Bảng tạm & Thao tác */}
           <div className="ribbon-group">
             <div className="ribbon-group-content">
               <div className="ribbon-row">
-                <button type="button" className="btn btn-icon ribbon-icon-sm" onClick={() => editor.chain().focus().undo().run()} disabled={!editor.can().undo()} title="Hoàn tác (Ctrl+Z)">
+                <button type="button" className="btn btn-icon ribbon-icon-sm" onClick={() => editor.chain().focus().undo().run()} disabled={!editor.can().undo()} title={lang === "en" ? "Undo (Ctrl+Z)" : "Hoàn tác (Ctrl+Z)"}>
                   <Undo2 size={14} />
                 </button>
-                <button type="button" className="btn btn-icon ribbon-icon-sm" onClick={() => editor.chain().focus().redo().run()} disabled={!editor.can().redo()} title="Làm lại (Ctrl+Y)">
+                <button type="button" className="btn btn-icon ribbon-icon-sm" onClick={() => editor.chain().focus().redo().run()} disabled={!editor.can().redo()} title={lang === "en" ? "Redo (Ctrl+Y)" : "Làm lại (Ctrl+Y)"}>
                   <Redo2 size={14} />
+                </button>
+                <button type="button" className="btn btn-icon ribbon-icon-sm" onClick={() => document.execCommand("cut")} title={lang === "en" ? "Cut (Ctrl+X)" : "Cắt (Ctrl+X)"}>
+                  <Scissors size={13} />
+                </button>
+                <button type="button" className="btn btn-icon ribbon-icon-sm" onClick={() => document.execCommand("copy")} title={lang === "en" ? "Copy (Ctrl+C)" : "Sao chép (Ctrl+C)"}>
+                  <Copy size={13} />
                 </button>
               </div>
               <div className="ribbon-row">
-                <button type="button" className={`btn btn-icon ribbon-icon-sm ${formatPainterActive ? "active" : ""}`} onClick={onToggleFormatPainter} title="Sao chép định dạng (Format Painter)">
+                <button
+                  type="button"
+                  className="btn btn-icon ribbon-icon-sm"
+                  onClick={async () => {
+                    try {
+                      const txt = await navigator.clipboard.readText();
+                      if (txt) editor.chain().focus().insertContent(txt).run();
+                    } catch {
+                      document.execCommand("paste");
+                    }
+                  }}
+                  title={lang === "en" ? "Paste (Ctrl+V)" : "Dán (Ctrl+V)"}
+                >
+                  <ClipboardPaste size={13} />
+                </button>
+                <button type="button" className={`btn btn-icon ribbon-icon-sm ${formatPainterActive ? "active" : ""}`} onClick={onToggleFormatPainter} title={lang === "en" ? "Format Painter" : "Sao chép định dạng (Format Painter)"}>
                   <Paintbrush size={14} />
                 </button>
-                <button type="button" className="btn btn-icon ribbon-icon-sm" onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()} title="Xóa toàn bộ định dạng">
+                <button type="button" className="btn btn-icon ribbon-icon-sm" onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()} title={lang === "en" ? "Clear Formatting" : "Xóa toàn bộ định dạng"}>
                   <Eraser size={14} />
+                </button>
+                <button type="button" className="btn ribbon-btn-sm" style={{ padding: "0 5px", fontSize: 11 }} onClick={() => editor.chain().focus().selectAll().run()} title={lang === "en" ? "Select All (Ctrl+A)" : "Chọn tất cả (Ctrl+A)"}>
+                  All
                 </button>
               </div>
             </div>
@@ -369,26 +485,27 @@ export function Toolbar({
               <div className="ribbon-row">
                 <select
                   className="input-field"
-                  style={{ padding: "2px 6px", height: 27, width: 132, fontSize: 12 }}
+                  style={{ padding: "2px 6px", height: 27, width: 152, fontSize: 12, fontFamily: currentFont || "Times New Roman" }}
                   value={currentFont}
                   onChange={(e) => {
                     if (!e.target.value) editor.chain().focus().unsetFontFamily().run();
                     else editor.chain().focus().setFontFamily(e.target.value).run();
                   }}
-                  title="Phông chữ"
+                  title={lang === "en" ? "Font Family" : "Phông chữ (chuẩn Tiếng Việt)"}
                 >
-                  <option value="">{lang === "en" ? "Default Font" : "Mặc định"}</option>
+                  <option value="">{lang === "en" ? "Times New Roman (Default)" : "Times New Roman (Mặc định)"}</option>
                   {FONTS.map((f) => (
-                    <option key={f} value={f}>{f}</option>
+                    <option key={f} value={f} style={{ fontFamily: f }}>{f}</option>
                   ))}
                 </select>
                 <select
                   className="input-field"
-                  style={{ padding: "2px 4px", height: 27, width: 64, fontSize: 12 }}
-                  value={FONT_SIZES.includes(currentSize) ? currentSize : "12pt"}
+                  style={{ padding: "2px 4px", height: 27, width: 68, fontSize: 12 }}
+                  value={currentSize}
                   onChange={(e) => editor.chain().focus().setFontSize(e.target.value).run()}
-                  title="Cỡ chữ"
+                  title={lang === "en" ? "Font Size" : "Cỡ chữ"}
                 >
+                  {!FONT_SIZES.includes(currentSize) && <option value={currentSize}>{currentSize}</option>}
                   {FONT_SIZES.map((s) => (
                     <option key={s} value={s}>{s}</option>
                   ))}
@@ -537,8 +654,11 @@ export function Toolbar({
                 </button>
               </div>
               <div className="ribbon-row">
-                <button type="button" className="btn btn-primary ribbon-btn-sm" style={{ width: "100%" }} onClick={onOpenStylePresets}>
+                <button type="button" className="btn btn-primary ribbon-btn-sm" onClick={onOpenStylePresets}>
                   {t.stylePresetsBtn}
+                </button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={applyNd30Standard} title={lang === "en" ? "Vietnamese Admin Standard (Times New Roman 13pt, A4, 30/15/20/20mm)" : "Chuẩn Nghị định 30 (Times New Roman 13pt, giãn dòng 1.5, lề 30/15/20/20mm)"}>
+                  NĐ30
                 </button>
               </div>
             </div>
@@ -551,13 +671,93 @@ export function Toolbar({
         <div className="ribbon-body">
           <div className="ribbon-group">
             <div className="ribbon-group-content">
-              <div className="ribbon-row">
-                <button type="button" className="btn ribbon-btn-sm" onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}>
-                  <Table size={13} /> {lang === "en" ? "Table 3×3" : "Bảng 3×3"}
+              <div className="ribbon-row" ref={tablePickerRef}>
+                <button
+                  ref={tableBtnRef}
+                  type="button"
+                  className={`btn ribbon-btn-sm ${tablePickerOpen ? "btn-primary" : ""}`}
+                  style={{ width: "100%" }}
+                  onClick={() => {
+                    if (!tablePickerOpen && tableBtnRef.current) {
+                      const rect = tableBtnRef.current.getBoundingClientRect();
+                      setTableAnchor({ top: rect.bottom + 6, left: Math.min(rect.left, window.innerWidth - 295) });
+                    }
+                    setTablePickerOpen((v) => !v);
+                  }}
+                  title={lang === "en" ? "Insert Table (hover grid or custom rows × cols)" : "Chèn bảng tùy chọn số hàng × cột (tối đa 100×25)"}
+                >
+                  <Table size={13} /> {lang === "en" ? "Insert Table ▾" : "Chèn Bảng ▾"}
                 </button>
-                <button type="button" className="btn ribbon-btn-sm" onClick={() => editor.chain().focus().insertTable({ rows: 5, cols: 4, withHeaderRow: true }).run()}>
-                  <Table size={13} /> {lang === "en" ? "Table 5×4" : "Bảng 5×4"}
-                </button>
+                {tablePickerOpen && (
+                  <div
+                    style={{
+                      position: "fixed",
+                      top: tableAnchor.top,
+                      left: tableAnchor.left,
+                      padding: 14,
+                      background: "var(--bg-surface)",
+                      border: "1px solid var(--border)",
+                      borderRadius: 12,
+                      boxShadow: "0 18px 44px rgba(15, 23, 42, 0.28)",
+                      zIndex: 1500,
+                      width: 280,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 10,
+                    }}
+                  >
+                    <div style={{ fontSize: 12.5, fontWeight: 700, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <span style={{ color: "var(--accent)" }}>
+                        {lang === "en" ? `Table ${hoverTable.r} × ${hoverTable.c}` : `Bảng ${hoverTable.r} hàng × ${hoverTable.c} cột`}
+                      </span>
+                      <span style={{ fontSize: 11, color: "var(--text-muted)" }}>{lang === "en" ? "Click to insert" : "Bấm để chèn"}</span>
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(10, 22px)", gap: 3, justifyContent: "center" }}>
+                      {Array.from({ length: 10 }, (_, ri) =>
+                        Array.from({ length: 10 }, (_, ci) => {
+                          const active = ri < hoverTable.r && ci < hoverTable.c;
+                          return (
+                            <div
+                              key={`${ri}-${ci}`}
+                              onMouseEnter={() => { setHoverTable({ r: ri + 1, c: ci + 1 }); setCustomRows(ri + 1); setCustomCols(ci + 1); }}
+                              onClick={() => insertCustomTable(ri + 1, ci + 1)}
+                              style={{
+                                width: 22,
+                                height: 22,
+                                borderRadius: 3,
+                                border: active ? "1.5px solid var(--accent)" : "1px solid var(--border)",
+                                background: active ? "rgba(37, 99, 235, 0.22)" : "var(--bg-surface-2)",
+                                cursor: "pointer",
+                              }}
+                            />
+                          );
+                        })
+                      )}
+                    </div>
+                    <div style={{ borderTop: "1px solid var(--border)", paddingTop: 9, display: "flex", flexDirection: "column", gap: 7 }}>
+                      <div style={{ fontSize: 11.5, fontWeight: 600, color: "var(--text-secondary)" }}>
+                        {lang === "en" ? "Custom size (up to 100×25):" : "Hoặc nhập số hàng × cột bất kỳ (tới 100×25):"}
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                        <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12 }}>
+                          {lang === "en" ? "Rows:" : "Hàng:"}
+                          <input type="number" min={1} max={100} className="input-field" style={{ width: 62, height: 28, fontSize: 12.5 }} value={customRows} onChange={(e) => setCustomRows(Number(e.target.value) || 1)} />
+                        </label>
+                        <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12 }}>
+                          {lang === "en" ? "Cols:" : "Cột:"}
+                          <input type="number" min={1} max={25} className="input-field" style={{ width: 62, height: 28, fontSize: 12.5 }} value={customCols} onChange={(e) => setCustomCols(Number(e.target.value) || 1)} />
+                        </label>
+                      </div>
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, cursor: "pointer" }}>
+                        <input type="checkbox" checked={tableHeaderRow} onChange={(e) => setTableHeaderRow(e.target.checked)} />
+                        {lang === "en" ? "Include header row" : "Có hàng tiêu đề in đậm (Header)"}
+                      </label>
+                      <button type="button" className="btn btn-primary" style={{ justifyContent: "center", height: 30, fontSize: 12.5 }} onClick={() => insertCustomTable(customRows, customCols)}>
+                        <Table size={14} /> {lang === "en" ? `Insert ${customRows}×${customCols} Table` : `Chèn bảng ${customRows} × ${customCols}`}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
               <div className="ribbon-row">
                 <button type="button" className="btn btn-primary ribbon-btn-sm" style={{ width: "100%" }} onClick={onInsertImage}>
@@ -566,6 +766,28 @@ export function Toolbar({
               </div>
             </div>
             <div className="ribbon-group-label">{t.grpTablesMedia}</div>
+          </div>
+
+          <div className="ribbon-group">
+            <div className="ribbon-group-content">
+              <div className="ribbon-row">
+                <button type="button" className="btn ribbon-btn-sm" onClick={insertVnQuocHieu} title={lang === "en" ? "Insert Vietnamese Formal Header" : "Chèn Quốc hiệu & Tiêu ngữ chuẩn Nghị định 30"}>
+                  🇻🇳 {lang === "en" ? "VN Header" : "Quốc hiệu"}
+                </button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={insertSignBlock} title={lang === "en" ? "Insert 2-Column Signature Block" : "Chèn khung ký tên 2 cột (Người lập / Thủ trưởng)"}>
+                  ✍️ {lang === "en" ? "Sign Block" : "Khung ký"}
+                </button>
+              </div>
+              <div className="ribbon-row">
+                <button type="button" className="btn ribbon-btn-sm" onClick={() => insertVnDate(true)} title={lang === "en" ? "Insert formal date" : "Chèn ngày tháng năm bằng chữ"}>
+                  <CalendarDays size={13} /> {lang === "en" ? "Date (Long)" : "Ngày tháng"}
+                </button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={() => insertVnDate(false)} title="dd/mm/yyyy">
+                  dd/mm/yyyy
+                </button>
+              </div>
+            </div>
+            <div className="ribbon-group-label">{lang === "en" ? "Office Blocks" : "Văn bản HC"}</div>
           </div>
 
           <div className="ribbon-group">
@@ -632,25 +854,37 @@ export function Toolbar({
                   <Minus size={13} /> {t.hrLine}
                 </button>
               </div>
-              <div className="ribbon-row" style={{ position: "relative" }}>
-                <button type="button" className="btn ribbon-btn-sm" style={{ width: "100%" }} onClick={() => setSymbolsOpen((v) => !v)}>
+              <div className="ribbon-row" ref={symbolsRef}>
+                <button
+                  ref={symbolsBtnRef}
+                  type="button"
+                  className={`btn ribbon-btn-sm ${symbolsOpen ? "btn-primary" : ""}`}
+                  style={{ width: "100%" }}
+                  onClick={() => {
+                    if (!symbolsOpen && symbolsBtnRef.current) {
+                      const rect = symbolsBtnRef.current.getBoundingClientRect();
+                      setSymbolsAnchor({ top: rect.bottom + 6, left: Math.min(rect.left, window.innerWidth - 295) });
+                    }
+                    setSymbolsOpen((v) => !v);
+                  }}
+                >
                   {t.specialChars}
                 </button>
                 {symbolsOpen && (
                   <div
                     style={{
-                      position: "absolute",
-                      top: 32,
-                      left: 0,
-                      padding: 8,
+                      position: "fixed",
+                      top: symbolsAnchor.top,
+                      left: symbolsAnchor.left,
+                      padding: 10,
                       background: "var(--bg-surface)",
                       border: "1px solid var(--border)",
-                      borderRadius: 8,
-                      boxShadow: "0 10px 26px rgba(0,0,0,0.2)",
+                      borderRadius: 10,
+                      boxShadow: "0 14px 36px rgba(15, 23, 42, 0.25)",
                       display: "grid",
                       gridTemplateColumns: "repeat(8, 30px)",
                       gap: 4,
-                      zIndex: 80,
+                      zIndex: 1500,
                     }}
                   >
                     {SPECIAL_CHARS.map((sym) => (
@@ -707,16 +941,28 @@ export function Toolbar({
                 <select
                   className="input-field"
                   style={{ padding: "2px 6px", height: 27, fontSize: 12 }}
-                  value={pageSetup.margin_left_mm}
+                  value={
+                    pageSetup.margin_left_mm === 30 && pageSetup.margin_right_mm === 15
+                      ? "nd30"
+                      : String(pageSetup.margin_left_mm)
+                  }
                   onChange={(e) => {
-                    const mm = Number(e.target.value);
-                    onPageSetupChange({ ...pageSetup, margin_top_mm: mm, margin_right_mm: mm, margin_bottom_mm: mm, margin_left_mm: mm });
+                    if (e.target.value === "nd30") {
+                      onPageSetupChange({ ...pageSetup, margin_top_mm: 20, margin_bottom_mm: 20, margin_left_mm: 30, margin_right_mm: 15 });
+                    } else {
+                      const mm = Number(e.target.value);
+                      onPageSetupChange({ ...pageSetup, margin_top_mm: mm, margin_right_mm: mm, margin_bottom_mm: mm, margin_left_mm: mm });
+                    }
                   }}
-                  title="Margins"
+                  title={lang === "en" ? "Page Margins" : "Căn lề trang"}
                 >
-                  <option value={12}>{lang === "en" ? "Narrow (12mm)" : "Lề hẹp (12mm)"}</option>
-                  <option value={20}>{lang === "en" ? "Normal (20mm)" : "Lề chuẩn (20mm)"}</option>
-                  <option value={30}>{lang === "en" ? "Wide (30mm)" : "Lề rộng (30mm)"}</option>
+                  <option value="nd30">{lang === "en" ? "VN Decree 30 (30/15/20mm)" : "Chuẩn NĐ30 (30/15/20mm)"}</option>
+                  <option value="12">{lang === "en" ? "Narrow (12mm)" : "Lề hẹp (12mm)"}</option>
+                  <option value="20">{lang === "en" ? "Normal (20mm)" : "Lề chuẩn (20mm)"}</option>
+                  <option value="30">{lang === "en" ? "Wide (30mm)" : "Lề rộng (30mm)"}</option>
+                  {!["12", "20", "30"].includes(String(pageSetup.margin_left_mm)) && !(pageSetup.margin_left_mm === 30 && pageSetup.margin_right_mm === 15) && (
+                    <option value={String(pageSetup.margin_left_mm)}>{lang === "en" ? `Custom (${pageSetup.margin_left_mm}mm)` : `Tùy chỉnh (${pageSetup.margin_left_mm}mm)`}</option>
+                  )}
                 </select>
                 <button type="button" className={`btn ribbon-btn-sm ${showRuler ? "active" : ""}`} onClick={onToggleRuler}>
                   <RulerIcon size={13} /> {t.ruler}
@@ -824,6 +1070,76 @@ export function Toolbar({
         </div>
       )}
 
+      {!collapsed && tab === "table" && (
+        <div className="ribbon-body">
+          <div className="ribbon-group">
+            <div className="ribbon-group-content">
+              <div className="ribbon-row">
+                <button type="button" className="btn ribbon-btn-sm" onClick={() => editor.chain().focus().addRowBefore().run()} disabled={!isInTable}>
+                  + {lang === "en" ? "Row Above" : "Thêm dòng trên"}
+                </button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={() => editor.chain().focus().addRowAfter().run()} disabled={!isInTable}>
+                  + {lang === "en" ? "Row Below" : "Thêm dòng dưới"}
+                </button>
+              </div>
+              <div className="ribbon-row">
+                <button type="button" className="btn ribbon-btn-sm" onClick={() => editor.chain().focus().addColumnBefore().run()} disabled={!isInTable}>
+                  + {lang === "en" ? "Col Left" : "Thêm cột trái"}
+                </button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={() => editor.chain().focus().addColumnAfter().run()} disabled={!isInTable}>
+                  + {lang === "en" ? "Col Right" : "Thêm cột phải"}
+                </button>
+              </div>
+            </div>
+            <div className="ribbon-group-label">{lang === "en" ? "Insert Rows & Cols" : "Thêm Hàng / Cột"}</div>
+          </div>
+
+          <div className="ribbon-group">
+            <div className="ribbon-group-content">
+              <div className="ribbon-row">
+                <button type="button" className="btn ribbon-btn-sm" style={{ color: "var(--danger)" }} onClick={() => editor.chain().focus().deleteRow().run()} disabled={!isInTable}>
+                  − {lang === "en" ? "Delete Row" : "Xóa dòng"}
+                </button>
+                <button type="button" className="btn ribbon-btn-sm" style={{ color: "var(--danger)" }} onClick={() => editor.chain().focus().deleteColumn().run()} disabled={!isInTable}>
+                  − {lang === "en" ? "Delete Col" : "Xóa cột"}
+                </button>
+              </div>
+              <div className="ribbon-row">
+                <button type="button" className="btn ribbon-btn-sm" style={{ width: "100%", color: "var(--danger)" }} onClick={() => editor.chain().focus().deleteTable().run()} disabled={!isInTable}>
+                  <Trash2 size={13} /> {lang === "en" ? "Delete Entire Table" : "Xóa toàn bộ bảng"}
+                </button>
+              </div>
+            </div>
+            <div className="ribbon-group-label">{lang === "en" ? "Delete" : "Xóa"}</div>
+          </div>
+
+          <div className="ribbon-group">
+            <div className="ribbon-group-content">
+              <div className="ribbon-row">
+                <button type="button" className="btn ribbon-btn-sm" onClick={() => editor.chain().focus().mergeCells().run()} disabled={!isInTable}>
+                  {lang === "en" ? "Merge Cells" : "Gộp ô (Merge)"}
+                </button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={() => editor.chain().focus().splitCell().run()} disabled={!isInTable}>
+                  {lang === "en" ? "Split Cell" : "Tách ô (Split)"}
+                </button>
+              </div>
+              <div className="ribbon-row">
+                <button type="button" className="btn ribbon-btn-sm" style={{ width: "100%" }} onClick={() => editor.chain().focus().toggleHeaderRow().run()} disabled={!isInTable}>
+                  {lang === "en" ? "Toggle Header Row" : "Bật / Tắt hàng tiêu đề"}
+                </button>
+              </div>
+            </div>
+            <div className="ribbon-group-label">{lang === "en" ? "Merge & Header" : "Gộp ô & Tiêu đề"}</div>
+          </div>
+
+          {!isInTable && (
+            <div style={{ display: "flex", alignItems: "center", fontSize: 12, color: "var(--text-muted)", paddingLeft: 8 }}>
+              {lang === "en" ? "Place cursor inside a table to edit, or open Insert → Insert Table." : "Đặt con trỏ vào bên trong bảng để chỉnh sửa, hoặc vào tab Chèn → Chèn Bảng ▾."}
+            </div>
+          )}
+        </div>
+      )}
+
       {!collapsed && tab === "review" && (
         <div className="ribbon-body">
           <div className="ribbon-group">
@@ -881,6 +1197,54 @@ export function Toolbar({
               </button>
             </div>
             <div className="ribbon-group-label">{t.grpReadFocus}</div>
+          </div>
+        </div>
+      )}
+      {!collapsed && tab === "view" && (
+        <div className="ribbon-body">
+          <div className="ribbon-group">
+            <div className="ribbon-group-content">
+              <div className="ribbon-row">
+                <button type="button" className={`btn ribbon-btn-sm ${showRuler ? "active" : ""}`} onClick={onToggleRuler}>
+                  <RulerIcon size={13} /> {t.ruler}
+                </button>
+                <button type="button" className={`btn ribbon-btn-sm ${outlineOpen ? "active" : ""}`} onClick={onToggleOutline}>
+                  <ListTree size={13} /> {lang === "en" ? "Outline" : "Mục lục (Outline)"}
+                </button>
+              </div>
+              <div className="ribbon-row">
+                <button type="button" className="btn ribbon-btn-sm" onClick={onToggleFind}>
+                  <Search size={13} /> {lang === "en" ? "Find & Replace (Ctrl+F)" : "Tìm & Thay thế (Ctrl+F)"}
+                </button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={onToggleFocusMode}>
+                  <Maximize size={13} /> {t.focusMode}
+                </button>
+              </div>
+            </div>
+            <div className="ribbon-group-label">{lang === "en" ? "Display & Navigation" : "Hiển thị & Điều hướng"}</div>
+          </div>
+
+          <div className="ribbon-group">
+            <div className="ribbon-group-content">
+              <div className="ribbon-row">
+                <button type="button" className={`btn ribbon-btn-sm ${rightPanel === "ai" ? "btn-primary" : ""}`} onClick={() => onToggleRightPanel("ai")}>
+                  <Sparkles size={13} /> {t.quickAi}
+                </button>
+                <button type="button" className={`btn ribbon-btn-sm ${rightPanel === "script" ? "btn-primary" : ""}`} onClick={() => onToggleRightPanel("script")}>
+                  <Code2 size={13} /> {t.quickScript}
+                </button>
+              </div>
+              <div className="ribbon-row">
+                <button type="button" className={`btn ribbon-btn-sm ${rightPanel === "comments" ? "btn-primary" : ""}`} onClick={() => onToggleRightPanel("comments")}>
+                  <MessageSquare size={13} /> {lang === "en" ? "Comments & Versions" : "Bình luận & Phiên bản"}
+                </button>
+                <button type="button" className={`btn ribbon-btn-sm ${readingAloud ? "btn-primary" : ""}`} onClick={onToggleReadAloud}>
+                  {readingAloud ? <VolumeX size={13} /> : <Volume2 size={13} />}
+                  {readingAloud ? t.stopRead : t.readAloud}
+                </button>
+              </div>
+            </div>
+            <div className="ribbon-group-label">{lang === "en" ? "Smart Panels" : "Bảng Công cụ"}</div>
           </div>
         </div>
       )}

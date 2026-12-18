@@ -153,26 +153,26 @@ export function SlideModule({
   }, [deck]);
 
   const handleUndo = useCallback(() => {
-    setUndoStack((st) => {
-      if (st.length === 0) return st;
-      const prev = st[st.length - 1];
-      setRedoStack((r) => [...r.slice(-24), deck]);
-      setDeck(prev);
-      setStatusMsg(t("Đã hoàn tác (Ctrl+Z)", "Undid (Ctrl+Z)"));
-      return st.slice(0, -1);
-    });
-  }, [deck, t]);
+    if (undoStack.length === 0) return;
+    const prev = undoStack[undoStack.length - 1];
+    setUndoStack((st) => st.slice(0, -1));
+    setRedoStack((r) => [...r.slice(-24), deck]);
+    setDeck(prev);
+    setSlideIdx((i) => Math.max(0, Math.min(prev.slides.length - 1, i)));
+    setDirty(true);
+    setStatusMsg(t("Đã hoàn tác (Ctrl+Z)", "Undid (Ctrl+Z)"));
+  }, [undoStack, deck, t]);
 
   const handleRedo = useCallback(() => {
-    setRedoStack((st) => {
-      if (st.length === 0) return st;
-      const next = st[st.length - 1];
-      setUndoStack((u) => [...u.slice(-24), deck]);
-      setDeck(next);
-      setStatusMsg(t("Đã làm lại (Ctrl+Y)", "Redid (Ctrl+Y)"));
-      return st.slice(0, -1);
-    });
-  }, [deck, t]);
+    if (redoStack.length === 0) return;
+    const next = redoStack[redoStack.length - 1];
+    setRedoStack((st) => st.slice(0, -1));
+    setUndoStack((u) => [...u.slice(-24), deck]);
+    setDeck(next);
+    setSlideIdx((i) => Math.max(0, Math.min(next.slides.length - 1, i)));
+    setDirty(true);
+    setStatusMsg(t("Đã làm lại (Ctrl+Y)", "Redid (Ctrl+Y)"));
+  }, [redoStack, deck, t]);
 
   const slide: SlideData = deck.slides[slideIdx] ?? deck.slides[0];
   const selectedEl = slide?.elements.find((e) => e.id === selectedElId) ?? null;
@@ -314,7 +314,7 @@ export function SlideModule({
       defaultPath: `${deck.title}.${preferred}`,
       filters: [
         { name: "MrOffice Slide (.roslide)", extensions: ["roslide"] },
-        { name: "PowerPoint (.pptx)", extensions: ["pptx"] },
+        { name: t("Trình chiếu chuẩn (.pptx)", "Presentation (.pptx)"), extensions: ["pptx"] },
         { name: "HTML Presentation (.html)", extensions: ["html"] },
       ],
     });
@@ -322,9 +322,9 @@ export function SlideModule({
     const ext = target.split(".").pop()?.toLowerCase() || preferred;
     try {
       await slideApi.save(target, deck, ext);
-      if (ext === "roslide") {
+      if (ext === "roslide" || ext === "pptx") {
         const newTitle = target.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") || deck.title;
-        setDeck((prev) => ({ ...prev, path: target, title: newTitle, format: "roslide" }));
+        setDeck((prev) => ({ ...prev, path: target, title: newTitle, format: ext }));
         onRecordRecent(target);
         setDirty(false);
       }
@@ -335,12 +335,12 @@ export function SlideModule({
   };
 
   const handleSave = useCallback(async () => {
-    if (!deck.path || deck.format !== "roslide") {
-      await handleSaveAs("roslide");
+    if (!deck.path || (deck.format !== "roslide" && deck.format !== "pptx")) {
+      await handleSaveAs("pptx");
       return;
     }
     try {
-      await slideApi.save(deck.path, deck, "roslide");
+      await slideApi.save(deck.path, deck, deck.format);
       setDirty(false);
       setStatusMsg(t("Đã lưu bài trình chiếu", "Presentation saved"));
     } catch (err) {
@@ -351,7 +351,7 @@ export function SlideModule({
   const handleOpen = async () => {
     const selected = await open({
       multiple: false,
-      filters: [{ name: "PowerPoint & MrOffice Slide", extensions: ["pptx", "roslide"] }],
+      filters: [{ name: t("Tệp Trình chiếu (.pptx, .roslide)", "Presentations (.pptx, .roslide)"), extensions: ["pptx", "roslide"] }],
     });
     if (typeof selected === "string") await openDeckFromPath(selected);
   };
@@ -755,7 +755,7 @@ export function SlideModule({
 
           <div className="notes-bar no-print">
             <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-muted)" }}>{t("Ghi chú diễn giả (Speaker Notes)", "Speaker Notes")}</div>
-            <textarea className="input-field" style={{ flex: 1, resize: "none", fontSize: 12 }} placeholder={t("Nhập lời thuyết trình cho slide này...", "Enter speaker notes...")} value={slide.notes} onChange={(e) => updateCurrentSlide((s) => ({ ...s, notes: e.target.value }))} />
+            <textarea className="input-field" style={{ flex: 1, resize: "none", fontSize: 12 }} placeholder={t("Nhập lời thuyết trình cho slide này...", "Enter speaker notes...")} value={slide.notes} onFocus={() => pushUndoSnapshot()} onChange={(e) => updateCurrentSlide((s) => ({ ...s, notes: e.target.value }))} />
           </div>
         </div>
 
@@ -767,8 +767,16 @@ export function SlideModule({
             deck={deck}
             activeSlide={slide}
             onReplaceDeck={(nextDeck) => { commitDeck(nextDeck); setSlideIdx(0); setSelectedElId(null); setAnimNonce((n) => n + 1); }}
-            onUpdateNotes={(notes) => updateCurrentSlide((s) => ({ ...s, notes }))}
-            onApplyRewrite={(title, body) => updateCurrentSlide((s) => { const els = [...s.elements]; if (els[0] && title) els[0] = { ...els[0], text: title }; if (els[1] && body) els[1] = { ...els[1], text: body }; return { ...s, elements: els }; })}
+            onUpdateNotes={(notes) => updateCurrentSlide((s) => ({ ...s, notes }), true)}
+            onApplyRewrite={(title, body) => updateCurrentSlide((s) => {
+              const els = [...s.elements];
+              const textIndices = els
+                .map((el, idx) => (el.type === "text" ? idx : -1))
+                .filter((idx) => idx >= 0);
+              if (textIndices[0] !== undefined && title) els[textIndices[0]] = { ...els[textIndices[0]], text: title };
+              if (textIndices[1] !== undefined && body) els[textIndices[1]] = { ...els[textIndices[1]], text: body };
+              return { ...s, elements: els };
+            }, true)}
             onRunScript={handleRunMacro}
             onClose={() => setAiOpen(false)}
           />
@@ -841,7 +849,7 @@ export function SlideModule({
                   </div>
                   <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                     <span>{t("Độ mờ", "Opacity")} ({Math.round((selectedEl.opacity ?? 1) * 100)}%)</span>
-                    <input type="range" min={10} max={100} value={Math.round((selectedEl.opacity ?? 1) * 100)} onChange={(e) => updateElement(selectedEl.id, { opacity: Number(e.target.value) / 100 }, false)} onMouseUp={() => pushUndoSnapshot()} />
+                    <input type="range" min={10} max={100} value={Math.round((selectedEl.opacity ?? 1) * 100)} onMouseDown={() => pushUndoSnapshot()} onChange={(e) => updateElement(selectedEl.id, { opacity: Number(e.target.value) / 100 }, false)} />
                   </label>
                 </div>
                 <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>

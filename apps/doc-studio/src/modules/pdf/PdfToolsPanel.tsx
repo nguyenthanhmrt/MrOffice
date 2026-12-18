@@ -282,10 +282,11 @@ export function PdfToolsPanel({
   const handleUnlockPdf = async () => {
     const picked = await open({
       multiple: false,
+      defaultPath: currentPdfPath ?? undefined,
       filters: [{ name: "File PDF bị khóa / hạn chế quyền", extensions: ["pdf"] }],
     });
-    const source = typeof picked === "string" ? picked : currentPdfPath;
-    if (!source) return;
+    if (typeof picked !== "string") return;
+    const source = picked;
     const out = await save({
       defaultPath: "pdf-da-mo-khoa.pdf",
       filters: [{ name: "PDF", extensions: ["pdf"] }],
