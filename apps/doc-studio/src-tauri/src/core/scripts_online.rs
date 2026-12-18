@@ -51,7 +51,7 @@ pub fn search_github_scripts(query: &str) -> Result<Vec<OnlineScriptResult>, Str
 
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(15))
-        .user_agent("DocStudio-RustOffice/1.0")
+        .user_agent("MrOffice/3.3")
         .build();
 
     let search_q = format!("{q} language:javascript");
@@ -134,7 +134,7 @@ pub fn fetch_script_text(url: &str) -> Result<String, String> {
     let normalized = normalize_script_url(url)?;
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(15))
-        .user_agent("DocStudio-RustOffice/1.0")
+        .user_agent("MrOffice/3.3")
         .build();
 
     let resp = agent

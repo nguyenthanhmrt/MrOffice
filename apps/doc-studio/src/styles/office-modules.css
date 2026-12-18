@@ -259,6 +259,9 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  content-visibility: auto;
+  contain-intrinsic-size: 130px;
+  transition: border-color 120ms ease, background-color 120ms ease;
 }
 
 .thumb-card.active {

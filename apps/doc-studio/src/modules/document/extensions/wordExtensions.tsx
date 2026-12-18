@@ -209,12 +209,24 @@ function ResizableImageView({
     }
     setDraggingPos(true);
 
-    const onMove = (mv: MouseEvent) => {
-      const nx = Math.round(origX + (mv.clientX - startX));
-      const ny = Math.round(origY + (mv.clientY - startY));
+    let rafId: number | null = null;
+    let latestEvt: MouseEvent | null = null;
+    const applyFrame = () => {
+      rafId = null;
+      if (!latestEvt) return;
+      const nx = Math.round(origX + (latestEvt.clientX - startX));
+      const ny = Math.round(origY + (latestEvt.clientY - startY));
       updateAttributes({ posX: nx, posY: ny });
     };
+    const onMove = (mv: MouseEvent) => {
+      latestEvt = mv;
+      if (rafId === null) rafId = window.requestAnimationFrame(applyFrame);
+    };
     const onUp = () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        applyFrame();
+      }
       setDraggingPos(false);
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
@@ -229,11 +241,22 @@ function ResizableImageView({
     const startX = e.clientX;
     const startW = imgRef.current?.getBoundingClientRect().width || 300;
 
-    const onMove = (mv: MouseEvent) => {
-      const nextW = Math.max(48, Math.min(900, Math.round(startW + (mv.clientX - startX))));
+    let rafId: number | null = null;
+    let latestX = startX;
+    const applyResize = () => {
+      rafId = null;
+      const nextW = Math.max(48, Math.min(900, Math.round(startW + (latestX - startX))));
       updateAttributes({ width: `${nextW}px` });
     };
+    const onMove = (mv: MouseEvent) => {
+      latestX = mv.clientX;
+      if (rafId === null) rafId = window.requestAnimationFrame(applyResize);
+    };
     const onUp = () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        applyResize();
+      }
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
     };
@@ -321,7 +344,8 @@ function ResizableImageView({
           display: "inline-block",
           maxWidth: isFloating ? "none" : "100%",
           pointerEvents: "auto",
-          transform: isFloating ? `translate(${posX}px, ${posY}px)` : undefined,
+          transform: isFloating ? `translate3d(${posX}px, ${posY}px, 0)` : undefined,
+          willChange: draggingPos ? "transform" : undefined,
           cursor: isFloating ? (draggingPos ? "grabbing" : "grab") : undefined,
           opacity: align === "behind" ? 0.85 : 1,
           outline: selected ? "2px solid var(--accent)" : "none",

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
 import "./styles/theme.css";
@@ -23,14 +23,25 @@ import {
   saveAppSettings,
   StartScreen,
 } from "./components/StartScreen";
-import { DocumentModule } from "./modules/document/DocumentModule";
 import { DocTemplate } from "./modules/document/templates";
-import { SheetModule } from "./modules/sheet/SheetModule";
-import { SlideModule } from "./modules/slide/SlideModule";
 import { DeckData, nextId, SlideData } from "./modules/slide/slideApi";
 import { SlideTemplateMeta } from "./modules/slide/slideTemplates";
-import { PdfModule } from "./modules/pdf/PdfModule";
-import { ImageModule } from "./modules/image/ImageModule";
+
+const DocumentModule = lazy(() =>
+  import("./modules/document/DocumentModule").then((m) => ({ default: m.DocumentModule }))
+);
+const SheetModule = lazy(() =>
+  import("./modules/sheet/SheetModule").then((m) => ({ default: m.SheetModule }))
+);
+const SlideModule = lazy(() =>
+  import("./modules/slide/SlideModule").then((m) => ({ default: m.SlideModule }))
+);
+const PdfModule = lazy(() =>
+  import("./modules/pdf/PdfModule").then((m) => ({ default: m.PdfModule }))
+);
+const ImageModule = lazy(() =>
+  import("./modules/image/ImageModule").then((m) => ({ default: m.ImageModule }))
+);
 
 export default function App() {
   const [settings, setSettings] = useState<AppSettings>(() => loadAppSettings());
@@ -38,6 +49,18 @@ export default function App() {
   const [hasEnteredWorkspace, setHasEnteredWorkspace] = useState(false);
 
   const [mode, setMode] = useState<AppMode>("document");
+  const [visitedModes, setVisitedModes] = useState<Record<AppMode, boolean>>(() => ({
+    document: !loadAppSettings().showStartScreen,
+    sheet: false,
+    slide: false,
+    pdf: false,
+    image: false,
+  }));
+  useEffect(() => {
+    if (!showStartScreen) {
+      setVisitedModes((prev) => (prev[mode] ? prev : { ...prev, [mode]: true }));
+    }
+  }, [mode, showStartScreen]);
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
   const [recentFiles, setRecentFiles] = useState<RecentFile[]>(() => loadRecentFiles());
   const [recentOpen, setRecentOpen] = useState(false);
@@ -354,84 +377,102 @@ export default function App() {
       ) : null}
 
       <main className="workspace-area" style={showStartScreen ? { display: "none" } : undefined}>
-        <section className={`module-pane ${mode === "document" ? "" : "hidden"}`}>
-          <DocumentModule
-            active={!showStartScreen && mode === "document"}
-            externalFilePath={pendingDocPath}
-            onExternalFileConsumed={() => setPendingDocPath(null)}
-            pendingTemplate={pendingTemplate}
-            onPendingTemplateConsumed={() => setPendingTemplate(null)}
-            pendingNewBlank={pendingNewBlank}
-            defaultIme={settings.defaultIme}
-            autoSaveEnabled={settings.autoSaveDraft}
-            pendingInsertImage={pendingInsertImage}
-            onPendingImageConsumed={() => setPendingInsertImage(null)}
-            pendingInsertHtml={pendingInsertHtml}
-            onPendingHtmlConsumed={() => setPendingInsertHtml(null)}
-            onConvertToSlides={convertWordHtmlToDeck}
-            onDirtyChange={setDirtyDoc}
-            onRecordRecent={(p) => handleRecordRecent(p, "document")}
-          />
-        </section>
+        <Suspense
+          fallback={
+            <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-muted)", fontSize: 13 }}>
+              {t("Đang tải mô-đun...", "Loading module...")}
+            </div>
+          }
+        >
+          {(visitedModes.document || mode === "document") && (
+            <section className={`module-pane ${mode === "document" ? "" : "hidden"}`}>
+              <DocumentModule
+                active={!showStartScreen && mode === "document"}
+                externalFilePath={pendingDocPath}
+                onExternalFileConsumed={() => setPendingDocPath(null)}
+                pendingTemplate={pendingTemplate}
+                onPendingTemplateConsumed={() => setPendingTemplate(null)}
+                pendingNewBlank={pendingNewBlank}
+                defaultIme={settings.defaultIme}
+                autoSaveEnabled={settings.autoSaveDraft}
+                pendingInsertImage={pendingInsertImage}
+                onPendingImageConsumed={() => setPendingInsertImage(null)}
+                pendingInsertHtml={pendingInsertHtml}
+                onPendingHtmlConsumed={() => setPendingInsertHtml(null)}
+                onConvertToSlides={convertWordHtmlToDeck}
+                onDirtyChange={setDirtyDoc}
+                onRecordRecent={(p) => handleRecordRecent(p, "document")}
+              />
+            </section>
+          )}
 
-        <section className={`module-pane ${mode === "sheet" ? "" : "hidden"}`}>
-          <SheetModule
-            active={!showStartScreen && mode === "sheet"}
-            externalFilePath={pendingSheetPath}
-            onExternalFileConsumed={() => setPendingSheetPath(null)}
-            onDirtyChange={setDirtySheet}
-            onRecordRecent={(p) => handleRecordRecent(p, "sheet")}
-            onSendTableToWord={(htmlTable) => {
-              setPendingInsertHtml(htmlTable);
-              enterWorkspace("document");
-            }}
-            onSendTableToSlide={(title, rows) => {
-              setPendingExcelSlide({ title, rows });
-              enterWorkspace("slide");
-            }}
-          />
-        </section>
+          {(visitedModes.sheet || mode === "sheet") && (
+            <section className={`module-pane ${mode === "sheet" ? "" : "hidden"}`}>
+              <SheetModule
+                active={!showStartScreen && mode === "sheet"}
+                externalFilePath={pendingSheetPath}
+                onExternalFileConsumed={() => setPendingSheetPath(null)}
+                onDirtyChange={setDirtySheet}
+                onRecordRecent={(p) => handleRecordRecent(p, "sheet")}
+                onSendTableToWord={(htmlTable) => {
+                  setPendingInsertHtml(htmlTable);
+                  enterWorkspace("document");
+                }}
+                onSendTableToSlide={(title, rows) => {
+                  setPendingExcelSlide({ title, rows });
+                  enterWorkspace("slide");
+                }}
+              />
+            </section>
+          )}
 
-        <section className={`module-pane ${mode === "slide" ? "" : "hidden"}`}>
-          <SlideModule
-            active={!showStartScreen && mode === "slide"}
-            externalFilePath={pendingSlidePath}
-            onExternalFileConsumed={() => setPendingSlidePath(null)}
-            pendingTemplate={pendingSlideTemplate}
-            onPendingTemplateConsumed={() => setPendingSlideTemplate(null)}
-            pendingIncomingDeck={pendingIncomingDeck}
-            onPendingIncomingDeckConsumed={() => setPendingIncomingDeck(null)}
-            pendingExcelSlide={pendingExcelSlide}
-            onPendingExcelSlideConsumed={() => setPendingExcelSlide(null)}
-            onDirtyChange={setDirtySlide}
-            onRecordRecent={(p) => handleRecordRecent(p, "slide")}
-          />
-        </section>
+          {(visitedModes.slide || mode === "slide") && (
+            <section className={`module-pane ${mode === "slide" ? "" : "hidden"}`}>
+              <SlideModule
+                active={!showStartScreen && mode === "slide"}
+                externalFilePath={pendingSlidePath}
+                onExternalFileConsumed={() => setPendingSlidePath(null)}
+                pendingTemplate={pendingSlideTemplate}
+                onPendingTemplateConsumed={() => setPendingSlideTemplate(null)}
+                pendingIncomingDeck={pendingIncomingDeck}
+                onPendingIncomingDeckConsumed={() => setPendingIncomingDeck(null)}
+                pendingExcelSlide={pendingExcelSlide}
+                onPendingExcelSlideConsumed={() => setPendingExcelSlide(null)}
+                onDirtyChange={setDirtySlide}
+                onRecordRecent={(p) => handleRecordRecent(p, "slide")}
+              />
+            </section>
+          )}
 
-        <section className={`module-pane ${mode === "pdf" ? "" : "hidden"}`}>
-          <PdfModule
-            externalFilePath={pendingPdfPath}
-            onExternalFileConsumed={() => setPendingPdfPath(null)}
-            onRecordRecent={(p) => handleRecordRecent(p, "pdf")}
-          />
-        </section>
+          {(visitedModes.pdf || mode === "pdf") && (
+            <section className={`module-pane ${mode === "pdf" ? "" : "hidden"}`}>
+              <PdfModule
+                externalFilePath={pendingPdfPath}
+                onExternalFileConsumed={() => setPendingPdfPath(null)}
+                onRecordRecent={(p) => handleRecordRecent(p, "pdf")}
+              />
+            </section>
+          )}
 
-        <section className={`module-pane ${mode === "image" ? "" : "hidden"}`}>
-          <ImageModule
-            externalFilePath={pendingImagePath}
-            onExternalFileConsumed={() => setPendingImagePath(null)}
-            onDirtyChange={setDirtyImage}
-            onRecordRecent={(p) => handleRecordRecent(p, "image")}
-            onInsertImageToDoc={(dataUrl) => {
-              setPendingInsertImage(dataUrl);
-              enterWorkspace("document");
-            }}
-            onOpenPdfPath={(pdfPath) => {
-              setPendingPdfPath(pdfPath);
-              enterWorkspace("pdf");
-            }}
-          />
-        </section>
+          {(visitedModes.image || mode === "image") && (
+            <section className={`module-pane ${mode === "image" ? "" : "hidden"}`}>
+              <ImageModule
+                externalFilePath={pendingImagePath}
+                onExternalFileConsumed={() => setPendingImagePath(null)}
+                onDirtyChange={setDirtyImage}
+                onRecordRecent={(p) => handleRecordRecent(p, "image")}
+                onInsertImageToDoc={(dataUrl) => {
+                  setPendingInsertImage(dataUrl);
+                  enterWorkspace("document");
+                }}
+                onOpenPdfPath={(pdfPath) => {
+                  setPendingPdfPath(pdfPath);
+                  enterWorkspace("pdf");
+                }}
+              />
+            </section>
+          )}
+        </Suspense>
       </main>
 
       <RecentFilesModal

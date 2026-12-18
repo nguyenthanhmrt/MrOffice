@@ -18,6 +18,7 @@ import {
 import { RecentFile, THEME_OPTIONS, ThemeMode } from "../lib/storage";
 import { AppMode, tauriApi, UpdateInfo } from "../lib/tauriApi";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { BrandLogo } from "./BrandLogo";
 import { useAppLang, useT } from "../lib/i18n";
 import { AiSettingsEditor } from "./AiSettingsEditor";
 import { VIETNAMESE_TEMPLATES, DocTemplate } from "../modules/document/templates";
@@ -174,8 +175,9 @@ export function StartScreen({
       >
         <div style={{ padding: "0 8px 14px", borderBottom: "1px solid var(--border)", marginBottom: 6 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 800, fontSize: 16 }}>
-            <span className="brand-badge">M</span>
-            <span>MrOffice</span>
+            <BrandLogo size={26} />
+            <span style={{ letterSpacing: "-0.02em" }}>MrOffice</span>
+            <span className="brand-pro-pill">PRO</span>
           </div>
           <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 4 }}>
             {t("Văn bản • Bảng tính • Trình chiếu • PDF • Ảnh", "Docs • Sheets • Slides • PDF • Image")}
@@ -240,129 +242,51 @@ export function StartScreen({
           <div style={{ maxWidth: 960, margin: "0 auto", display: "flex", flexDirection: "column", gap: 26 }}>
             <div>
               <h2 style={{ margin: "0 0 14px", fontSize: 19 }}>{t("Bắt đầu nhanh", "Quick Start")}</h2>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(175px, 1fr))", gap: 12 }}>
-                <button
-                  type="button"
-                  onClick={onCreateBlankDoc}
-                  style={{
-                    textAlign: "left",
-                    padding: 16,
-                    borderRadius: 10,
-                    border: "1px solid var(--accent)",
-                    background: "var(--bg-surface)",
-                    color: "var(--text-primary)",
-                    cursor: "pointer",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 8,
-                  }}
-                >
-                  <FilePlus2 size={24} color="var(--accent)" />
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(185px, 1fr))", gap: 14 }}>
+                <button type="button" className="quick-card quick-card-primary" onClick={onCreateBlankDoc}>
+                  <span className="quick-card-icon" style={{ background: "rgba(37,99,235,0.12)", color: "#2563eb" }}>
+                    <FilePlus2 size={22} />
+                  </span>
                   <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Văn bản (Docs)", "MrOffice Docs")}</div>
                   <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("Tương thích .docx • 40 mẫu & 126 Script", "Compatible .docx • 40 templates & Scripts")}</div>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => onOpenMode("sheet")}
-                  style={{
-                    textAlign: "left",
-                    padding: 16,
-                    borderRadius: 10,
-                    border: "1px solid var(--border)",
-                    background: "var(--bg-surface)",
-                    color: "var(--text-primary)",
-                    cursor: "pointer",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 8,
-                  }}
-                >
-                  <FileSpreadsheet size={24} color="#16a34a" />
+                <button type="button" className="quick-card" onClick={() => onOpenMode("sheet")}>
+                  <span className="quick-card-icon" style={{ background: "rgba(22,163,74,0.12)", color: "#16a34a" }}>
+                    <FileSpreadsheet size={22} />
+                  </span>
                   <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Bảng tính (Sheets)", "MrOffice Sheets")}</div>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("Tương thích .xlsx • 58 hàm Rust & AI", "Compatible .xlsx • 58 functions & AI")}</div>
+                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("Tương thích .xlsx • 58 hàm tính toán & AI", "Compatible .xlsx • 58 functions & AI")}</div>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => onOpenMode("slide")}
-                  style={{
-                    textAlign: "left",
-                    padding: 16,
-                    borderRadius: 10,
-                    border: "1px solid var(--border)",
-                    background: "var(--bg-surface)",
-                    color: "var(--text-primary)",
-                    cursor: "pointer",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 8,
-                  }}
-                >
-                  <Presentation size={24} color="#ea580c" />
+                <button type="button" className="quick-card" onClick={() => onOpenMode("slide")}>
+                  <span className="quick-card-icon" style={{ background: "rgba(234,88,12,0.12)", color: "#ea580c" }}>
+                    <Presentation size={22} />
+                  </span>
                   <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Trình chiếu (Slides)", "MrOffice Slides")}</div>
                   <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("Tương thích .pptx • 100 mẫu & AI", "Compatible .pptx • 100 templates & AI")}</div>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={handleBrowseOpen}
-                  style={{
-                    textAlign: "left",
-                    padding: 16,
-                    borderRadius: 10,
-                    border: "1px solid var(--border)",
-                    background: "var(--bg-surface)",
-                    color: "var(--text-primary)",
-                    cursor: "pointer",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 8,
-                  }}
-                >
-                  <FolderOpen size={24} color="#0284c7" />
+                <button type="button" className="quick-card" onClick={handleBrowseOpen}>
+                  <span className="quick-card-icon" style={{ background: "rgba(2,132,199,0.12)", color: "#0284c7" }}>
+                    <FolderOpen size={22} />
+                  </span>
                   <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Mở tệp bất kỳ", "Open Any File")}</div>
                   <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t(".docx, .xlsx, .roslide, .pdf, ảnh...", ".docx, .xlsx, .roslide, .pdf...")}</div>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => onOpenMode("pdf")}
-                  style={{
-                    textAlign: "left",
-                    padding: 16,
-                    borderRadius: 10,
-                    border: "1px solid var(--border)",
-                    background: "var(--bg-surface)",
-                    color: "var(--text-primary)",
-                    cursor: "pointer",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 8,
-                  }}
-                >
-                  <FileType2 size={24} color="#dc2626" />
-                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Trình PDF", "PDF Studio")}</div>
+                <button type="button" className="quick-card" onClick={() => onOpenMode("pdf")}>
+                  <span className="quick-card-icon" style={{ background: "rgba(220,38,38,0.12)", color: "#dc2626" }}>
+                    <FileType2 size={22} />
+                  </span>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Trình PDF Pro", "PDF Studio")}</div>
                   <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("Đọc, sửa, mở khóa, ghép, tách PDF", "View, edit, unlock, merge, split")}</div>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => onOpenMode("image")}
-                  style={{
-                    textAlign: "left",
-                    padding: 16,
-                    borderRadius: 10,
-                    border: "1px solid var(--border)",
-                    background: "var(--bg-surface)",
-                    color: "var(--text-primary)",
-                    cursor: "pointer",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 8,
-                  }}
-                >
-                  <ImageIcon size={24} color="#7c3aed" />
+                <button type="button" className="quick-card" onClick={() => onOpenMode("image")}>
+                  <span className="quick-card-icon" style={{ background: "rgba(124,58,237,0.12)", color: "#7c3aed" }}>
+                    <ImageIcon size={22} />
+                  </span>
                   <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Trình Hình ảnh", "Image Studio")}</div>
                   <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("Xem, cắt tỷ lệ, tách nền & chèn", "Crop, remove BG, blur & insert")}</div>
                 </button>
@@ -636,7 +560,7 @@ export function StartScreen({
                     {t("Cập nhật tự động qua GitHub Releases", "Auto-Update via GitHub Releases")}
                   </div>
                   <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                    {t("Phiên bản hiện tại: v3.2.1 Pro • Kho: nguyenthanhmrt/MrOffice", "Current version: v3.2.1 Pro • Repo: nguyenthanhmrt/MrOffice")}
+                    {t("Phiên bản hiện tại: v3.3.0 Pro • Kho: nguyenthanhmrt/MrOffice", "Current version: v3.3.0 Pro • Repo: nguyenthanhmrt/MrOffice")}
                   </div>
                 </div>
                 <div style={{ display: "flex", gap: 6 }}>

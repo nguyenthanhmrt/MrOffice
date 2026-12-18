@@ -121,7 +121,7 @@ export function SlideModule({
   deckRef.current = deck;
 
   const pushUndoSnapshot = useCallback((snapshot?: DeckData) => {
-    const snap = JSON.parse(JSON.stringify(snapshot ?? deckRef.current));
+    const snap = structuredClone(snapshot ?? deckRef.current);
     setUndoStack((st) => [...st.slice(-29), snap]);
     setRedoStack([]);
   }, []);
@@ -130,17 +130,22 @@ export function SlideModule({
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
 
-  // Crash recovery auto-save
+  // Crash recovery auto-save in browser idle time (prevents lag on large image decks)
   useEffect(() => {
     if (!dirty) return;
     const id = window.setTimeout(() => {
-      try { localStorage.setItem("mroffice_slide_autosave_v3", JSON.stringify(deck)); } catch {}
+      const saveNow = () => {
+        try { localStorage.setItem("mroffice_slide_autosave_v3", JSON.stringify(deck)); } catch {}
+      };
+      const ric = (window as unknown as { requestIdleCallback?: (cb: () => void) => number }).requestIdleCallback;
+      if (ric) ric(saveNow);
+      else saveNow();
     }, 3500);
     return () => window.clearTimeout(id);
   }, [deck, dirty]);
 
   const commitDeck = useCallback((next: DeckData, msg?: string) => {
-    setUndoStack((st) => [...st.slice(-24), JSON.parse(JSON.stringify(deck))]);
+    setUndoStack((st) => [...st.slice(-24), structuredClone(deck)]);
     setRedoStack([]);
     setDeck(next);
     setDirty(true);
@@ -431,10 +436,15 @@ export function SlideModule({
     const startX = e.clientX;
     const startY = e.clientY;
     const orig = { x: el.x, y: el.y, w: el.w, h: el.h };
-    const beforeDragSnapshot: DeckData = JSON.parse(JSON.stringify(deckRef.current));
+    const beforeDragSnapshot: DeckData = structuredClone(deckRef.current);
     let moved = false;
+    let rafId: number | null = null;
+    let latestEvt: MouseEvent | null = null;
 
-    const onMove = (mv: MouseEvent) => {
+    const applyMoveFrame = () => {
+      rafId = null;
+      const mv = latestEvt;
+      if (!mv) return;
       const dxPct = ((mv.clientX - startX) / rect.width) * 100;
       const dyPct = ((mv.clientY - startY) / rect.height) * 100;
       if (!moved && (Math.abs(dxPct) > 0.2 || Math.abs(dyPct) > 0.2)) {
@@ -483,7 +493,18 @@ export function SlideModule({
         );
       }
     };
+
+    const onMove = (mv: MouseEvent) => {
+      latestEvt = mv;
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(applyMoveFrame);
+      }
+    };
     const onUp = () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        applyMoveFrame();
+      }
       setSnapGuide({});
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);

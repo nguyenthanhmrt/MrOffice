@@ -216,6 +216,25 @@ export function SheetModule({
   const formulaRefTokenRef = useRef<{ start: number; end: number } | null>(null);
   const editValueRef = useRef("");
   editValueRef.current = editValue;
+
+  // Row virtualization for silky 60 FPS scrolling on large 500–5,000+ row spreadsheets
+  const gridScrollerRef = useRef<HTMLDivElement | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
+  const [virtWindow, setVirtWindow] = useState<{ scrollTop: number; height: number }>({ scrollTop: 0, height: 720 });
+
+  const handleGridScroll = useCallback(() => {
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      const el = gridScrollerRef.current;
+      if (!el) return;
+      setVirtWindow((prev) =>
+        Math.abs(prev.scrollTop - el.scrollTop) > 18 || Math.abs(prev.height - el.clientHeight) > 20
+          ? { scrollTop: el.scrollTop, height: el.clientHeight || 720 }
+          : prev
+      );
+    });
+  }, []);
   const [filterText, setFilterText] = useState("");
   const [showFilter, setShowFilter] = useState(false);
   const [chartOpen, setChartOpen] = useState(false);
@@ -230,18 +249,23 @@ export function SheetModule({
   const [clipOrigin, setClipOrigin] = useState<{ r: number; c: number }>({ r: 0, c: 0 });
   const [undoSnapshot, setUndoSnapshot] = useState<SheetData | null>(null);
   const [statusMsg, setStatusMsg] = useState(() =>
-    lang === "en" ? "Ready (Rust Formula Engine — 58 functions)" : "Sẵn sàng (Engine công thức Rust — 58 hàm)"
+    lang === "en" ? "Ready — 58 Formula Functions" : "Sẵn sàng — 58 hàm tính toán"
   );
 
   useEffect(() => {
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
 
-  // Crash recovery auto-save
+  // Crash recovery auto-save in browser idle time (never stutters typing)
   useEffect(() => {
     if (!dirty) return;
     const id = window.setTimeout(() => {
-      try { localStorage.setItem("mroffice_sheet_autosave_v3", JSON.stringify(wb)); } catch {}
+      const saveNow = () => {
+        try { localStorage.setItem("mroffice_sheet_autosave_v3", JSON.stringify(wb)); } catch {}
+      };
+      const ric = (window as unknown as { requestIdleCallback?: (cb: () => void) => number }).requestIdleCallback;
+      if (ric) ric(saveNow);
+      else saveNow();
     }, 3500);
     return () => window.clearTimeout(id);
   }, [wb, dirty]);
@@ -276,7 +300,7 @@ export function SheetModule({
 
   const updateCurrentSheet = useCallback(
     async (mutator: (s: SheetData) => SheetData, recalc = true) => {
-      const prevWb: WorkbookData = JSON.parse(JSON.stringify(wb));
+      const prevWb: WorkbookData = structuredClone(wb);
       setUndoStack((st) => [...st.slice(-29), prevWb]);
       setRedoStack([]);
 
@@ -330,7 +354,7 @@ export function SheetModule({
   const commitCellValueOnSheet = useCallback(
     async (targetSheetIdx: number, r: number, c: number, raw: string) => {
       const k = cellKey(r, c);
-      const prevWb: WorkbookData = JSON.parse(JSON.stringify(wb));
+      const prevWb: WorkbookData = structuredClone(wb);
       setUndoStack((st) => [...st.slice(-29), prevWb]);
       setRedoStack([]);
 
@@ -1262,7 +1286,7 @@ export function SheetModule({
       )}
 
       <div className="sheet-main-split">
-        <div className="grid-scroller">
+        <div className="grid-scroller" ref={gridScrollerRef} onScroll={handleGridScroll}>
           <table className="sheet-table">
             <thead>
               <tr>
@@ -1276,118 +1300,144 @@ export function SheetModule({
               </tr>
             </thead>
             <tbody>
-              {Array.from({ length: sheet.rows }, (_, r) => {
-                if (filterLower && r > 0) {
-                  let match = false;
-                  for (let c = 0; c < sheet.cols; c++) {
-                    if ((sheet.cells[cellKey(r, c)]?.display?.toLowerCase() ?? "").includes(filterLower)) { match = true; break; }
+              {(() => {
+                const ROW_H = 26;
+                const useVirt = !filterLower && sheet.rows > 80;
+                const firstBodyRow = sheet.freeze_header ? 1 : 0;
+                const startR = useVirt
+                  ? Math.max(firstBodyRow, Math.floor(virtWindow.scrollTop / ROW_H) - 12)
+                  : firstBodyRow;
+                const endR = useVirt
+                  ? Math.min(sheet.rows - 1, Math.ceil((virtWindow.scrollTop + virtWindow.height) / ROW_H) + 14)
+                  : sheet.rows - 1;
+                const topSpacerH = useVirt ? Math.max(0, (startR - firstBodyRow) * ROW_H) : 0;
+                const bottomSpacerH = useVirt ? Math.max(0, (sheet.rows - 1 - endR) * ROW_H) : 0;
+
+                const rowIndices: number[] = [];
+                if (sheet.freeze_header && sheet.rows > 0) rowIndices.push(0);
+                for (let r = startR; r <= endR; r++) rowIndices.push(r);
+
+                const renderRow = (r: number) => {
+                  if (filterLower && r > 0) {
+                    let match = false;
+                    for (let c = 0; c < sheet.cols; c++) {
+                      if ((sheet.cells[cellKey(r, c)]?.display?.toLowerCase() ?? "").includes(filterLower)) { match = true; break; }
+                    }
+                    if (!match) return null;
                   }
-                  if (!match) return null;
-                }
-                return (
-                  <tr key={r} className={sheet.freeze_header && r === 0 ? "frozen-row" : undefined}>
-                    <th className="row-hdr">{r + 1}</th>
-                    {Array.from({ length: sheet.cols }, (_, c) => {
-                      const rcKey = `${r}:${c}`;
-                      if (!filterLower && mergeLookup.covered.has(rcKey)) return null;
-                      const mSpan = !filterLower ? mergeLookup.spans.get(rcKey) : undefined;
-                      const k = cellKey(r, c);
-                      const cell = sheet.cells[k];
-                      const isOriginCell =
-                        editing &&
-                        formulaOriginRef.current &&
-                        formulaOriginRef.current.sheetIdx === sheetIdx &&
-                        formulaOriginRef.current.r === r &&
-                        formulaOriginRef.current.c === c;
-                      const isAct = isViewingOriginSheet && activePos.r === r && activePos.c === c;
-                      const sel = !isFormulaPickMode && isSelected(r, c);
-                      const justify = cell?.style.align === "center" ? "center" : cell?.style.align === "right" ? "flex-end" : "flex-start";
-                      const numVal = cell?.display ? parseFloat(cell.display.replace(/[^\d.-]/g, "")) : NaN;
-                      const matchedHi = isFormulaPickMode
-                        ? formulaHighlights.find((h) => r >= h.r1 && r <= h.r2 && c >= h.c1 && c <= h.c2)
-                        : undefined;
-                      return (
-                        <td
-                          key={c}
-                          rowSpan={mSpan?.rowSpan}
-                          colSpan={mSpan?.colSpan}
-                          style={{ width: sheet.col_widths[c] ?? 110, background: cell?.style.bg || undefined }}
-                          onMouseDown={(e) => {
-                            // Microsoft Office Excel style: click or drag cells to pick/replace formula parameter!
-                            if (handleFormulaCellPickDown(r, c)) {
-                              e.preventDefault();
-                              return;
-                            }
-                            if (editing) {
-                              if (isOriginCell) return;
-                              finishEditing(true, false);
-                            }
-                            setActivePos({ r, c }); setSelEnd({ r, c }); setDraggingSel(true);
-                          }}
-                          onMouseEnter={() => {
-                            if (formulaPickAnchorRef.current) {
-                              handleFormulaCellPickDrag(r, c);
-                              return;
-                            }
-                            if (draggingSel) setSelEnd({ r, c });
-                          }}
-                          onDoubleClick={() => { startEditing(r, c, cell?.raw ?? "", "cell"); }}
-                        >
-                          {isOriginCell ? (
-                            <input
-                              ref={cellInputRef}
-                              autoFocus={lastEditorRef.current === "cell"}
-                              className="cell-input"
-                              value={editValue}
-                              onFocus={() => { lastEditorRef.current = "cell"; }}
-                              onChange={(e) => {
-                                formulaRefTokenRef.current = null;
-                                setActiveRefToken(null);
-                                setEditValue(e.target.value);
-                              }}
-                              onBlur={(e) => {
-                                if (suppressBlurRef.current) return;
-                                // Don't commit if focus moved to the Formula Bar input
-                                if (e.relatedTarget === formulaInputRef.current) return;
+                  return (
+                    <tr key={r} className={sheet.freeze_header && r === 0 ? "frozen-row" : undefined}>
+                      <th className="row-hdr">{r + 1}</th>
+                      {Array.from({ length: sheet.cols }, (_, c) => {
+                        const rcKey = `${r}:${c}`;
+                        if (!filterLower && mergeLookup.covered.has(rcKey)) return null;
+                        const mSpan = !filterLower ? mergeLookup.spans.get(rcKey) : undefined;
+                        const k = cellKey(r, c);
+                        const cell = sheet.cells[k];
+                        const isOriginCell =
+                          editing &&
+                          formulaOriginRef.current &&
+                          formulaOriginRef.current.sheetIdx === sheetIdx &&
+                          formulaOriginRef.current.r === r &&
+                          formulaOriginRef.current.c === c;
+                        const isAct = isViewingOriginSheet && activePos.r === r && activePos.c === c;
+                        const sel = !isFormulaPickMode && isSelected(r, c);
+                        const justify = cell?.style.align === "center" ? "center" : cell?.style.align === "right" ? "flex-end" : "flex-start";
+                        const numVal = cell?.display ? parseFloat(cell.display.replace(/[^\d.-]/g, "")) : NaN;
+                        const matchedHi = isFormulaPickMode
+                          ? formulaHighlights.find((h) => r >= h.r1 && r <= h.r2 && c >= h.c1 && c <= h.c2)
+                          : undefined;
+                        return (
+                          <td
+                            key={c}
+                            rowSpan={mSpan?.rowSpan}
+                            colSpan={mSpan?.colSpan}
+                            style={{ width: sheet.col_widths[c] ?? 110, background: cell?.style.bg || undefined }}
+                            onMouseDown={(e) => {
+                              // Click or drag cells to pick/replace formula parameter
+                              if (handleFormulaCellPickDown(r, c)) {
+                                e.preventDefault();
+                                return;
+                              }
+                              if (editing) {
+                                if (isOriginCell) return;
                                 finishEditing(true, false);
-                              }}
-                              onKeyDown={(e) => handleFormulaKeyDown(e, true)}
-                            />
-                          ) : (
-                            <div
-                              className={`cell-box ${sel ? "selected" : ""} ${isAct && !editing ? "active-cell" : ""}`}
-                              style={{
-                                justifyContent: justify,
-                                fontWeight: cell?.style.bold ? 700 : 400,
-                                fontStyle: cell?.style.italic ? "italic" : "normal",
-                                color: cell?.style.color || undefined,
-                                backgroundImage:
-                                  dataBars && Number.isFinite(numVal) && numVal > 0
-                                    ? `linear-gradient(90deg, rgba(22,163,74,0.22) ${Math.min(100, Math.max(8, Math.log10(numVal + 1) * 14))}%, transparent 0%)`
-                                    : undefined,
-                              }}
-                            >
-                              {cell?.display ?? ""}
-                            </div>
-                          )}
-                          {matchedHi && (
-                            <div
-                              className={matchedHi.isActivePick ? "formula-ref-overlay picking" : "formula-ref-overlay"}
-                              style={{
-                                backgroundColor: `${matchedHi.color}1c`,
-                                borderTop: r === matchedHi.r1 ? `2px ${matchedHi.isActivePick ? "dashed" : "solid"} ${matchedHi.color}` : "none",
-                                borderBottom: r === matchedHi.r2 ? `2px ${matchedHi.isActivePick ? "dashed" : "solid"} ${matchedHi.color}` : "none",
-                                borderLeft: c === matchedHi.c1 ? `2px ${matchedHi.isActivePick ? "dashed" : "solid"} ${matchedHi.color}` : "none",
-                                borderRight: c === matchedHi.c2 ? `2px ${matchedHi.isActivePick ? "dashed" : "solid"} ${matchedHi.color}` : "none",
-                              }}
-                            />
-                          )}
-                        </td>
-                      );
-                    })}
-                  </tr>
+                              }
+                              setActivePos({ r, c }); setSelEnd({ r, c }); setDraggingSel(true);
+                            }}
+                            onMouseEnter={() => {
+                              if (formulaPickAnchorRef.current) {
+                                handleFormulaCellPickDrag(r, c);
+                                return;
+                              }
+                              if (draggingSel) setSelEnd({ r, c });
+                            }}
+                            onDoubleClick={() => { startEditing(r, c, cell?.raw ?? "", "cell"); }}
+                          >
+                            {isOriginCell ? (
+                              <input
+                                ref={cellInputRef}
+                                autoFocus={lastEditorRef.current === "cell"}
+                                className="cell-input"
+                                value={editValue}
+                                onFocus={() => { lastEditorRef.current = "cell"; }}
+                                onChange={(e) => {
+                                  formulaRefTokenRef.current = null;
+                                  setActiveRefToken(null);
+                                  setEditValue(e.target.value);
+                                }}
+                                onBlur={(e) => {
+                                  if (suppressBlurRef.current) return;
+                                  if (e.relatedTarget === formulaInputRef.current) return;
+                                  finishEditing(true, false);
+                                }}
+                                onKeyDown={(e) => handleFormulaKeyDown(e, true)}
+                              />
+                            ) : (
+                              <div
+                                className={`cell-box ${sel ? "selected" : ""} ${isAct && !editing ? "active-cell" : ""}`}
+                                style={{
+                                  justifyContent: justify,
+                                  fontWeight: cell?.style.bold ? 700 : 400,
+                                  fontStyle: cell?.style.italic ? "italic" : "normal",
+                                  color: cell?.style.color || undefined,
+                                  backgroundImage:
+                                    dataBars && Number.isFinite(numVal) && numVal > 0
+                                      ? `linear-gradient(90deg, rgba(22,163,74,0.22) ${Math.min(100, Math.max(8, Math.log10(numVal + 1) * 14))}%, transparent 0%)`
+                                      : undefined,
+                                }}
+                              >
+                                {cell?.display ?? ""}
+                              </div>
+                            )}
+                            {matchedHi && (
+                              <div
+                                className={matchedHi.isActivePick ? "formula-ref-overlay picking" : "formula-ref-overlay"}
+                                style={{
+                                  backgroundColor: `${matchedHi.color}1c`,
+                                  borderTop: r === matchedHi.r1 ? `2px ${matchedHi.isActivePick ? "dashed" : "solid"} ${matchedHi.color}` : "none",
+                                  borderBottom: r === matchedHi.r2 ? `2px ${matchedHi.isActivePick ? "dashed" : "solid"} ${matchedHi.color}` : "none",
+                                  borderLeft: c === matchedHi.c1 ? `2px ${matchedHi.isActivePick ? "dashed" : "solid"} ${matchedHi.color}` : "none",
+                                  borderRight: c === matchedHi.c2 ? `2px ${matchedHi.isActivePick ? "dashed" : "solid"} ${matchedHi.color}` : "none",
+                                }}
+                              />
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                };
+
+                return (
+                  <>
+                    {sheet.freeze_header && sheet.rows > 0 && renderRow(0)}
+                    {topSpacerH > 0 && <tr style={{ height: topSpacerH }} aria-hidden="true"><td colSpan={sheet.cols + 1} style={{ border: "none", padding: 0 }} /></tr>}
+                    {rowIndices.filter((r) => !(sheet.freeze_header && r === 0)).map(renderRow)}
+                    {bottomSpacerH > 0 && <tr style={{ height: bottomSpacerH }} aria-hidden="true"><td colSpan={sheet.cols + 1} style={{ border: "none", padding: 0 }} /></tr>}
+                  </>
                 );
-              })}
+              })()}
             </tbody>
           </table>
         </div>

@@ -352,7 +352,7 @@ export function PdfToolsPanel({
         overflowY: "auto",
       }}
     >
-      <div style={{ fontWeight: 700, fontSize: 13.5 }}>{t("Công cụ PDF Pro (Rust Offline)", "PDF Pro Tools (Rust Offline)")}</div>
+      <div style={{ fontWeight: 700, fontSize: 13.5 }}>{t("Công cụ PDF Pro (Ngoại tuyến)", "PDF Pro Tools (Offline)")}</div>
 
       {/* 1. Tạo & Ghép */}
       <div style={cardStyle}>

@@ -2,6 +2,7 @@ import { Command, FileSpreadsheet, FileText, FileType2, Globe, History, Home, Im
 import { AppMode } from "../lib/tauriApi";
 import { THEME_OPTIONS, ThemeMode } from "../lib/storage";
 import { UI_TEXT, useAppLang } from "../lib/i18n";
+import { BrandLogo } from "./BrandLogo";
 
 interface TopBarProps {
   mode: AppMode;
@@ -46,8 +47,9 @@ export function TopBar({
         >
           <Home size={15} />
         </button>
-        <span className="brand-badge">M</span>
-        <span>MrOffice</span>
+        <BrandLogo size={24} />
+        <span style={{ letterSpacing: "-0.02em" }}>MrOffice</span>
+        <span className="brand-pro-pill">PRO</span>
       </div>
 
       <nav className="mode-switcher" aria-label="Module switcher">

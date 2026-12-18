@@ -71,7 +71,7 @@ export function MailMergeModal({
     <div className="modal-backdrop no-print" onClick={onClose}>
       <div className="modal-card" style={{ width: 520 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <span>{t("Trộn thư tự động (Mail Merge → Word .docx)", "Automated Mail Merge (CSV → Word .docx)")}</span>
+          <span>{t("Trộn thư tự động (Mail Merge → .docx)", "Automated Mail Merge (CSV → .docx)")}</span>
           <button type="button" className="btn btn-icon" onClick={onClose}>
             <X size={16} />
           </button>
@@ -79,7 +79,7 @@ export function MailMergeModal({
         <div className="modal-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <div style={{ fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.5 }}>
             {t(
-              "Đặt các biến dạng {{HoTen}}, {{ChucVu}} trong văn bản hiện tại (trùng với tên cột dòng đầu tiên của file CSV), sau đó chọn file CSV để lõi Rust tự xuất hàng loạt file .docx.",
+              "Đặt các biến dạng {{HoTen}}, {{ChucVu}} trong văn bản hiện tại (trùng với tên cột dòng đầu tiên của tệp CSV), sau đó chọn tệp CSV để tự động xuất hàng loạt tệp .docx.",
               "Place placeholders like {{FullName}}, {{Title}} in your document matching your CSV header columns, then select a CSV file to batch-generate .docx files."
             )}
           </div>
