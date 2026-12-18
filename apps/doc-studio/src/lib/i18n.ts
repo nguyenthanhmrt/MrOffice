@@ -61,7 +61,7 @@ export const UI_TEXT = {
     fileOpen: "Mở tệp...",
     fileSave: "Lưu tài liệu",
     fileSaveAs: "Lưu thành...",
-    fileExportWord: "Xuất Microsoft Word (.docx)",
+    fileExportWord: "Xuất định dạng .docx",
     fileExportPdf: "In / Xuất PDF",
 
     tabHome: "Trang chủ",
@@ -110,7 +110,7 @@ export const UI_TEXT = {
     suggestDel: "− Đề xuất xóa",
     acceptAll: "Chấp nhận tất cả",
     rejectAll: "Từ chối tất cả",
-    mailMerge: "Trộn thư hàng loạt (CSV → Word)",
+    mailMerge: "Trộn thư hàng loạt (CSV → .docx)",
     passwordLock: "Khóa mật khẩu (.rodoc)",
     passwordLocked: "Đã khóa mật khẩu AES-256",
     readAloud: "Đọc soát lỗi (VN)",
@@ -120,9 +120,9 @@ export const UI_TEXT = {
   en: {
     // TopBar
     homeTooltip: "Start Screen (Home / New / Recent / Settings)",
-    docTab: "Word",
-    sheetTab: "Excel",
-    slideTab: "PowerPoint",
+    docTab: "Docs",
+    sheetTab: "Sheets",
+    slideTab: "Slides",
     pdfTab: "PDF",
     imageTab: "Image",
     recent: "Recent",
@@ -136,7 +136,7 @@ export const UI_TEXT = {
     fileOpen: "Open File...",
     fileSave: "Save Document",
     fileSaveAs: "Save As...",
-    fileExportWord: "Export Microsoft Word (.docx)",
+    fileExportWord: "Export .docx Document",
     fileExportPdf: "Print / Export PDF",
 
     tabHome: "Home",
@@ -185,7 +185,7 @@ export const UI_TEXT = {
     suggestDel: "− Suggest Delete",
     acceptAll: "Accept All",
     rejectAll: "Reject All",
-    mailMerge: "Mail Merge (CSV → Word)",
+    mailMerge: "Mail Merge (CSV → .docx)",
     passwordLock: "Password Lock (.rodoc)",
     passwordLocked: "AES-256 Locked",
     readAloud: "Read Aloud",

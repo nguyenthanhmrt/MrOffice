@@ -19,8 +19,8 @@ export interface DocStylePreset {
 export const DOC_STYLE_PRESETS: DocStylePreset[] = [
   {
     id: "nd30-vn",
-    name: "Chuẩn WPS Office & Hành chính VN (NĐ 30/2020)",
-    badge: "WPS / NĐ30",
+    name: "Chuẩn Hành chính Việt Nam (Nghị định 30/2020)",
+    badge: "Chuẩn NĐ30",
     description:
       "Times New Roman 13pt, giãn dòng 1.3, căn đều 2 bên, thụt đầu dòng 1.27cm, lề chuẩn trái 30mm / phải 15mm / trên-dưới 20mm.",
     fontFamily: "Times New Roman",
@@ -43,10 +43,10 @@ export const DOC_STYLE_PRESETS: DocStylePreset[] = [
   },
   {
     id: "ms-word-office",
-    name: "Chuẩn Microsoft Word (Office 365 / Windows)",
-    badge: "MS Office",
+    name: "Chuẩn Văn phòng Quốc tế (.docx Standard)",
+    badge: "Chuẩn .docx",
     description:
-      "Calibri 11pt, giãn dòng 1.15, khoảng cách đoạn 8pt, lề chuẩn 1 inch (25mm) cả 4 cạnh — khớp 100% bố cục Microsoft Word.",
+      "Calibri 11pt, giãn dòng 1.15, khoảng cách đoạn 8pt, lề chuẩn 1 inch (25mm) cả 4 cạnh — tương thích bố cục OpenXML (.docx).",
     fontFamily: "Calibri",
     fontSize: "11pt",
     lineHeight: "1.15",

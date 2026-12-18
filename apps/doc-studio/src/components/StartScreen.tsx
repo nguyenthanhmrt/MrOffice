@@ -138,9 +138,9 @@ export function StartScreen({
           name: "Tất cả tệp MrOffice",
           extensions: ["rodoc", "docx", "doc", "md", "txt", "html", "xlsx", "xls", "ods", "csv", "rosheet", "pptx", "roslide", "pdf", "png", "jpg", "jpeg", "webp", "bmp", "gif"],
         },
-        { name: "Văn bản (Word)", extensions: ["rodoc", "docx", "doc", "md", "txt", "html"] },
-        { name: "Bảng tính (Excel)", extensions: ["xlsx", "xls", "ods", "csv", "rosheet"] },
-        { name: "Trình chiếu (PowerPoint)", extensions: ["pptx", "roslide"] },
+        { name: "Văn bản (.docx, .rodoc, .md)", extensions: ["rodoc", "docx", "doc", "md", "txt", "html"] },
+        { name: "Bảng tính (.xlsx, .xls, .csv)", extensions: ["xlsx", "xls", "ods", "csv", "rosheet"] },
+        { name: "Trình chiếu (.pptx, .roslide)", extensions: ["pptx", "roslide"] },
         { name: "PDF", extensions: ["pdf"] },
         { name: "Hình ảnh", extensions: ["png", "jpg", "jpeg", "webp", "bmp", "gif"] },
       ],
@@ -178,7 +178,7 @@ export function StartScreen({
             <span>MrOffice</span>
           </div>
           <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 4 }}>
-            {t("Word • Excel • PowerPoint • PDF • Ảnh", "Word • Excel • PowerPoint • PDF • Image")}
+            {t("Văn bản • Bảng tính • Trình chiếu • PDF • Ảnh", "Docs • Sheets • Slides • PDF • Image")}
           </div>
           <div style={{ fontSize: 11, color: "var(--accent)", fontWeight: 600, marginTop: 3 }}>
             {t("Phát triển bởi Nguyễn Thanh", "Developed by Nguyễn Thanh")}
@@ -258,8 +258,8 @@ export function StartScreen({
                   }}
                 >
                   <FilePlus2 size={24} color="var(--accent)" />
-                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Văn bản (Word)", "Document (Word)")}</div>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("40 mẫu VN, 120 Script & AI", "40 templates, 120 Scripts & AI")}</div>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Văn bản (Docs)", "MrOffice Docs")}</div>
+                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("Tương thích .docx • 40 mẫu & 126 Script", "Compatible .docx • 40 templates & Scripts")}</div>
                 </button>
 
                 <button
@@ -279,8 +279,8 @@ export function StartScreen({
                   }}
                 >
                   <FileSpreadsheet size={24} color="#16a34a" />
-                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Bảng tính (Excel)", "Spreadsheet (Excel)")}</div>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("58 hàm Rust, 30 Macro & AI", "58 functions, 30 Macros & AI")}</div>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Bảng tính (Sheets)", "MrOffice Sheets")}</div>
+                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("Tương thích .xlsx • 58 hàm Rust & AI", "Compatible .xlsx • 58 functions & AI")}</div>
                 </button>
 
                 <button
@@ -300,8 +300,8 @@ export function StartScreen({
                   }}
                 >
                   <Presentation size={24} color="#ea580c" />
-                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Trình chiếu (PowerPoint)", "Presentation (Slide)")}</div>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("100 mẫu có hiệu ứng, 30 Script & AI", "100 animated templates & AI")}</div>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Trình chiếu (Slides)", "MrOffice Slides")}</div>
+                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("Tương thích .pptx • 100 mẫu & AI", "Compatible .pptx • 100 templates & AI")}</div>
                 </button>
 
                 <button
@@ -636,7 +636,7 @@ export function StartScreen({
                     {t("Cập nhật tự động qua GitHub Releases", "Auto-Update via GitHub Releases")}
                   </div>
                   <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                    {t("Phiên bản hiện tại: v3.2.0 Pro • Kho: nguyenthanhmrt/MrOffice", "Current version: v3.2.0 Pro • Repo: nguyenthanhmrt/MrOffice")}
+                    {t("Phiên bản hiện tại: v3.2.1 Pro • Kho: nguyenthanhmrt/MrOffice", "Current version: v3.2.1 Pro • Repo: nguyenthanhmrt/MrOffice")}
                   </div>
                 </div>
                 <div style={{ display: "flex", gap: 6 }}>
@@ -662,8 +662,14 @@ export function StartScreen({
               )}
             </div>
 
-            <div style={{ textAlign: "center", fontSize: 12, color: "var(--text-muted)", paddingTop: 6 }}>
-              <strong>MrOffice</strong> — {t("Phát triển bởi Nguyễn Thanh", "Developed by Nguyễn Thanh")}
+            <div style={{ textAlign: "center", fontSize: 11.5, color: "var(--text-muted)", paddingTop: 6, lineHeight: 1.6 }}>
+              <div><strong>MrOffice Pro</strong> — Copyright © 2026 {t("Nguyễn Thanh. Mọi quyền được bảo lưu.", "Nguyễn Thanh. All rights reserved.")}</div>
+              <div>
+                {t(
+                  "Sản phẩm độc lập, tương thích chuẩn mở ISO/IEC 29500 (.docx, .xlsx, .pptx). Sử dụng thư viện mã nguồn mở MIT / Apache-2.0 / ISC.",
+                  "Independent software compatible with ISO/IEC 29500 (.docx, .xlsx, .pptx). Built with MIT / Apache-2.0 / ISC open-source libraries."
+                )}
+              </div>
             </div>
           </div>
         )}

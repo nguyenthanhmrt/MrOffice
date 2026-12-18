@@ -25,7 +25,7 @@ export interface UserScript {
 
 export const SCRIPT_CATEGORIES: Record<UserScript["category"], string> = {
   clean: "1. Dọn dẹp & Chuẩn hóa (10)",
-  vbs: "VBS / VBA Office & WPS (6)",
+  vbs: "VBS / VBA Macro chuẩn (.vbs) (6)",
   case: "2. Chuyển đổi chữ & Tiếng Việt (10)",
   insert: "3. Chèn & Hành chính VN (10)",
   format: "4. Bố cục & Sắp xếp đoạn (10)",

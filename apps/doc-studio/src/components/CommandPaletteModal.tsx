@@ -61,10 +61,10 @@ export function CommandPaletteModal({
 
   const items = useMemo<PaletteItem[]>(() => {
     const list: PaletteItem[] = [
-      { id: "m-doc", group: t("Chuyển chế độ", "Switch Mode"), label: t("Văn bản (Word)", "Document (Word)"), sub: "40 templates • 120 Scripts", icon: "doc", run: () => onSwitchMode("document") },
-      { id: "m-sheet", group: t("Chuyển chế độ", "Switch Mode"), label: t("Bảng tính (Excel)", "Spreadsheet (Excel)"), sub: "58 functions • 30 Macros • Pivot", icon: "sheet", run: () => onSwitchMode("sheet") },
-      { id: "m-slide", group: t("Chuyển chế độ", "Switch Mode"), label: t("Trình chiếu (PowerPoint)", "Presentation (PowerPoint)"), sub: "100 animated templates • PPTX", icon: "slide", run: () => onSwitchMode("slide") },
-      { id: "m-pdf", group: t("Chuyển chế độ", "Switch Mode"), label: t("PDF Pro", "PDF Pro"), sub: t("Sửa trực tiếp, Mở khóa, PDF→Word", "Direct Edit, Unlock, PDF→Word"), icon: "pdf", run: () => onSwitchMode("pdf") },
+      { id: "m-doc", group: t("Chuyển chế độ", "Switch Mode"), label: t("Văn bản (Docs — .docx)", "MrOffice Docs (.docx)"), sub: "40 templates • 126 Scripts & VBS", icon: "doc", run: () => onSwitchMode("document") },
+      { id: "m-sheet", group: t("Chuyển chế độ", "Switch Mode"), label: t("Bảng tính (Sheets — .xlsx)", "MrOffice Sheets (.xlsx)"), sub: "58 functions • 30 Macros • Pivot", icon: "sheet", run: () => onSwitchMode("sheet") },
+      { id: "m-slide", group: t("Chuyển chế độ", "Switch Mode"), label: t("Trình chiếu (Slides — .pptx)", "MrOffice Slides (.pptx)"), sub: "100 animated templates • PPTX", icon: "slide", run: () => onSwitchMode("slide") },
+      { id: "m-pdf", group: t("Chuyển chế độ", "Switch Mode"), label: t("PDF Pro", "PDF Pro"), sub: t("Sửa trực tiếp, Mở khóa, PDF→Văn bản", "Direct Edit, Unlock, PDF→Docs"), icon: "pdf", run: () => onSwitchMode("pdf") },
       { id: "m-img", group: t("Chuyển chế độ", "Switch Mode"), label: t("Hình ảnh (Image Studio)", "Image Studio"), sub: t("Cắt, Ảnh thẻ, Tách nền, Chữ ký", "Crop, ID Photo, BG Remove"), icon: "img", run: () => onSwitchMode("image") },
       { id: "a-home", group: t("Lệnh nhanh", "Quick Actions"), label: t("Màn hình Khởi động & Cài đặt", "Start Screen & Settings"), icon: "action", run: onToggleStart },
       { id: "a-lang", group: t("Lệnh nhanh", "Quick Actions"), label: t("Chuyển ngôn ngữ Việt ↔ Anh", "Toggle Vietnamese ↔ English"), icon: "action", run: onToggleLang },
@@ -84,7 +84,7 @@ export function CommandPaletteModal({
     for (const tpl of VIETNAMESE_TEMPLATES) {
       list.push({
         id: `dtpl-${tpl.id}`,
-        group: t("Mẫu Word (40)", "Word Templates (40)"),
+        group: t("Mẫu Văn bản (40)", "Document Templates (40)"),
         label: tpl.name,
         sub: tpl.category,
         icon: "tpl",
@@ -95,7 +95,7 @@ export function CommandPaletteModal({
     for (const tpl of SLIDE_TEMPLATES) {
       list.push({
         id: `stpl-${tpl.id}`,
-        group: t("Mẫu PowerPoint (100)", "PowerPoint Templates (100)"),
+        group: t("Mẫu Trình chiếu (100)", "Slide Templates (100)"),
         label: lang === "en" ? tpl.nameEn : tpl.nameVi,
         sub: tpl.tag,
         icon: "slide",
@@ -145,7 +145,7 @@ export function CommandPaletteModal({
             autoFocus
             className="input-field"
             style={{ width: "100%", paddingLeft: 32, height: 34 }}
-            placeholder={t("Gõ để tìm chế độ, tệp gần đây, 40 mẫu Word, 100 mẫu PowerPoint...", "Type to search modes, recent files, 40 Word & 100 Slide templates...")}
+            placeholder={t("Gõ để tìm chế độ, tệp gần đây, 40 mẫu Văn bản, 100 mẫu Trình chiếu...", "Type to search modes, recent files, 40 Doc & 100 Slide templates...")}
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {

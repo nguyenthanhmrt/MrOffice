@@ -449,7 +449,7 @@ function ResizableImageView({
                   className={`btn ${align === "in-front" ? "btn-primary" : ""}`}
                   style={{ padding: "2px 6px", fontSize: 11 }}
                   onClick={() => updateAttributes({ align: "in-front" })}
-                  title={t("Nổi trên chữ — kéo thả tự do chữ ký/ảnh khắp trang như Word & WPS", "In Front of Text — drag freely anywhere")}
+                  title={t("Nổi trên chữ — kéo thả tự do chữ ký/ảnh khắp trang", "In Front of Text — drag freely anywhere")}
                 >
                   ✥ {t("Nổi trên chữ", "In Front")}
                 </button>

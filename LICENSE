@@ -1,0 +1,24 @@
+MrOffice Pro — All-in-One Office Suite
+Copyright (c) 2026 Nguyễn Thanh. All rights reserved.
+
+PHẦN MỀM BẢN QUYỀN (PROPRIETARY SOFTWARE LICENSE)
+
+1. Quyền sở hữu:
+   Toàn bộ mã nguồn, giao diện, biểu mẫu, kịch bản tự động hóa và tệp thực thi
+   của phần mềm MrOffice Pro thuộc quyền sở hữu của tác giả Nguyễn Thanh.
+
+2. Phạm vi sử dụng:
+   Người dùng được cấp quyền cài đặt và sử dụng phần mềm cho mục đích cá nhân
+   hoặc thương mại theo đúng điều khoản phát hành đi kèm từng phiên bản.
+   Không được sao chép, phân phối lại hoặc đổi thương hiệu mã nguồn/tệp thực thi
+   khi chưa có sự đồng ý bằng văn bản của tác giả.
+
+3. Thành phần mã nguồn mở của bên thứ ba:
+   Phần mềm có sử dụng các thư viện mã nguồn mở theo giấy phép MIT, Apache-2.0
+   và ISC. Xem chi tiết đầy đủ tại tệp THIRD_PARTY_LICENSES.md.
+
+4. Miễn trừ nhãn hiệu (Trademark Disclaimer):
+   MrOffice Pro là sản phẩm độc lập, không liên kết, không được tài trợ hay
+   xác nhận bởi Microsoft Corporation, Kingsoft Office Software hoặc bất kỳ
+   bên thứ ba nào. Khả năng đọc/ghi các định dạng .docx, .xlsx, .pptx được xây
+   dựng dựa trên chuẩn mở quốc tế ISO/IEC 29500 (ECMA-376 OpenXML).

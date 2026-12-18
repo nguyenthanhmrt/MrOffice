@@ -1832,11 +1832,11 @@ export function DocumentModule({
       {docxSavePromptOpen && (
         <div className="modal-backdrop no-print" onClick={() => setDocxSavePromptOpen(false)}>
           <div className="modal-card" style={{ width: 440 }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">Lưu file Word (.docx) đã nhập</div>
+            <div className="modal-header">Lưu tệp văn bản (.docx) đã nhập</div>
             <div className="modal-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               <p style={{ margin: 0, lineHeight: 1.5 }}>
-                File này được nhập từ Microsoft Word (<strong>.docx</strong>). Bạn nên lưu sang{" "}
-                <code>.rodoc</code> để giữ trọn vẹn mọi định dạng, hoặc xác nhận ghi đè lên file{" "}
+                Tệp này được nhập từ chuẩn OpenXML (<strong>.docx</strong>). Bạn nên lưu sang{" "}
+                <code>.rodoc</code> để giữ trọn vẹn mọi định dạng, hoặc xác nhận ghi đè lên tệp{" "}
                 <code>.docx</code> gốc.
               </p>
               <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>

@@ -404,14 +404,14 @@ export function runVbsDocumentMacro(
 
 export const VBS_MACRO_TEMPLATES: UserScript[] = [
   {
-    id: "vbs-nd30-wps",
-    name: "VBS: Chuẩn hóa toàn văn bản NĐ30 / WPS Office",
+    id: "vbs-nd30-std",
+    name: "VBS: Chuẩn hóa toàn văn bản NĐ30/2020",
     category: "vbs",
     description: "Macro VBA/VBS chọn toàn văn bản, đặt Times New Roman 13pt, giãn dòng 1.3, căn đều 2 bên.",
     builtin: true,
-    tags: ["vbs", "vba", "wps", "office", "nd30"],
-    code: `Sub ChuanHoa_ND30_WPS()
-  ' Chuẩn hóa toàn bộ văn bản theo Nghị định 30/2020 & WPS Office
+    tags: ["vbs", "vba", "nd30", "standard"],
+    code: `Sub ChuanHoa_ND30()
+  ' Chuẩn hóa toàn bộ văn bản theo Nghị định 30/2020
   Selection.WholeStory
   With Selection.Font
     .Name = "Times New Roman"
@@ -428,7 +428,7 @@ End Sub`,
     id: "vbs-find-replace",
     name: "VBS: Tìm & Thay thế hàng loạt (Find.Execute)",
     category: "vbs",
-    description: "Macro VBA chuẩn Microsoft Word tìm và thay thế từ khóa trên toàn tài liệu.",
+    description: "Macro VBA chuẩn tìm và thay thế từ khóa trên toàn tài liệu.",
     builtin: true,
     tags: ["vbs", "vba", "replace", "find"],
     code: `Sub TimVaThayThe()
