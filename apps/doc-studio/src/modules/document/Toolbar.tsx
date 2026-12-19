@@ -62,8 +62,10 @@ import {
 } from "lucide-react";
 import { PageSetup } from "../../lib/tauriApi";
 import { UI_TEXT, useAppLang } from "../../lib/i18n";
+import { HelpTab } from "../../components/HelpModal";
+import { loadUiTypography, saveUiTypography, UI_FONT_OPTIONS, UiTypography } from "../../lib/storage";
 
-type RibbonTab = "home" | "insert" | "layout" | "table" | "review" | "view";
+type RibbonTab = "home" | "insert" | "layout" | "table" | "review" | "view" | "addons" | "help";
 
 const FONTS = [
   "Times New Roman",
@@ -89,9 +91,10 @@ const FONT_SIZES = [
 ];
 
 const SPECIAL_CHARS = [
+  "“", "”", "–", "—", "…", "☐", "☑", "✓",
   "±", "×", "÷", "≤", "≥", "≠", "≈", "°",
-  "→", "←", "↔", "✓", "✗", "☐", "☑", "★",
-  "©", "®", "™", "§", "•", "…", "₫", "€",
+  "→", "←", "↔", "✗", "★", "§", "•", "₫",
+  "©", "®", "™", "€", "I.", "II.", "III.", "IV.",
 ];
 
 interface ToolbarProps {
@@ -109,6 +112,23 @@ interface ToolbarProps {
   onToggleVoice: () => void;
   showRuler: boolean;
   onToggleRuler: () => void;
+  pinnedRuler: boolean;
+  onTogglePinnedRuler: () => void;
+  showInvisibles: boolean;
+  onToggleInvisibles: () => void;
+  showPageGuides: boolean;
+  onTogglePageGuides: () => void;
+  showGridlines: boolean;
+  onToggleGridlines: () => void;
+  viewMode: "print" | "web" | "read";
+  onChangeViewMode: (mode: "print" | "web" | "read") => void;
+  zoom: number;
+  onChangeZoom: (z: number) => void;
+  onOpenDiffCompare: () => void;
+  onCheckNd30: () => void;
+  onOpenNumToWords: () => void;
+  onResetDefaults: () => void;
+  onOpenHelp: (tab: HelpTab) => void;
   readingAloud: boolean;
   onToggleReadAloud: () => void;
   hasPassword: boolean;
@@ -148,6 +168,23 @@ export function Toolbar({
   onToggleVoice,
   showRuler,
   onToggleRuler,
+  pinnedRuler,
+  onTogglePinnedRuler,
+  showInvisibles,
+  onToggleInvisibles,
+  showPageGuides,
+  onTogglePageGuides,
+  showGridlines,
+  onToggleGridlines,
+  viewMode,
+  onChangeViewMode,
+  zoom,
+  onChangeZoom,
+  onOpenDiffCompare,
+  onCheckNd30,
+  onOpenNumToWords,
+  onResetDefaults,
+  onOpenHelp,
   readingAloud,
   onToggleReadAloud,
   hasPassword,
@@ -191,6 +228,13 @@ export function Toolbar({
   const symbolsBtnRef = useRef<HTMLButtonElement | null>(null);
   const [lang] = useAppLang();
   const t = UI_TEXT[lang];
+  const [uiTypo, setUiTypo] = useState<UiTypography>(() => loadUiTypography());
+
+  const updateUiTypo = (patch: Partial<UiTypography>) => {
+    const next = { ...uiTypo, ...patch };
+    setUiTypo(next);
+    saveUiTypography(next);
+  };
 
   useEffect(() => {
     if (!fileMenuOpen && !editMenuOpen && !tablePickerOpen && !symbolsOpen) return;
@@ -235,32 +279,62 @@ export function Toolbar({
   };
 
   const insertVnQuocHieu = () => {
+    const now = new Date();
+    const d = String(now.getDate()).padStart(2, "0");
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const y = now.getFullYear();
     editor
       .chain()
       .focus()
       .insertContent(
-        `<p style="text-align: center;"><strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong></p>` +
-        `<p style="text-align: center;"><strong><u>Độc lập - Tự do - Hạnh phúc</u></strong></p>` +
-        `<p style="text-align: right;"><em>……, ngày ${String(new Date().getDate()).padStart(2, "0")} tháng ${String(new Date().getMonth() + 1).padStart(2, "0")} năm ${new Date().getFullYear()}</em></p><p></p>`
-      )
-      .run();
-  };
-
-  const insertSignBlock = () => {
-    editor
-      .chain()
-      .focus()
-      .insertContent(
-        `<table><tbody><tr>` +
-        `<td style="text-align:center;"><p><strong>NGƯỜI LẬP BIỂU</strong></p><p><em>(Ký, ghi rõ họ tên)</em></p><p></p><p></p></td>` +
-        `<td style="text-align:center;"><p><strong>THỦ TRƯỞNG ĐƠN VỊ</strong></p><p><em>(Ký, ghi rõ họ tên, đóng dấu)</em></p><p></p><p></p></td>` +
+        `<table data-borderless="true"><tbody><tr>` +
+        `<td style="text-align: center"><p>TÊN CƠ QUAN CHỦ QUẢN</p><p><strong>TÊN CƠ QUAN BAN HÀNH</strong></p><p>──────────</p><p>Số: …/……-……</p></td>` +
+        `<td style="text-align: center"><p><strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong></p><p><strong>Độc lập - Tự do - Hạnh phúc</strong></p><p>─────────────────</p><p><em>……, ngày ${d} tháng ${m} năm ${y}</em></p></td>` +
         `</tr></tbody></table><p></p>`
       )
       .run();
   };
 
+  const insertSignBlock = (authority: "THỦ TRƯỞNG" | "KT." | "TM." | "TL." = "THỦ TRƯỞNG") => {
+    const titleHtml =
+      authority === "KT."
+        ? `<p><strong>KT. THỦ TRƯỞNG CƠ QUAN</strong></p><p><strong>PHÓ THỦ TRƯỞNG</strong></p>`
+        : authority === "TM."
+          ? `<p><strong>TM. ỦY BAN / HỘI ĐỒNG</strong></p><p><strong>CHỦ TỊCH</strong></p>`
+          : authority === "TL."
+            ? `<p><strong>TL. THỦ TRƯỞNG CƠ QUAN</strong></p><p><strong>CHÁNH VĂN PHÒNG</strong></p>`
+            : `<p><strong>THỦ TRƯỞNG ĐƠN VỊ</strong></p>`;
+    editor
+      .chain()
+      .focus()
+      .insertContent(
+        `<table data-borderless="true"><tbody><tr>` +
+        `<td><p><strong><em>Nơi nhận:</em></strong></p><p><span style="font-size: 11pt">- Như trên;<br />- Lãnh đạo (để b/c);<br />- Lưu: VT, HC.</span></p></td>` +
+        `<td style="text-align: center">${titleHtml}<p><em>(Ký, ghi rõ họ tên và đóng dấu)</em></p><p></p><p></p></td>` +
+        `</tr></tbody></table><p></p>`
+      )
+      .run();
+  };
+
+  const insertMultilevelOutline = () => {
+    editor
+      .chain()
+      .focus()
+      .insertContent(
+        `<p><strong>I. MỤC ĐÍCH, YÊU CẦU</strong></p>` +
+        `<p style="text-indent: 1.27cm"><strong>1. Mục đích:</strong> ………………………………………………………</p>` +
+        `<p style="margin-left: 32px">a) …………………………………………………………………………</p>` +
+        `<p style="margin-left: 32px">b) …………………………………………………………………………</p>` +
+        `<p style="text-indent: 1.27cm"><strong>2. Yêu cầu:</strong> ……………………………………………………………</p>` +
+        `<p><strong>II. NỘI DUNG THỰC HIỆN</strong></p>` +
+        `<p style="text-indent: 1.27cm">1. …………………………………………………………………………</p>` +
+        `<p><strong>III. TỔ CHỨC THỰC HIỆN</strong></p><p></p>`
+      )
+      .run();
+  };
+
   const applyNd30Standard = () => {
-    editor.chain().focus().selectAll().setFontFamily("Times New Roman").setFontSize("13pt").setLineHeight("1.5").run();
+    editor.chain().focus().selectAll().setFontFamily("Times New Roman").setFontSize("13pt").setLineHeight("1.3").run();
     onPageSetupChange({
       ...pageSetup,
       paper_size: "A4",
@@ -269,6 +343,9 @@ export function Toolbar({
       margin_bottom_mm: 20,
       margin_left_mm: 30,
       margin_right_mm: 15,
+      show_page_numbers: true,
+      page_number_position: "top-center",
+      hide_first_page_number: true,
     });
   };
 
@@ -463,6 +540,8 @@ export function Toolbar({
               ["table", lang === "en" ? (isInTable ? "Table ●" : "Table") : (isInTable ? "Bảng ●" : "Bảng")],
               ["review", t.tabReview],
               ["view", lang === "en" ? "View" : "Xem"],
+              ["addons", lang === "en" ? "Add-ons" : "Tiện ích"],
+              ["help", lang === "en" ? "Help" : "Trợ giúp"],
             ] as Array<[RibbonTab, string]>
           ).map(([key, label]) => (
             <button
@@ -795,8 +874,14 @@ export function Toolbar({
                 <button type="button" className="btn btn-primary ribbon-btn-sm" onClick={onOpenStylePresets}>
                   {t.stylePresetsBtn}
                 </button>
-                <button type="button" className="btn ribbon-btn-sm" onClick={applyNd30Standard} title={lang === "en" ? "Vietnamese Admin Standard (Times New Roman 13pt, A4, 30/15/20/20mm)" : "Chuẩn Nghị định 30 (Times New Roman 13pt, giãn dòng 1.5, lề 30/15/20/20mm)"}>
+                <button type="button" className="btn ribbon-btn-sm" onClick={applyNd30Standard} title={lang === "en" ? "Apply VN Decree 30 Standard (Times New Roman 13pt, A4, 30/15/20/20mm, Top-center page #)" : "Áp chuẩn Nghị định 30 (Times New Roman 13pt, lề 30/15/20/20mm, số trang giữa lề trên ẩn trang 1)"}>
                   NĐ30
+                </button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={onCheckNd30} title={lang === "en" ? "Audit & auto-fix NĐ30 formatting compliance" : "Kiểm tra & tự chuẩn hóa thể thức NĐ30"}>
+                  ✓ {lang === "en" ? "Audit NĐ30" : "Rà NĐ30"}
+                </button>
+                <button type="button" className={`btn btn-icon ribbon-icon-sm ${showInvisibles ? "active" : ""}`} onClick={onToggleInvisibles} title={lang === "en" ? "Show/Hide formatting marks (¶)" : "Hiện/Ẩn ký tự định dạng (¶)"}>
+                  ¶
                 </button>
               </div>
             </div>
@@ -909,23 +994,54 @@ export function Toolbar({
           <div className="ribbon-group">
             <div className="ribbon-group-content">
               <div className="ribbon-row">
-                <button type="button" className="btn ribbon-btn-sm" onClick={insertVnQuocHieu} title={lang === "en" ? "Insert Vietnamese Formal Header" : "Chèn Quốc hiệu & Tiêu ngữ chuẩn Nghị định 30"}>
-                  🇻🇳 {lang === "en" ? "VN Header" : "Quốc hiệu"}
+                <button type="button" className="btn ribbon-btn-sm" onClick={insertVnQuocHieu} title={lang === "en" ? "Insert 2-col borderless VN Decree 30 Header" : "Chèn Quốc hiệu & Tiêu ngữ 2 cột không viền chuẩn NĐ30"}>
+                  🇻🇳 {lang === "en" ? "NĐ30 Header" : "Quốc hiệu NĐ30"}
                 </button>
-                <button type="button" className="btn ribbon-btn-sm" onClick={insertSignBlock} title={lang === "en" ? "Insert 2-Column Signature Block" : "Chèn khung ký tên 2 cột (Người lập / Thủ trưởng)"}>
-                  ✍️ {lang === "en" ? "Sign Block" : "Khung ký"}
+                <button type="button" className="btn ribbon-btn-sm" onClick={() => insertSignBlock("KT.")} title={lang === "en" ? "Insert Recipients (11pt) + KT. Signature Block" : "Chèn khối Nơi nhận (11pt) + Ký thay (KT.) không viền"}>
+                  ✍️ {lang === "en" ? "Recipients + KT." : "Nơi nhận + KT."}
+                </button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={() => insertSignBlock("TM.")} title="Chèn khối Nơi nhận + Thay mặt (TM.)">
+                  TM.
+                </button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={() => insertSignBlock("TL.")} title="Chèn khối Nơi nhận + Thừa lệnh (TL.)">
+                  TL.
                 </button>
               </div>
               <div className="ribbon-row">
-                <button type="button" className="btn ribbon-btn-sm" onClick={() => insertVnDate(true)} title={lang === "en" ? "Insert formal date" : "Chèn ngày tháng năm bằng chữ"}>
-                  <CalendarDays size={13} /> {lang === "en" ? "Date (Long)" : "Ngày tháng"}
+                <button type="button" className="btn ribbon-btn-sm" onClick={insertMultilevelOutline} title={lang === "en" ? "Insert multilevel outline (I. → 1. → a))" : "Chèn khung đề mục đa cấp hành chính (I. → 1. → a))"}>
+                  I→1→a)
                 </button>
-                <button type="button" className="btn ribbon-btn-sm" onClick={() => insertVnDate(false)} title="dd/mm/yyyy">
-                  dd/mm/yyyy
+                <button type="button" className="btn ribbon-btn-sm" onClick={() => editor.chain().focus().insertContent("……………………………………………").run()} title={lang === "en" ? "Insert fill-in dotted line" : "Chèn dòng chấm điền tay (……)"}>
+                  ……
+                </button>
+                <select
+                  className="input-field"
+                  style={{ padding: "1px 4px", height: 26, fontSize: 11, width: 80 }}
+                  defaultValue=""
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    e.target.value = "";
+                    if (!v) return;
+                    editor.chain().focus().insertContent(`<p style="text-align: right"><span style="color: #dc2626"><strong>[${v}]</strong></span></p>`).run();
+                  }}
+                  title="Chèn dấu Độ khẩn / Độ mật"
+                >
+                  <option value="">{lang === "en" ? "Stamp" : "Khẩn/Mật"}</option>
+                  <option value="HỎA TỐC">HỎA TỐC</option>
+                  <option value="THƯỢNG KHẨN">THƯỢNG KHẨN</option>
+                  <option value="KHẨN">KHẨN</option>
+                  <option value="MẬT">MẬT</option>
+                  <option value="TỐI MẬT">TỐI MẬT</option>
+                </select>
+                <button type="button" className="btn ribbon-btn-sm" onClick={() => insertVnDate(true)} title={lang === "en" ? "Insert formal date" : "Chèn ngày tháng năm bằng chữ"}>
+                  <CalendarDays size={13} /> {lang === "en" ? "Date" : "Ngày"}
+                </button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={onOpenNumToWords} title={lang === "en" ? "Convert number to Vietnamese words (select a number or enter one)" : "Đổi số thành chữ Tiếng Việt (bôi đen số hoặc nhập mới)"}>
+                  123→Chữ
                 </button>
               </div>
             </div>
-            <div className="ribbon-group-label">{lang === "en" ? "Office Blocks" : "Văn bản HC"}</div>
+            <div className="ribbon-group-label">{lang === "en" ? "Civil Service Blocks" : "Hành chính NĐ30"}</div>
           </div>
 
           <div className="ribbon-group">
@@ -1110,17 +1226,44 @@ export function Toolbar({
             <div className="ribbon-group-label">{t.grpPageSetup}</div>
           </div>
 
+          {/* Detailed 4-side Margins in mm */}
+          <div className="ribbon-group">
+            <div className="ribbon-group-content">
+              <div className="ribbon-row" style={{ fontSize: 11 }}>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                  {lang === "en" ? "T:" : "Trên:"}
+                  <input type="number" min={5} max={60} className="input-field" style={{ width: 44, height: 25, fontSize: 11, padding: "0 3px" }} value={pageSetup.margin_top_mm} onChange={(e) => onPageSetupChange({ ...pageSetup, margin_top_mm: Math.max(5, Math.min(60, Number(e.target.value) || 20)) })} />
+                </label>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                  {lang === "en" ? "B:" : "Dưới:"}
+                  <input type="number" min={5} max={60} className="input-field" style={{ width: 44, height: 25, fontSize: 11, padding: "0 3px" }} value={pageSetup.margin_bottom_mm} onChange={(e) => onPageSetupChange({ ...pageSetup, margin_bottom_mm: Math.max(5, Math.min(60, Number(e.target.value) || 20)) })} />
+                </label>
+              </div>
+              <div className="ribbon-row" style={{ fontSize: 11 }}>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                  {lang === "en" ? "L:" : "Trái:"}
+                  <input type="number" min={5} max={60} className="input-field" style={{ width: 44, height: 25, fontSize: 11, padding: "0 3px" }} value={pageSetup.margin_left_mm} onChange={(e) => onPageSetupChange({ ...pageSetup, margin_left_mm: Math.max(5, Math.min(60, Number(e.target.value) || 30)) })} />
+                </label>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                  {lang === "en" ? "R:" : "Phải:"}
+                  <input type="number" min={5} max={60} className="input-field" style={{ width: 44, height: 25, fontSize: 11, padding: "0 3px" }} value={pageSetup.margin_right_mm} onChange={(e) => onPageSetupChange({ ...pageSetup, margin_right_mm: Math.max(5, Math.min(60, Number(e.target.value) || 15)) })} />
+                </label>
+              </div>
+            </div>
+            <div className="ribbon-group-label">{lang === "en" ? "Margins (mm)" : "Căn lề (mm)"}</div>
+          </div>
+
           <div className="ribbon-group">
             <div className="ribbon-group-content">
               <div className="ribbon-row">
                 <input
                   className="input-field"
-                  style={{ width: 155, height: 27, fontSize: 12 }}
+                  style={{ width: 130, height: 27, fontSize: 12 }}
                   placeholder="Đầu trang (Header)..."
                   value={pageSetup.header_text}
                   onChange={(e) => onPageSetupChange({ ...pageSetup, header_text: e.target.value })}
                 />
-                <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12 }}>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11.5 }}>
                   <input
                     type="checkbox"
                     checked={pageSetup.show_page_numbers}
@@ -1128,15 +1271,34 @@ export function Toolbar({
                   />
                   {t.pageNumbers}
                 </label>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11.5 }} title="Ẩn số trang ở trang 1 (đánh từ trang 2 — chuẩn NĐ30)">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(pageSetup.hide_first_page_number)}
+                    onChange={(e) => onPageSetupChange({ ...pageSetup, hide_first_page_number: e.target.checked })}
+                  />
+                  {lang === "en" ? "Hide p.1" : "Ẩn trang 1"}
+                </label>
               </div>
               <div className="ribbon-row">
                 <input
                   className="input-field"
-                  style={{ width: 230, height: 27, fontSize: 12 }}
+                  style={{ width: 140, height: 27, fontSize: 12 }}
                   placeholder="Chân trang (Footer)..."
                   value={pageSetup.footer_text}
                   onChange={(e) => onPageSetupChange({ ...pageSetup, footer_text: e.target.value })}
                 />
+                <select
+                  className="input-field"
+                  style={{ height: 27, fontSize: 11.5, padding: "0 4px" }}
+                  value={pageSetup.page_number_position ?? "bottom-center"}
+                  onChange={(e) => onPageSetupChange({ ...pageSetup, page_number_position: e.target.value as PageSetup["page_number_position"] })}
+                  title="Vị trí đánh số trang (NĐ30 dùng Giữa lề trên)"
+                >
+                  <option value="top-center">{lang === "en" ? "Top Center (NĐ30)" : "Giữa lề trên (NĐ30)"}</option>
+                  <option value="bottom-center">{lang === "en" ? "Bottom Center" : "Giữa lề dưới"}</option>
+                  <option value="bottom-right">{lang === "en" ? "Bottom Right" : "Phải lề dưới"}</option>
+                </select>
               </div>
             </div>
             <div className="ribbon-group-label">{t.grpHeaderFooter}</div>
@@ -1201,6 +1363,17 @@ export function Toolbar({
               </button>
               <button type="button" className="btn ribbon-btn-sm" onClick={onOpenTemplates}>
                 <LayoutTemplate size={13} /> {t.vnTemplates}
+              </button>
+              <button
+                type="button"
+                className="btn ribbon-btn-sm"
+                onClick={() => {
+                  updateUiTypo({ fontFamily: "Segoe UI", fontSizePx: 13.5 });
+                  onResetDefaults();
+                }}
+                title={lang === "en" ? "Reset document font, margins, page layout & menu font to default" : "Đặt lại phông chữ, cỡ chữ Menu và bố cục trang về mặc định ban đầu"}
+              >
+                ↺ {lang === "en" ? "Reset Default" : "Đặt lại mặc định"}
               </button>
             </div>
             <div className="ribbon-group-label">{t.grpPresets}</div>
@@ -1268,6 +1441,45 @@ export function Toolbar({
               </div>
             </div>
             <div className="ribbon-group-label">{lang === "en" ? "Merge & Header" : "Gộp ô & Tiêu đề"}</div>
+          </div>
+
+          <div className="ribbon-group">
+            <div className="ribbon-group-content">
+              <div className="ribbon-row">
+                <button
+                  type="button"
+                  className={`btn ribbon-btn-sm ${editor.getAttributes("table").borderless ? "btn-primary" : ""}`}
+                  onClick={() => editor.chain().focus().toggleTableBorderless().run()}
+                  disabled={!isInTable}
+                  title="Ẩn viền bảng khi in và xuất .docx (dùng cho Quốc hiệu, Khung ký tên)"
+                >
+                  {lang === "en" ? "Borderless" : "Ẩn viền bảng"}
+                </button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={() => editor.chain().focus().setCellAttribute("verticalAlign", "top").run()} disabled={!isInTable} title="Căn trên ô">⬆</button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={() => editor.chain().focus().setCellAttribute("verticalAlign", "middle").run()} disabled={!isInTable} title="Căn giữa dọc ô">⬌</button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={() => editor.chain().focus().setCellAttribute("verticalAlign", "bottom").run()} disabled={!isInTable} title="Căn dưới ô">⬇</button>
+              </div>
+              <div className="ribbon-row" style={{ alignItems: "center", gap: 4 }}>
+                <span style={{ fontSize: 11, color: "var(--text-muted)" }}>{lang === "en" ? "Fill:" : "Nền ô:"}</span>
+                {[
+                  { c: "#f1f5f9", lbl: "Xám nhạt" },
+                  { c: "#dbeafe", lbl: "Xanh dương" },
+                  { c: "#dcfce7", lbl: "Xanh lá" },
+                  { c: "#fef9c3", lbl: "Vàng nhạt" },
+                ].map((sw) => (
+                  <button
+                    key={sw.c}
+                    type="button"
+                    disabled={!isInTable}
+                    onClick={() => editor.chain().focus().setCellAttribute("backgroundColor", sw.c).run()}
+                    title={sw.lbl}
+                    style={{ width: 18, height: 18, borderRadius: 4, border: "1px solid var(--border)", background: sw.c, cursor: isInTable ? "pointer" : "not-allowed" }}
+                  />
+                ))}
+                <button type="button" className="btn ribbon-btn-sm" style={{ padding: "0 5px", fontSize: 11 }} disabled={!isInTable} onClick={() => editor.chain().focus().setCellAttribute("backgroundColor", null).run()} title="Xóa màu nền ô">✕</button>
+              </div>
+            </div>
+            <div className="ribbon-group-label">{lang === "en" ? "Borders & Shading" : "Viền & Màu nền"}</div>
           </div>
 
           {!isInTable && (
@@ -1340,30 +1552,170 @@ export function Toolbar({
       )}
       {!collapsed && tab === "view" && (
         <div className="ribbon-body">
+          {/* Group 1: Document Views */}
+          <div className="ribbon-group">
+            <div className="ribbon-group-content">
+              <div className="ribbon-row">
+                <button
+                  type="button"
+                  className={`btn ribbon-btn-sm ${viewMode === "print" ? "btn-primary" : ""}`}
+                  onClick={() => onChangeViewMode("print")}
+                  title={lang === "en" ? "Print Layout (A4 Paper)" : "Bố cục In chuẩn trang A4"}
+                >
+                  📄 {lang === "en" ? "Print Layout" : "Bố cục In"}
+                </button>
+                <button
+                  type="button"
+                  className={`btn ribbon-btn-sm ${viewMode === "read" ? "btn-primary" : ""}`}
+                  onClick={() => onChangeViewMode(viewMode === "read" ? "print" : "read")}
+                  title={lang === "en" ? "Read Mode (Esc to exit)" : "Chế độ Đọc (khóa sửa, nhấn Esc để thoát)"}
+                >
+                  📖 {lang === "en" ? "Read Mode" : "Chế độ Đọc"}
+                </button>
+              </div>
+              <div className="ribbon-row">
+                <button
+                  type="button"
+                  className={`btn ribbon-btn-sm ${viewMode === "web" ? "btn-primary" : ""}`}
+                  onClick={() => onChangeViewMode("web")}
+                  title={lang === "en" ? "Web Layout (Full width)" : "Bố cục Web (rộng toàn màn hình cho bảng lớn)"}
+                >
+                  🌐 {lang === "en" ? "Web Layout" : "Bố cục Web"}
+                </button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={onToggleFocusMode} title="F11">
+                  <Maximize size={13} /> {t.focusMode}
+                </button>
+              </div>
+            </div>
+            <div className="ribbon-group-label">{lang === "en" ? "Views" : "Chế độ Xem"}</div>
+          </div>
+
+          {/* Group 2: Show */}
           <div className="ribbon-group">
             <div className="ribbon-group-content">
               <div className="ribbon-row">
                 <button type="button" className={`btn ribbon-btn-sm ${showRuler ? "active" : ""}`} onClick={onToggleRuler}>
                   <RulerIcon size={13} /> {t.ruler}
                 </button>
+                <button
+                  type="button"
+                  className={`btn ribbon-btn-sm ${pinnedRuler ? "btn-primary" : ""}`}
+                  disabled={!showRuler}
+                  onClick={onTogglePinnedRuler}
+                  title={lang === "en" ? "Pin horizontal & vertical rulers to viewport edges" : "Ghim thước ngang & dọc sát cạnh trên/trái màn hình khi cuộn"}
+                >
+                  📌 {lang === "en" ? "Pin Ruler" : "Ghim thước sát cạnh"}
+                </button>
                 <button type="button" className={`btn ribbon-btn-sm ${outlineOpen ? "active" : ""}`} onClick={onToggleOutline}>
-                  <ListTree size={13} /> {lang === "en" ? "Outline" : "Mục lục (Outline)"}
+                  <ListTree size={13} /> {lang === "en" ? "Outline" : "Mục lục"}
                 </button>
               </div>
               <div className="ribbon-row">
-                <button type="button" className="btn ribbon-btn-sm" onClick={onToggleFind}>
-                  <Search size={13} /> {lang === "en" ? "Find & Replace (Ctrl+F)" : "Tìm & Thay thế (Ctrl+F)"}
+                <button type="button" className={`btn ribbon-btn-sm ${showInvisibles ? "active" : ""}`} onClick={onToggleInvisibles} title="Hiện/Ẩn ký tự định dạng (¶)">
+                  ¶ {lang === "en" ? "Marks" : "Ký tự ẩn"}
                 </button>
-                <button type="button" className="btn ribbon-btn-sm" onClick={onToggleFocusMode}>
-                  <Maximize size={13} /> {t.focusMode}
+                <button type="button" className={`btn ribbon-btn-sm ${showPageGuides ? "active" : ""}`} onClick={onTogglePageGuides} title="Hiện vạch phân trang A4">
+                  {lang === "en" ? "A4 Guides" : "Vạch A4"}
+                </button>
+                <button type="button" className={`btn ribbon-btn-sm ${showGridlines ? "active" : ""}`} onClick={onToggleGridlines} title="Hiện lưới ô vuông căn chữ ký, ảnh, bảng">
+                  # {lang === "en" ? "Grid" : "Lưới"}
                 </button>
               </div>
             </div>
-            <div className="ribbon-group-label">{lang === "en" ? "Display & Navigation" : "Hiển thị & Điều hướng"}</div>
+            <div className="ribbon-group-label">{lang === "en" ? "Show" : "Hiển thị"}</div>
           </div>
 
+          {/* Group 2b: Menu Typography */}
           <div className="ribbon-group">
             <div className="ribbon-group-content">
+              <div className="ribbon-row">
+                <select
+                  className="input-field"
+                  style={{ height: 27, fontSize: 11.5, padding: "0 4px", width: 112 }}
+                  value={uiTypo.fontFamily}
+                  onChange={(e) => updateUiTypo({ fontFamily: e.target.value })}
+                  title={lang === "en" ? "Menu Font Family" : "Kiểu chữ Menu giao diện"}
+                >
+                  {UI_FONT_OPTIONS.map((f) => (
+                    <option key={f} value={f} style={{ fontFamily: f }}>{f}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="ribbon-row">
+                <button
+                  type="button"
+                  className="btn ribbon-btn-sm"
+                  onClick={() => updateUiTypo({ fontSizePx: Math.max(11, +(uiTypo.fontSizePx - 1).toFixed(1)) })}
+                  title={lang === "en" ? "Smaller Menu Text" : "Thu nhỏ chữ Menu"}
+                >
+                  A−
+                </button>
+                <button
+                  type="button"
+                  className={`btn ribbon-btn-sm ${Math.abs(uiTypo.fontSizePx - 13.5) < 0.2 ? "active" : ""}`}
+                  onClick={() => updateUiTypo({ fontSizePx: 13.5 })}
+                  title={lang === "en" ? "Reset Default Menu Size (13.5px)" : "Cỡ chữ Menu mặc định (13.5px)"}
+                >
+                  {uiTypo.fontSizePx}px
+                </button>
+                <button
+                  type="button"
+                  className="btn ribbon-btn-sm"
+                  onClick={() => updateUiTypo({ fontSizePx: Math.min(18, +(uiTypo.fontSizePx + 1).toFixed(1)) })}
+                  title={lang === "en" ? "Larger Menu Text" : "Phóng to chữ Menu"}
+                >
+                  A+
+                </button>
+                <button
+                  type="button"
+                  className="btn ribbon-btn-sm"
+                  onClick={() => {
+                    updateUiTypo({ fontFamily: "Segoe UI", fontSizePx: 13.5 });
+                    onResetDefaults();
+                  }}
+                  title={lang === "en" ? "Reset Menu font, size & layout to defaults" : "Đặt lại phông chữ Menu & bố cục mặc định"}
+                >
+                  ↺ {lang === "en" ? "Reset" : "Mặc định"}
+                </button>
+              </div>
+            </div>
+            <div className="ribbon-group-label">{lang === "en" ? "Menu Font" : "Chữ Menu"}</div>
+          </div>
+
+          {/* Group 3: Zoom */}
+          <div className="ribbon-group">
+            <div className="ribbon-group-content">
+              <div className="ribbon-row">
+                <button type="button" className="btn ribbon-btn-sm" onClick={() => onChangeZoom(Math.max(50, zoom - 10))} title="Thu nhỏ -10%">−</button>
+                <button type="button" className={`btn ribbon-btn-sm ${zoom === 100 ? "btn-primary" : ""}`} onClick={() => onChangeZoom(100)} title="Tỷ lệ chuẩn 100%">100%</button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={() => onChangeZoom(Math.min(200, zoom + 10))} title="Phóng to +10%">+</button>
+              </div>
+              <div className="ribbon-row">
+                <button type="button" className={`btn ribbon-btn-sm ${zoom === 70 ? "active" : ""}`} onClick={() => onChangeZoom(70)} title="Thu gọn thấy trọn 1 trang A4">
+                  {lang === "en" ? "One Page" : "1 Trang"}
+                </button>
+                <button type="button" className={`btn ribbon-btn-sm ${zoom === 120 ? "active" : ""}`} onClick={() => onChangeZoom(120)} title="Phóng rộng vừa màn hình">
+                  {lang === "en" ? "Page Width" : "Vừa rộng"}
+                </button>
+              </div>
+            </div>
+            <div className="ribbon-group-label">{lang === "en" ? `Zoom (${zoom}%)` : `Thu phóng (${zoom}%)`}</div>
+          </div>
+
+          {/* Group 4: Compare & Smart Panels */}
+          <div className="ribbon-group">
+            <div className="ribbon-group-content">
+              <div className="ribbon-row">
+                <button type="button" className="btn ribbon-btn-sm" onClick={onOpenDiffCompare} title="So sánh đối chiếu 2 phiên bản văn bản">
+                  ⇄ {lang === "en" ? "Compare" : "So sánh"}
+                </button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={onOpenHistory} title="Lịch sử chỉnh sửa & Phiên bản">
+                  <History size={13} /> {lang === "en" ? "History" : "Lịch sử"}
+                </button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={onToggleFind}>
+                  <Search size={13} /> {lang === "en" ? "Find" : "Tìm"}
+                </button>
+              </div>
               <div className="ribbon-row">
                 <button type="button" className={`btn ribbon-btn-sm ${rightPanel === "ai" ? "btn-primary" : ""}`} onClick={() => onToggleRightPanel("ai")}>
                   <Sparkles size={13} /> {t.quickAi}
@@ -1371,18 +1723,122 @@ export function Toolbar({
                 <button type="button" className={`btn ribbon-btn-sm ${rightPanel === "script" ? "btn-primary" : ""}`} onClick={() => onToggleRightPanel("script")}>
                   <Code2 size={13} /> {t.quickScript}
                 </button>
-              </div>
-              <div className="ribbon-row">
-                <button type="button" className={`btn ribbon-btn-sm ${rightPanel === "comments" ? "btn-primary" : ""}`} onClick={() => onToggleRightPanel("comments")}>
-                  <MessageSquare size={13} /> {lang === "en" ? "Comments & Versions" : "Bình luận & Phiên bản"}
-                </button>
                 <button type="button" className={`btn ribbon-btn-sm ${readingAloud ? "btn-primary" : ""}`} onClick={onToggleReadAloud}>
-                  {readingAloud ? <VolumeX size={13} /> : <Volume2 size={13} />}
-                  {readingAloud ? t.stopRead : t.readAloud}
+                  {readingAloud ? <VolumeX size={13} /> : <Volume2 size={13} />} {readingAloud ? t.stopRead : t.readAloud}
                 </button>
               </div>
             </div>
-            <div className="ribbon-group-label">{lang === "en" ? "Smart Panels" : "Bảng Công cụ"}</div>
+            <div className="ribbon-group-label">{lang === "en" ? "Compare & Panels" : "Đối chiếu & Công cụ"}</div>
+          </div>
+        </div>
+      )}
+
+      {!collapsed && tab === "addons" && (
+        <div className="ribbon-body">
+          <div className="ribbon-group">
+            <div className="ribbon-group-content">
+              <div className="ribbon-row">
+                <button type="button" className={`btn ribbon-btn-sm ${rightPanel === "ai" ? "btn-primary" : ""}`} onClick={() => onToggleRightPanel("ai")}>
+                  <Sparkles size={13} /> {lang === "en" ? "AI Writer & Editor" : "Trợ lý AI Soạn thảo"}
+                </button>
+                <button type="button" className={`btn ribbon-btn-sm ${rightPanel === "script" ? "btn-primary" : ""}`} onClick={() => onToggleRightPanel("script")}>
+                  <Code2 size={13} /> {lang === "en" ? "126 Scripts & Macros" : "126 Script & Macro"}
+                </button>
+              </div>
+              <div className="ribbon-row">
+                <button type="button" className={`btn ribbon-btn-sm ${voiceListening ? "btn-primary" : ""}`} onClick={onToggleVoice}>
+                  {voiceListening ? <MicOff size={13} /> : <Mic size={13} />} {lang === "en" ? "AI Voice Dictation" : "Nhập giọng nói AI"}
+                </button>
+                <button type="button" className={`btn ribbon-btn-sm ${readingAloud ? "btn-primary" : ""}`} onClick={onToggleReadAloud}>
+                  {readingAloud ? <VolumeX size={13} /> : <Volume2 size={13} />} {lang === "en" ? "Read Aloud" : "Đọc to văn bản"}
+                </button>
+              </div>
+            </div>
+            <div className="ribbon-group-label">{lang === "en" ? "AI & Automation" : "AI & Tự động hóa"}</div>
+          </div>
+
+          <div className="ribbon-group">
+            <div className="ribbon-group-content">
+              <div className="ribbon-row">
+                <button type="button" className="btn ribbon-btn-sm" onClick={onOpenSignature}>
+                  <PenTool size={13} /> {lang === "en" ? "Signature & Stamp" : "Chữ ký & Con dấu"}
+                </button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={onOpenMathDiagram}>
+                  <Sigma size={13} /> {lang === "en" ? "Math & Diagrams" : "Công thức & Sơ đồ"}
+                </button>
+              </div>
+              <div className="ribbon-row">
+                <button type="button" className="btn ribbon-btn-sm" onClick={onOpenMailMerge}>
+                  <FileSpreadsheet size={13} /> {lang === "en" ? "Mail Merge (CSV → .docx)" : "Trộn thư (CSV → .docx)"}
+                </button>
+                <button type="button" className={`btn ribbon-btn-sm ${hasPassword ? "btn-primary" : ""}`} onClick={onConfigurePassword}>
+                  <Lock size={13} /> {lang === "en" ? "AES-256 Lock" : "Khóa mật khẩu AES-256"}
+                </button>
+              </div>
+            </div>
+            <div className="ribbon-group-label">{lang === "en" ? "Office Extensions" : "Tiện ích Văn phòng"}</div>
+          </div>
+
+          <div className="ribbon-group">
+            <div className="ribbon-group-content">
+              <div className="ribbon-row">
+                <button type="button" className="btn btn-primary ribbon-btn-sm" onClick={onCheckNd30}>
+                  ✓ {lang === "en" ? "Audit NĐ30" : "Rà NĐ30"}
+                </button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={onOpenNumToWords} title="Đổi số tiền thành chữ Tiếng Việt chuẩn kế toán">
+                  123→Chữ
+                </button>
+              </div>
+              <div className="ribbon-row">
+                <button type="button" className="btn ribbon-btn-sm" onClick={onOpenTemplates}>
+                  <LayoutTemplate size={13} /> {lang === "en" ? "48 Document Templates" : "48 Mẫu Văn bản & Công chức"}
+                </button>
+              </div>
+            </div>
+            <div className="ribbon-group-label">{lang === "en" ? "Civil Service Pack" : "Gói Công chức"}</div>
+          </div>
+        </div>
+      )}
+
+      {!collapsed && tab === "help" && (
+        <div className="ribbon-body">
+          <div className="ribbon-group">
+            <div className="ribbon-group-content">
+              <div className="ribbon-row">
+                <button type="button" className="btn btn-primary ribbon-btn-sm" onClick={() => onOpenHelp("guide")}>
+                  <BookOpen size={13} /> {lang === "en" ? "User Guide" : "Hướng dẫn sử dụng"}
+                </button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={() => onOpenHelp("nd30")}>
+                  🇻🇳 {lang === "en" ? "VN Decree 30 Handbook" : "Cẩm nang NĐ 30/2020"}
+                </button>
+              </div>
+              <div className="ribbon-row">
+                <button type="button" className="btn ribbon-btn-sm" onClick={() => onOpenHelp("shortcuts")}>
+                  ⌨️ {lang === "en" ? "Keyboard Shortcuts" : "Bảng Phím tắt"}
+                </button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={onCheckNd30}>
+                  ✓ {lang === "en" ? "Quick NĐ30 Check" : "Kiểm tra thể thức nhanh"}
+                </button>
+              </div>
+            </div>
+            <div className="ribbon-group-label">{lang === "en" ? "Documentation & Guides" : "Tài liệu & Hướng dẫn"}</div>
+          </div>
+
+          <div className="ribbon-group">
+            <div className="ribbon-group-content">
+              <div className="ribbon-row">
+                <button type="button" className="btn ribbon-btn-sm" onClick={() => onOpenHelp("about")}>
+                  🔄 {lang === "en" ? "Check for Updates" : "Kiểm tra cập nhật"}
+                </button>
+                <button type="button" className="btn ribbon-btn-sm" onClick={() => onOpenHelp("about")}>
+                  ℹ️ {lang === "en" ? "About MrOffice Pro" : "Giới thiệu MrOffice Pro"}
+                </button>
+              </div>
+              <div className="ribbon-row" style={{ fontSize: 11.5, color: "var(--text-muted)", paddingLeft: 4 }}>
+                {lang === "en" ? "MrOffice Pro • Developed by Nguyễn Thanh" : "MrOffice Pro • Phát triển bởi Nguyễn Thanh"}
+              </div>
+            </div>
+            <div className="ribbon-group-label">{lang === "en" ? "Support & Updates" : "Hỗ trợ & Cập nhật"}</div>
           </div>
         </div>
       )}

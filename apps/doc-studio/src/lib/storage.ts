@@ -3,10 +3,10 @@ import { AppMode } from "./tauriApi";
 export type ThemeMode = "light" | "colorful" | "dark" | "black" | "sepia" | "ocean";
 
 export const THEME_OPTIONS: { id: ThemeMode; labelVi: string; labelEn: string; swatch: string }[] = [
-  { id: "light", labelVi: "Trắng Office (Fluent)", labelEn: "Office White (Fluent)", swatch: "#f3f3f3" },
-  { id: "colorful", labelVi: "Màu Sắc Office", labelEn: "Office Colorful", swatch: "#185abd" },
-  { id: "dark", labelVi: "Xám Đậm Office", labelEn: "Office Dark Gray", swatch: "#323232" },
-  { id: "black", labelVi: "Đen Tuyền Office", labelEn: "Office Black", swatch: "#111111" },
+  { id: "light", labelVi: "Sáng Chuẩn", labelEn: "Classic Light", swatch: "#f3f3f3" },
+  { id: "colorful", labelVi: "Xanh Hiện Đại", labelEn: "Modern Blue", swatch: "#185abd" },
+  { id: "dark", labelVi: "Xám Đậm", labelEn: "Dark Gray", swatch: "#323232" },
+  { id: "black", labelVi: "Đen Tuyền", labelEn: "Pure Black", swatch: "#111111" },
   { id: "sepia", labelVi: "Giấy Đọc Sách", labelEn: "Warm Paper", swatch: "#d97706" },
   { id: "ocean", labelVi: "Xanh Dịu", labelEn: "Calm Blue", swatch: "#0284c7" },
 ];
@@ -20,7 +20,50 @@ export interface RecentFile {
 
 const RECENT_KEY = "doc_studio_recent_files_v1";
 const THEME_KEY = "doc_studio_theme_v1";
+const UI_TYPO_KEY = "mroffice_ui_typo_v1";
 const MAX_RECENT = 15;
+
+export interface UiTypography {
+  fontFamily: string;
+  fontSizePx: number; // 12 | 13.5 | 15 | 16.5
+}
+
+export const UI_FONT_OPTIONS = [
+  "Segoe UI",
+  "Arial",
+  "Tahoma",
+  "Times New Roman",
+  "Verdana",
+];
+
+export function loadUiTypography(): UiTypography {
+  try {
+    const raw = localStorage.getItem(UI_TYPO_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        fontFamily: typeof parsed.fontFamily === "string" ? parsed.fontFamily : "Segoe UI",
+        fontSizePx: typeof parsed.fontSizePx === "number" ? Math.max(11, Math.min(18, parsed.fontSizePx)) : 13.5,
+      };
+    }
+  } catch {}
+  return { fontFamily: "Segoe UI", fontSizePx: 13.5 };
+}
+
+export function applyUiTypography(typo: UiTypography): void {
+  const root = document.documentElement;
+  root.style.setProperty("--ui-font-family", `"${typo.fontFamily}", system-ui, -apple-system, sans-serif`);
+  root.style.setProperty("--ui-font-size", `${typo.fontSizePx}px`);
+  root.style.setProperty("--ui-menu-size", `${Math.max(11, +(typo.fontSizePx - 1).toFixed(1))}px`);
+  root.style.setProperty("--ui-btn-size", `${Math.max(10.5, +(typo.fontSizePx - 1.5).toFixed(1))}px`);
+}
+
+export function saveUiTypography(typo: UiTypography): void {
+  try {
+    localStorage.setItem(UI_TYPO_KEY, JSON.stringify(typo));
+  } catch {}
+  applyUiTypography(typo);
+}
 
 export function loadTheme(): ThemeMode {
   try {

@@ -12,7 +12,6 @@ import Superscript from "@tiptap/extension-superscript";
 import Link from "@tiptap/extension-link";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
-import Table from "@tiptap/extension-table";
 import TableRow from "@tiptap/extension-table-row";
 import CharacterCount from "@tiptap/extension-character-count";
 import { ask, message, open, save } from "@tauri-apps/plugin-dialog";
@@ -20,6 +19,7 @@ import { Plus, X } from "lucide-react";
 import { DEFAULT_PAGE_SETUP, DocComment, DocVersion, PageSetup, tauriApi } from "../../lib/tauriApi";
 import { getAudioAiCredentials, loadAiConfig } from "../../lib/aiConfig";
 import {
+  BorderlessTable,
   ColoredTableCell,
   ColoredTableHeader,
   DropCap,
@@ -43,12 +43,14 @@ import { AiPanel } from "./AiPanel";
 import { ScriptPanel } from "./ScriptPanel";
 import { SlashMenu } from "./SlashMenu";
 import { CommentsVersionsPanel } from "./CommentsVersionsPanel";
-import { Ruler } from "./Ruler";
+import { Ruler, VerticalRuler } from "./Ruler";
 import { SignatureModal } from "./SignatureModal";
 import { TextBubbleMenu } from "./TextBubbleMenu";
 import { MathDiagramModal } from "./MathDiagramModal";
 import { MailMergeModal } from "./MailMergeModal";
 import { DiffCompareModal } from "./DiffCompareModal";
+import { HelpModal, HelpTab } from "../../components/HelpModal";
+import { numberToVietnameseWords, numberToVndWords } from "../../lib/vnNumberToWords";
 import { transformVietnameseWord, VnImeMode } from "./vietnameseIme";
 import { useT } from "../../lib/i18n";
 import "./print.css";
@@ -192,12 +194,27 @@ export function DocumentModule({
   const [mailMergeOpen, setMailMergeOpen] = useState(false);
   const [diffOpen, setDiffOpen] = useState(false);
   const [showRuler, setShowRuler] = useState(true);
+  const [pinnedRuler, setPinnedRuler] = useState<boolean>(() => {
+    try { return localStorage.getItem("mroffice_pinned_ruler_v1") !== "0"; } catch { return true; }
+  });
   const [focusMode, setFocusMode] = useState(false);
   const [readingAloud, setReadingAloud] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [rightPanel, setRightPanel] = useState<"none" | "ai" | "script" | "comments">("none");
   const [commentsInitialTab, setCommentsInitialTab] = useState<"comments" | "versions">("comments");
+  const [showInvisibles, setShowInvisibles] = useState(false);
+  const [showPageGuides, setShowPageGuides] = useState(true);
+  const [showGridlines, setShowGridlines] = useState(false);
+  const [viewMode, setViewMode] = useState<"print" | "web" | "read">("print");
+  const [nd30AuditOpen, setNd30AuditOpen] = useState(false);
+  const [nd30Results, setNd30Results] = useState<Array<{ ok: boolean; label: string; detail: string }>>([]);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [helpInitialTab, setHelpInitialTab] = useState<HelpTab>("guide");
+  const [numWordsOpen, setNumWordsOpen] = useState(false);
+  const [numWordsInput, setNumWordsInput] = useState("4500000");
+  const [numWordsChan, setNumWordsChan] = useState(true);
+  const [docCtxMenu, setDocCtxMenu] = useState<{ x: number; y: number } | null>(null);
   const [pendingInsertImg, setPendingInsertImg] = useState<{
     dataUrl: string;
     naturalW: number;
@@ -299,7 +316,7 @@ export function DocumentModule({
       TaskItem.configure({ nested: true }),
       TextAlign.configure({ types: ["heading", "paragraph"] }),
       ResizableImage.configure({ inline: false, allowBase64: true }),
-      Table.configure({ resizable: true }),
+      BorderlessTable.configure({ resizable: true }),
       TableRow,
       ColoredTableHeader,
       ColoredTableCell,
@@ -1257,6 +1274,11 @@ export function DocumentModule({
           setFocusMode(false);
           return;
         }
+        if (viewMode === "read") {
+          setViewMode("print");
+          editor?.setEditable(true);
+          return;
+        }
       }
       if (e.ctrlKey && e.altKey && e.key.toLowerCase() === "h") {
         e.preventDefault();
@@ -1306,6 +1328,88 @@ export function DocumentModule({
       })
       .catch(() => {});
   };
+
+  const runNd30Audit = useCallback(() => {
+    if (!editor) return;
+    const html = editor.getHTML();
+    const plain = editor.getText();
+    const ps = activeTab.pageSetup;
+    const marginsOk =
+      ps.margin_top_mm >= 20 && ps.margin_top_mm <= 25 &&
+      ps.margin_bottom_mm >= 20 && ps.margin_bottom_mm <= 25 &&
+      ps.margin_left_mm >= 30 && ps.margin_left_mm <= 35 &&
+      ps.margin_right_mm >= 15 && ps.margin_right_mm <= 20;
+    const pageNumOk = ps.show_page_numbers && ps.page_number_position === "top-center" && Boolean(ps.hide_first_page_number);
+    const hasQuocHieu = plain.toUpperCase().includes("CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM");
+    const hasNoiNhan = /nơi nhận/i.test(plain);
+    const doubleSpaces = (plain.match(/ {2,}/g) ?? []).length;
+    const badPunct = (plain.match(/\s+[.,;:!?]/g) ?? []).length;
+    const fontOk = !html.includes("font-family:") || html.includes("Times New Roman");
+
+    setNd30Results([
+      {
+        ok: ps.paper_size === "A4" && marginsOk,
+        label: "Khổ giấy A4 & Lề chuẩn NĐ30 (Trên/Dưới 20–25mm, Trái 30–35mm, Phải 15–20mm)",
+        detail: `Hiện tại: ${ps.paper_size} — Trên ${ps.margin_top_mm} / Dưới ${ps.margin_bottom_mm} / Trái ${ps.margin_left_mm} / Phải ${ps.margin_right_mm} mm`,
+      },
+      {
+        ok: pageNumOk,
+        label: "Đánh số trang giữa lề trên, ẩn trang thứ nhất (NĐ30 Phụ lục I)",
+        detail: pageNumOk ? "Đạt chuẩn (Top-Center, ẩn trang 1)" : `Hiện tại: ${ps.show_page_numbers ? (ps.page_number_position || "bottom-center") : "Đang tắt"}`,
+      },
+      {
+        ok: fontOk,
+        label: "Phông chữ chuẩn Times New Roman (13–14pt)",
+        detail: fontOk ? "Đạt chuẩn Times New Roman" : "Phát hiện phông chữ khác Times New Roman trong văn bản",
+      },
+      {
+        ok: hasQuocHieu,
+        label: "Quốc hiệu & Tiêu ngữ",
+        detail: hasQuocHieu ? "Đã có Quốc hiệu" : "Chưa thấy dòng CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM (có thể chèn ở tab Chèn → Quốc hiệu NĐ30)",
+      },
+      {
+        ok: hasNoiNhan,
+        label: "Mục Nơi nhận",
+        detail: hasNoiNhan ? "Đã có mục Nơi nhận" : "Chưa thấy mục Nơi nhận (có thể chèn ở tab Chèn → Nơi nhận + KT.)",
+      },
+      {
+        ok: doubleSpaces === 0 && badPunct === 0,
+        label: "Lỗi chính tả khoảng trắng (khoảng trắng kép / dấu câu cách trước)",
+        detail: doubleSpaces === 0 && badPunct === 0 ? "Không có lỗi khoảng trắng thừa" : `Phát hiện ${doubleSpaces} khoảng trắng kép và ${badPunct} dấu câu sai khoảng cách`,
+      },
+    ]);
+    setNd30AuditOpen(true);
+  }, [editor, activeTab.pageSetup]);
+
+  const autoFixNd30 = useCallback(() => {
+    if (!editor) return;
+    // Clean double spaces & space before punctuation in HTML text nodes
+    const cleanedHtml = editor
+      .getHTML()
+      .replace(/(?<=>)([^<]+)(?=<)/g, (txt) =>
+        txt.replace(/ {2,}/g, " ").replace(/ ([.,;:!?])/g, "$1")
+      );
+    editor.commands.setContent(cleanedHtml, false);
+    editor.chain().focus().selectAll().setFontFamily("Times New Roman").setFontSize("13pt").setLineHeight("1.3").run();
+    updateActiveTab({
+      html: editor.getHTML(),
+      dirty: true,
+      pageSetup: {
+        ...activeTab.pageSetup,
+        paper_size: "A4",
+        orientation: "portrait",
+        margin_top_mm: 20,
+        margin_bottom_mm: 20,
+        margin_left_mm: 30,
+        margin_right_mm: 15,
+        show_page_numbers: true,
+        page_number_position: "top-center",
+        hide_first_page_number: true,
+      },
+    });
+    setNd30AuditOpen(false);
+    setStatusMsg("Đã tự động chuẩn hóa văn bản theo Nghị định 30/2020/NĐ-CP!");
+  }, [editor, activeTab.pageSetup, updateActiveTab]);
 
   const words = editor?.storage.characterCount.words() ?? 0;
   const chars = editor?.storage.characterCount.characters() ?? 0;
@@ -1439,6 +1543,54 @@ export function DocumentModule({
         onToggleVoice={handleToggleVoice}
         showRuler={showRuler}
         onToggleRuler={() => setShowRuler((v) => !v)}
+        pinnedRuler={pinnedRuler}
+        onTogglePinnedRuler={() => {
+          setPinnedRuler((v) => {
+            const next = !v;
+            try { localStorage.setItem("mroffice_pinned_ruler_v1", next ? "1" : "0"); } catch {}
+            return next;
+          });
+        }}
+        showInvisibles={showInvisibles}
+        onToggleInvisibles={() => setShowInvisibles((v) => !v)}
+        showPageGuides={showPageGuides}
+        onTogglePageGuides={() => setShowPageGuides((v) => !v)}
+        showGridlines={showGridlines}
+        onToggleGridlines={() => setShowGridlines((v) => !v)}
+        viewMode={viewMode}
+        onChangeViewMode={(m) => {
+          setViewMode(m);
+          editor?.setEditable(m !== "read");
+        }}
+        zoom={zoom}
+        onChangeZoom={setZoom}
+        onOpenDiffCompare={() => setDiffOpen(true)}
+        onCheckNd30={runNd30Audit}
+        onOpenNumToWords={() => {
+          if (editor) {
+            const { from, to } = editor.state.selection;
+            if (from !== to) {
+              const sel = editor.state.doc.textBetween(from, to, " ").trim();
+              if (/\d/.test(sel)) setNumWordsInput(sel);
+            }
+          }
+          setNumWordsOpen(true);
+        }}
+        onResetDefaults={() => {
+          setViewMode("print");
+          editor?.setEditable(true);
+          setZoom(100);
+          setShowRuler(true);
+          setPinnedRuler(true);
+          setShowInvisibles(false);
+          setShowGridlines(false);
+          setShowPageGuides(true);
+          try { localStorage.setItem("mroffice_pinned_ruler_v1", "1"); } catch {}
+          updateActiveTab({ pageSetup: { ...DEFAULT_PAGE_SETUP }, dirty: true });
+          editor?.chain().focus().selectAll().unsetFontFamily().unsetFontSize().setLineHeight("1.5").run();
+          setStatusMsg(t("Đã đặt lại phông chữ, cỡ chữ Menu và bố cục trang về mặc định!", "Reset font, menu typography & page layout to defaults!"));
+        }}
+        onOpenHelp={(ht) => { setHelpInitialTab(ht); setHelpOpen(true); }}
         readingAloud={readingAloud}
         onToggleReadAloud={handleToggleReadAloud}
         hasPassword={!!activeTab.password}
@@ -1652,6 +1804,20 @@ export function DocumentModule({
       <TableBar editor={editor} />
       <FindReplaceBar editor={editor} open={findOpen} onClose={() => setFindOpen(false)} />
 
+      {viewMode === "read" && (
+        <div className="banner-warn no-print" style={{ justifyContent: "space-between", background: "rgba(37,99,235,0.1)", color: "var(--accent)", borderBottom: "1px solid var(--border)" }}>
+          <span>📖 {t("Đang ở Chế độ Đọc (khóa chỉnh sửa) — Nhấn Esc hoặc bấm nút bên phải để quay lại soạn thảo.", "Read Mode (read-only) — Press Esc or click to return to Editing.")}</span>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ height: 24, fontSize: 11.5 }}
+            onClick={() => { setViewMode("print"); editor?.setEditable(true); }}
+          >
+            {t("Quay lại Chỉnh sửa", "Exit Read Mode")}
+          </button>
+        </div>
+      )}
+
       <div className="doc-body-row">
         <OutlineSidebar
           open={outlineOpen && !focusMode}
@@ -1662,30 +1828,104 @@ export function DocumentModule({
 
         <div
           className="doc-workspace"
-          style={{ flexDirection: "column", alignItems: "center" }}
+          style={{
+            flexDirection: "column",
+            alignItems: "center",
+            padding: pinnedRuler && showRuler && !focusMode ? "0 20px 60px 0" : undefined,
+          }}
           onDragOver={(e) => e.preventDefault()}
           onDrop={handleDropImage}
         >
           {showRuler && !focusMode && (
-            <Ruler
-              paperWidthPx={dims.width}
-              pageSetup={activeTab.pageSetup}
-              onChangeMargins={(leftMm, rightMm) =>
-                updateActiveTab({
-                  pageSetup: {
-                    ...activeTab.pageSetup,
-                    margin_left_mm: leftMm,
-                    margin_right_mm: rightMm,
-                  },
-                  dirty: true,
-                })
+            <div
+              className="no-print"
+              style={
+                pinnedRuler
+                  ? {
+                      position: "sticky",
+                      top: 0,
+                      zIndex: 25,
+                      width: "100%",
+                      display: "flex",
+                      justifyContent: "center",
+                      padding: "4px 0 2px 32px",
+                      background: "var(--bg-app)",
+                      borderBottom: "1px solid var(--border)",
+                      marginBottom: 14,
+                    }
+                  : { paddingLeft: viewMode === "print" ? 32 : 0 }
               }
-            />
+            >
+              <Ruler
+                paperWidthPx={dims.width}
+                pageSetup={activeTab.pageSetup}
+                onChangeMargins={(leftMm, rightMm) =>
+                  updateActiveTab({
+                    pageSetup: {
+                      ...activeTab.pageSetup,
+                      margin_left_mm: leftMm,
+                      margin_right_mm: rightMm,
+                    },
+                    dirty: true,
+                  })
+                }
+              />
+            </div>
           )}
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "stretch",
+              gap: 8,
+              width: pinnedRuler && showRuler && !focusMode ? "100%" : undefined,
+              maxWidth: "100%",
+              justifyContent: "center",
+              position: "relative",
+            }}
+          >
+            {showRuler && !focusMode && viewMode === "print" && (
+              <div
+                className="no-print"
+                style={
+                  pinnedRuler
+                    ? {
+                        position: "sticky",
+                        left: 0,
+                        zIndex: 24,
+                        marginRight: "auto",
+                        display: "flex",
+                        alignSelf: "stretch",
+                        background: "var(--bg-app)",
+                        paddingLeft: 2,
+                      }
+                    : { display: "flex", alignSelf: "stretch" }
+                }
+              >
+                <VerticalRuler
+                  paperHeightPx={dims.minHeight}
+                  pageSetup={activeTab.pageSetup}
+                  onChangeVerticalMargins={(topMm, bottomMm) =>
+                    updateActiveTab({
+                      pageSetup: {
+                        ...activeTab.pageSetup,
+                        margin_top_mm: topMm,
+                        margin_bottom_mm: bottomMm,
+                      },
+                      dirty: true,
+                    })
+                  }
+                />
+              </div>
+            )}
 
           <div
             className={[
               "doc-paper",
+              showInvisibles ? "show-invisibles" : "",
+              showPageGuides && !showGridlines && viewMode === "print" ? "show-page-guides" : "",
+              showGridlines ? "show-gridlines" : "",
+              viewMode === "web" ? "view-web" : viewMode === "read" ? "view-read" : "",
               activeTab.pageSetup.page_border && activeTab.pageSetup.page_border !== "none"
                 ? `doc-border-${activeTab.pageSetup.page_border}`
                 : "",
@@ -1698,9 +1938,17 @@ export function DocumentModule({
               .filter(Boolean)
               .join(" ")}
             onClick={(e) => {
+              setDocCtxMenu(null);
               if (e.target === e.currentTarget && editor) {
                 editor.commands.focus("end");
               }
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setDocCtxMenu({
+                x: Math.min(e.clientX, window.innerWidth - 230),
+                y: Math.min(e.clientY, window.innerHeight - 280),
+              });
             }}
             style={{
               width: dims.width,
@@ -1717,9 +1965,14 @@ export function DocumentModule({
                 <span>{activeTab.pageSetup.watermark}</span>
               </div>
             )}
-            {activeTab.pageSetup.header_text && (
-              <div className="doc-header-preview">
+            {(activeTab.pageSetup.header_text || (activeTab.pageSetup.show_page_numbers && activeTab.pageSetup.page_number_position === "top-center")) && (
+              <div className="doc-header-preview" style={{ justifyContent: "space-between", alignItems: "center" }}>
                 <span>{activeTab.pageSetup.header_text}</span>
+                {activeTab.pageSetup.show_page_numbers && activeTab.pageSetup.page_number_position === "top-center" && (
+                  <span style={{ fontWeight: 600 }}>
+                    {activeTab.pageSetup.hide_first_page_number ? "— Số trang giữa lề trên (ẩn trang 1 • NĐ30) —" : "1"}
+                  </span>
+                )}
                 <span>{activeTab.pageSetup.paper_size}</span>
               </div>
             )}
@@ -1727,12 +1980,18 @@ export function DocumentModule({
             <TextBubbleMenu editor={editor} onOpenAi={() => setRightPanel("ai")} />
             <EditorContent editor={editor} />
 
-            {(activeTab.pageSetup.footer_text || activeTab.pageSetup.show_page_numbers) && (
+            {(activeTab.pageSetup.footer_text || (activeTab.pageSetup.show_page_numbers && activeTab.pageSetup.page_number_position !== "top-center")) && (
               <div className="doc-footer-preview">
                 <span>{activeTab.pageSetup.footer_text}</span>
-                {activeTab.pageSetup.show_page_numbers && <span>Trang 1</span>}
+                {activeTab.pageSetup.show_page_numbers && activeTab.pageSetup.page_number_position !== "top-center" && (
+                  <span>{activeTab.pageSetup.hide_first_page_number ? "Trang 2+" : "Trang 1"}</span>
+                )}
               </div>
             )}
+          </div>
+          {pinnedRuler && showRuler && !focusMode && viewMode === "print" && (
+            <div style={{ marginLeft: "auto", width: 26, flexShrink: 0 }} aria-hidden="true" />
+          )}
           </div>
         </div>
 
@@ -2084,11 +2343,244 @@ export function DocumentModule({
         }}
         onClose={() => setDiffOpen(false)}
       />
+
+      <HelpModal open={helpOpen} initialTab={helpInitialTab} onClose={() => setHelpOpen(false)} />
+
+      {/* Vietnamese Number-to-Words Converter Modal */}
+      {numWordsOpen && (
+        <div className="modal-backdrop no-print" onClick={() => setNumWordsOpen(false)}>
+          <div className="modal-card" style={{ width: "min(520px, 94vw)" }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <span>123→Chữ — {t("Chuyển số thành chữ Tiếng Việt (Chuẩn Kế toán)", "Vietnamese Number to Words")}</span>
+              <button type="button" className="btn btn-icon" onClick={() => setNumWordsOpen(false)}><X size={16} /></button>
+            </div>
+            <div className="modal-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <input
+                  autoFocus
+                  className="input-field"
+                  style={{ flex: 1, fontSize: 14, fontWeight: 700 }}
+                  value={numWordsInput}
+                  onChange={(e) => setNumWordsInput(e.target.value)}
+                  placeholder="Nhập số tiền (vd: 4.500.000 hoặc 12500000)..."
+                />
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, whiteSpace: "nowrap" }}>
+                  <input type="checkbox" checked={numWordsChan} onChange={(e) => setNumWordsChan(e.target.checked)} />
+                  Thêm "chẵn"
+                </label>
+              </div>
+              {(() => {
+                const vndText = numberToVndWords(numWordsInput, numWordsChan);
+                const plainText = numberToVietnameseWords(numWordsInput);
+                return (
+                  <>
+                    <div style={{ padding: 10, borderRadius: 8, background: "var(--bg-surface-2)", border: "1px solid var(--border)" }}>
+                      <div style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 3 }}>Đọc tiền tệ (VNĐ):</div>
+                      <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--accent)" }}>
+                        {vndText || "(Nhập một số hợp lệ)"}
+                      </div>
+                    </div>
+                    <div style={{ padding: 10, borderRadius: 8, background: "var(--bg-surface-2)", border: "1px solid var(--border)" }}>
+                      <div style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 3 }}>Đọc số thuần:</div>
+                      <div style={{ fontSize: 13, fontWeight: 600 }}>
+                        {plainText || "—"}
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end", marginTop: 4 }}>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={!plainText}
+                        onClick={() => {
+                          if (!editor || !plainText) return;
+                          editor.chain().focus().insertContent(plainText).run();
+                          updateActiveTab({ html: editor.getHTML(), dirty: true });
+                          setNumWordsOpen(false);
+                        }}
+                      >
+                        Chèn số thuần
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={!vndText}
+                        onClick={() => {
+                          if (!editor || !vndText) return;
+                          editor.chain().focus().insertContent(vndText).run();
+                          updateActiveTab({ html: editor.getHTML(), dirty: true });
+                          setNumWordsOpen(false);
+                        }}
+                      >
+                        Chèn chữ tiền
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={!vndText}
+                        onClick={() => {
+                          if (!editor || !vndText) return;
+                          const { from, to } = editor.state.selection;
+                          if (from !== to) {
+                            editor.chain().focus().setTextSelection(to).insertContent(` <em>(Bằng chữ: ${vndText}./.)</em>`).run();
+                          } else {
+                            editor.chain().focus().insertContent(`<em>(Bằng chữ: ${vndText}./.)</em>`).run();
+                          }
+                          updateActiveTab({ html: editor.getHTML(), dirty: true });
+                          setNumWordsOpen(false);
+                        }}
+                      >
+                        Chèn "(Bằng chữ: …/.)"
+                      </button>
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* NĐ30 Compliance Audit Modal */}
+      {nd30AuditOpen && (
+        <div className="modal-backdrop no-print" onClick={() => setNd30AuditOpen(false)}>
+          <div className="modal-card" style={{ width: "min(560px, 94vw)" }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <span>✓ {t("Kiểm tra Thể thức Hành chính (Nghị định 30/2020/NĐ-CP)", "VN Decree 30 Compliance Audit")}</span>
+              <button type="button" className="btn btn-icon" onClick={() => setNd30AuditOpen(false)}><X size={16} /></button>
+            </div>
+            <div className="modal-body" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {nd30Results.map((r, i) => (
+                <div
+                  key={i}
+                  style={{
+                    padding: "8px 10px",
+                    borderRadius: 8,
+                    border: `1px solid ${r.ok ? "#bbf7d0" : "#fed7aa"}`,
+                    background: r.ok ? "rgba(22,163,74,0.08)" : "rgba(234,88,12,0.08)",
+                    fontSize: 12.5,
+                  }}
+                >
+                  <div style={{ fontWeight: 700, color: r.ok ? "#15803d" : "#c2410c" }}>
+                    {r.ok ? "✅" : "⚠️"} {r.label}
+                  </div>
+                  <div style={{ fontSize: 11.5, color: "var(--text-secondary)", marginTop: 2 }}>{r.detail}</div>
+                </div>
+              ))}
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 8 }}>
+                <button type="button" className="btn" onClick={() => setNd30AuditOpen(false)}>
+                  {t("Đóng", "Close")}
+                </button>
+                <button type="button" className="btn btn-primary" onClick={autoFixNd30}>
+                  ✨ {t("Tự động chuẩn hóa toàn bộ theo NĐ30", "Auto-Fix to NĐ30 Standard")}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Editor Right-Click Context Menu */}
+      {docCtxMenu && editor && (
+        <div
+          className="no-print"
+          style={{
+            position: "fixed",
+            left: docCtxMenu.x,
+            top: docCtxMenu.y,
+            zIndex: 1300,
+            minWidth: 215,
+            background: "var(--bg-surface)",
+            border: "1px solid var(--border)",
+            borderRadius: 8,
+            padding: 5,
+            display: "flex",
+            flexDirection: "column",
+            gap: 2,
+            boxShadow: "0 14px 32px rgba(0,0,0,0.22)",
+          }}
+          onMouseLeave={() => setDocCtxMenu(null)}
+        >
+          <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setDocCtxMenu(null); document.execCommand("cut"); }}>
+            <span>{t("Cắt", "Cut")}</span><span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+X</span>
+          </button>
+          <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setDocCtxMenu(null); document.execCommand("copy"); }}>
+            <span>{t("Sao chép", "Copy")}</span><span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+C</span>
+          </button>
+          <button
+            type="button"
+            className="btn"
+            style={{ justifyContent: "space-between", fontSize: 12 }}
+            onClick={async () => {
+              setDocCtxMenu(null);
+              try {
+                const txt = await navigator.clipboard.readText();
+                if (txt) editor.chain().focus().insertContent(txt).run();
+              } catch { document.execCommand("paste"); }
+            }}
+          >
+            <span>{t("Dán chỉ văn bản", "Paste Plain Text")}</span><span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+V</span>
+          </button>
+          <div style={{ height: 1, background: "var(--border)", margin: "3px 0" }} />
+          <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setDocCtxMenu(null); editor.chain().focus().insertContent("\u00A0\u00A0\u00A0\u00A0").run(); }}>
+            <span>⇥ {t("Chèn Tab", "Insert Tab")}</span><span style={{ opacity: 0.6, fontSize: 11 }}>Tab</span>
+          </button>
+          <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setDocCtxMenu(null); editor.chain().focus().insertContent("……………………………………………").run(); }}>
+            …… {t("Chèn dòng chấm điền tay", "Insert Dotted Line")}
+          </button>
+          <button
+            type="button"
+            className="btn"
+            style={{ justifyContent: "flex-start", fontSize: 12 }}
+            onClick={() => {
+              setDocCtxMenu(null);
+              const { from, to } = editor.state.selection;
+              if (from !== to) {
+                const sel = editor.state.doc.textBetween(from, to, " ").trim();
+                if (/\d/.test(sel)) setNumWordsInput(sel);
+              }
+              setNumWordsOpen(true);
+            }}
+          >
+            123→Chữ {t("Đổi số thành chữ", "Number to Words")}
+          </button>
+          <button
+            type="button"
+            className="btn"
+            style={{ justifyContent: "flex-start", fontSize: 12 }}
+            onClick={() => {
+              setDocCtxMenu(null);
+              const { from, to } = editor.state.selection;
+              if (from !== to) {
+                const sel = editor.state.doc.textBetween(from, to, "\n");
+                editor.chain().focus().deleteSelection().insertContent(sel === sel.toUpperCase() ? sel.toLowerCase() : sel.toUpperCase()).run();
+              }
+            }}
+          >
+            Aa {t("Đổi CHỮ HOA / chữ thường", "Toggle UPPER / lower")}
+          </button>
+          <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setDocCtxMenu(null); editor.chain().focus().unsetAllMarks().clearNodes().run(); }}>
+            {t("Xóa định dạng", "Clear Formatting")}
+          </button>
+          <div style={{ height: 1, background: "var(--border)", margin: "3px 0" }} />
+          <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12, color: "var(--accent)", fontWeight: 600 }} onClick={() => { setDocCtxMenu(null); runNd30Audit(); }}>
+            ✓ {t("Kiểm tra thể thức NĐ30", "Audit NĐ30 Formatting")}
+          </button>
+        </div>
+      )}
+
       <footer className="status-bar no-print">
         <span>
           {activeTab.filePath ? activeTab.filePath : `${activeTab.title} (${t("chưa lưu", "unsaved")})`}{" "}
-          {activeTab.dirty ? `• ${t("Đã sửa", "Modified")}` : ""} • {tabs.length} {t("tab", "tabs")} •{" "}
-          <strong>MrOffice</strong> ({t("Phát triển bởi Nguyễn Thanh", "by Nguyễn Thanh")})
+          {activeTab.dirty ? `• ${t("Đã sửa", "Modified")}` : ""} •{" "}
+          <strong>
+            {t("Trang", "Page")} ~{Math.max(1, Math.ceil(words / 360))}
+          </strong>
+          {activeTab.pageSetup.margin_left_mm === 30 && activeTab.pageSetup.margin_right_mm === 15 && (
+            <span style={{ marginLeft: 6, padding: "1px 6px", borderRadius: 4, background: "rgba(37,99,235,0.14)", color: "var(--accent)", fontWeight: 700, fontSize: 10.5 }}>
+              NĐ30
+            </span>
+          )}{" "}
+          • {tabs.length} {t("tab", "tabs")}
         </span>
         <div style={{ display: "inline-flex", alignItems: "center", gap: 12 }}>
           <span>
@@ -2107,6 +2599,26 @@ export function DocumentModule({
               <option value="vni">VN: VNI</option>
             </select>
           </label>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
+            {(
+              [
+                ["print", "📄", t("Bố cục In (A4)", "Print Layout")],
+                ["read", "📖", t("Chế độ Đọc", "Read Mode")],
+                ["web", "🌐", t("Bố cục Web", "Web Layout")],
+              ] as const
+            ).map(([m, icon, lbl]) => (
+              <button
+                key={m}
+                type="button"
+                className={`btn ${viewMode === m ? "btn-primary" : ""}`}
+                style={{ height: 21, padding: "0 6px", fontSize: 11 }}
+                title={lbl}
+                onClick={() => { setViewMode(m); editor?.setEditable(m !== "read"); }}
+              >
+                {icon}
+              </button>
+            ))}
+          </div>
           <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
             Zoom:
             <input

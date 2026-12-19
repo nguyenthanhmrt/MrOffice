@@ -6,9 +6,11 @@ import "./styles/office-modules.css";
 import { AppMode, detectModeFromPath, tauriApi, UpdateInfo } from "./lib/tauriApi";
 import { useAppLang, useT } from "./lib/i18n";
 import {
+  applyUiTypography,
   clearRecentFiles,
   loadRecentFiles,
   loadTheme,
+  loadUiTypography,
   RecentFile,
   recordRecentFile,
   saveTheme,
@@ -42,6 +44,8 @@ const PdfModule = lazy(() =>
 const ImageModule = lazy(() =>
   import("./modules/image/ImageModule").then((m) => ({ default: m.ImageModule }))
 );
+
+applyUiTypography(loadUiTypography());
 
 export default function App() {
   const [settings, setSettings] = useState<AppSettings>(() => loadAppSettings());

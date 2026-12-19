@@ -124,6 +124,8 @@ export const FORMULA_CATALOG: FormulaDoc[] = [
   { name: "PMT", category: "finance", syntax: "=PMT(0.08/12, 60, -500000000)", descVi: "Tính tiền trả góp định kỳ (lãi suất, kỳ, vốn).", descEn: "Periodic loan payment (rate, nper, pv)." },
   { name: "FV", category: "finance", syntax: "=FV(0.06/12, 12, -2000000, 0)", descVi: "Giá trị tương lai của khoản tiết kiệm.", descEn: "Future value of an investment." },
   { name: "PV", category: "finance", syntax: "=PV(0.08/12, 24, -5000000)", descVi: "Giá trị hiện tại của dòng tiền.", descEn: "Present value of an investment." },
+  { name: "VND", category: "finance", syntax: "=VND(C5)", descVi: "Đọc số tiền thành chữ Tiếng Việt chuẩn kế toán (kèm 'đồng chẵn').", descEn: "Spells a number as Vietnamese currency words (VND)." },
+  { name: "DOCSO", category: "text", syntax: "=DOCSO(105015)", descVi: "Đọc số bất kỳ thành chữ Tiếng Việt (không kèm đơn vị tiền).", descEn: "Spells a number in Vietnamese words." },
 ];
 
 export const FORMULA_PARAMS: Record<string, { vi: string[]; en: string[] }> = {
@@ -141,6 +143,8 @@ export const FORMULA_PARAMS: Record<string, { vi: string[]; en: string[] }> = {
   MROUND: { vi: ["số_cần_làm_tròn", "bội_số (vd 1000)"], en: ["number", "multiple"] },
   IFNA: { vi: ["biểu_thức_tra_cứu", "giá_trị_nếu_#N/A"], en: ["value", "value_if_na"] },
   TEXT: { vi: ["giá_trị_hoặc_ngày", "mẫu_định_dạng (vd \"dd/mm/yyyy\" hoặc \"#,##0\")"], en: ["value", "format_text"] },
+  VND: { vi: ["số_tiền (vd C5 hoặc 4500000)"], en: ["amount"] },
+  DOCSO: { vi: ["số_cần_đọc (vd 105015)"], en: ["number"] },
   NETWORKDAYS: { vi: ["ngày_bắt_đầu", "ngày_kết_thúc", "[vùng_ngày_lễ]"], en: ["start_date", "end_date", "[holidays]"] },
   WORKDAY: { vi: ["ngày_bắt_đầu", "số_ngày_công", "[vùng_ngày_lễ]"], en: ["start_date", "days", "[holidays]"] },
   DAYS: { vi: ["ngày_kết_thúc", "ngày_bắt_đầu"], en: ["end_date", "start_date"] },

@@ -1415,6 +1415,14 @@ impl<'a> Evaluator<'a> {
             }
             "ISERROR" => Val::Bool(matches!(first_val(0), Val::Err(_))),
             "ISNA" => Val::Bool(matches!(first_val(0), Val::Err(e) if e == "#N/A")),
+            "VND" => {
+                let n = match first_val(0).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                Val::Text(format!("{} đồng chẵn", number_to_vn_words(n)))
+            }
+            "DOCSO" | "NUM2WORDS" => {
+                let n = match first_val(0).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                Val::Text(number_to_vn_words(n))
+            }
             "TEXT" => {
                 let v = first_val(0);
                 let fmt = first_val(1).as_text().trim().to_string();
@@ -2229,6 +2237,79 @@ pub fn recalculate_workbook(wb: &mut WorkbookData) {
     }
 }
 
+fn read_vn_three_digits(n: u64, full: bool) -> String {
+    const DIGITS: [&str; 10] = ["không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín"];
+    let hundreds = (n / 100) as usize;
+    let tens = ((n % 100) / 10) as usize;
+    let ones = (n % 10) as usize;
+    let mut parts: Vec<String> = Vec::new();
+    if full || hundreds > 0 {
+        parts.push(format!("{} trăm", DIGITS[hundreds]));
+    }
+    if tens > 1 {
+        parts.push(format!("{} mươi", DIGITS[tens]));
+        if ones == 1 {
+            parts.push("mốt".to_string());
+        } else if ones == 5 {
+            parts.push("lăm".to_string());
+        } else if ones > 0 {
+            parts.push(DIGITS[ones].to_string());
+        }
+    } else if tens == 1 {
+        parts.push("mười".to_string());
+        if ones == 5 {
+            parts.push("lăm".to_string());
+        } else if ones > 0 {
+            parts.push(DIGITS[ones].to_string());
+        }
+    } else if ones > 0 {
+        if full || hundreds > 0 {
+            parts.push("linh".to_string());
+        }
+        parts.push(DIGITS[ones].to_string());
+    }
+    parts.join(" ")
+}
+
+fn number_to_vn_words(num: f64) -> String {
+    if !num.is_finite() {
+        return String::new();
+    }
+    let is_neg = num < 0.0;
+    let int_part = (num.abs() + 1e-9).floor() as u64;
+    if int_part == 0 {
+        return "Không".to_string();
+    }
+    const UNITS: [&str; 6] = ["", "nghìn", "triệu", "tỷ", "nghìn tỷ", "triệu tỷ"];
+    let mut groups: Vec<u64> = Vec::new();
+    let mut tmp = int_part;
+    while tmp > 0 {
+        groups.push(tmp % 1000);
+        tmp /= 1000;
+    }
+    let mut parts: Vec<String> = Vec::new();
+    for i in (0..groups.len()).rev() {
+        let g = groups[i];
+        if g == 0 {
+            continue;
+        }
+        let is_first = parts.is_empty();
+        let text = read_vn_three_digits(g, !is_first);
+        let unit = UNITS.get(i).copied().unwrap_or("");
+        if unit.is_empty() {
+            parts.push(text);
+        } else {
+            parts.push(format!("{} {}", text, unit));
+        }
+    }
+    let joined = format!("{}{}", if is_neg { "âm " } else { "" }, parts.join(" "));
+    let mut chars = joined.chars();
+    match chars.next() {
+        None => String::new(),
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2369,6 +2450,8 @@ mod tests {
         s.cells.insert("E17".into(), cell("=DAYS(\"18/12/2026\", \"01/12/2026\")"));
         s.cells.insert("E18".into(), cell("=RAND()"));
         s.cells.insert("E19".into(), cell("=RAND()"));
+        s.cells.insert("E20".into(), cell("=VND(4500000)"));
+        s.cells.insert("E21".into(), cell("=DOCSO(105015)"));
 
         recalculate_sheet(&mut s);
 
@@ -2391,5 +2474,7 @@ mod tests {
         assert_eq!(s.cells["E16"].display, "1");
         assert_eq!(s.cells["E17"].display, "17");
         assert_ne!(s.cells["E18"].display, s.cells["E19"].display);
+        assert_eq!(s.cells["E20"].display, "Bốn triệu năm trăm nghìn đồng chẵn");
+        assert_eq!(s.cells["E21"].display, "Một trăm linh năm nghìn không trăm mười lăm");
     }
 }

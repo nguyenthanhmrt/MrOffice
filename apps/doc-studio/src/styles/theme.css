@@ -213,10 +213,10 @@ body,
   width: 100%;
   height: 100%;
   overflow: hidden;
-  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-family: var(--ui-font-family, "Segoe UI", system-ui, -apple-system, sans-serif);
   background: var(--bg-app);
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: var(--ui-font-size, 14px);
 }
 
 .app-root {
@@ -567,7 +567,8 @@ body,
   background: var(--accent);
   color: #ffffff;
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: var(--ui-menu-size, 12.5px);
+  font-family: var(--ui-font-family, inherit);
   padding: 4px 13px;
   margin-right: 6px;
   margin-bottom: 3px;
@@ -585,7 +586,8 @@ body,
   background: transparent;
   color: var(--text-secondary);
   font-weight: 500;
-  font-size: 12.5px;
+  font-size: var(--ui-menu-size, 12.5px);
+  font-family: var(--ui-font-family, inherit);
   padding: 5px 12px 6px;
   border-radius: 4px 4px 0 0;
   border-bottom: 2.5px solid transparent;
@@ -687,8 +689,10 @@ body,
 
 .ribbon-btn-sm {
   padding: 3px 7px !important;
-  font-size: 12px !important;
-  height: 27px;
+  font-size: var(--ui-btn-size, 12px) !important;
+  font-family: var(--ui-font-family, inherit);
+  min-height: 27px;
+  height: auto;
 }
 
 .ribbon-icon-sm {

@@ -11,6 +11,7 @@ interface TemplateModalProps {
 
 const CATEGORIES = [
   "Tất cả",
+  "Công chức & Nhà nước",
   "Hành chính",
   "Hợp đồng & Biên bản",
   "Kinh doanh & Tài chính",

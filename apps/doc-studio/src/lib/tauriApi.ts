@@ -12,6 +12,8 @@ export interface PageSetup {
   header_text: string;
   footer_text: string;
   show_page_numbers: boolean;
+  page_number_position?: "top-center" | "bottom-center" | "bottom-right";
+  hide_first_page_number?: boolean;
   columns?: 1 | 2 | 3;
   watermark?: string;
   page_border?: "none" | "single" | "double" | "dashed";
@@ -28,6 +30,8 @@ export const DEFAULT_PAGE_SETUP: PageSetup = {
   header_text: "",
   footer_text: "",
   show_page_numbers: true,
+  page_number_position: "bottom-center",
+  hide_first_page_number: false,
   columns: 1,
   watermark: "",
   page_border: "none",

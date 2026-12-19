@@ -15,10 +15,17 @@ import {
   Settings,
   Trash2,
 } from "lucide-react";
-import { RecentFile, THEME_OPTIONS, ThemeMode } from "../lib/storage";
+import {
+  loadUiTypography,
+  RecentFile,
+  saveUiTypography,
+  THEME_OPTIONS,
+  ThemeMode,
+  UI_FONT_OPTIONS,
+  UiTypography,
+} from "../lib/storage";
 import { AppMode, tauriApi, UpdateInfo } from "../lib/tauriApi";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { BrandLogo } from "./BrandLogo";
 import { useAppLang, useT } from "../lib/i18n";
 import { AiSettingsEditor } from "./AiSettingsEditor";
 import { VIETNAMESE_TEMPLATES, DocTemplate } from "../modules/document/templates";
@@ -151,11 +158,21 @@ export function StartScreen({
     }
   };
 
+  const [recentGroup, setRecentGroup] = useState<"all" | AppMode>("all");
+  const [uiTypo, setUiTypo] = useState<UiTypography>(() => loadUiTypography());
+
+  const updateUiTypo = (patch: Partial<UiTypography>) => {
+    const next = { ...uiTypo, ...patch };
+    setUiTypo(next);
+    saveUiTypography(next);
+  };
+
   const filteredRecent = recentFiles.filter(
     (f) =>
-      !query.trim() ||
-      f.name.toLowerCase().includes(query.toLowerCase()) ||
-      f.path.toLowerCase().includes(query.toLowerCase())
+      (recentGroup === "all" || f.mode === recentGroup) &&
+      (!query.trim() ||
+        f.name.toLowerCase().includes(query.toLowerCase()) ||
+        f.path.toLowerCase().includes(query.toLowerCase()))
   );
 
   return (
@@ -173,18 +190,8 @@ export function StartScreen({
           flexShrink: 0,
         }}
       >
-        <div style={{ padding: "0 8px 14px", borderBottom: "1px solid var(--border)", marginBottom: 6 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 800, fontSize: 16 }}>
-            <BrandLogo size={26} />
-            <span style={{ letterSpacing: "-0.02em" }}>MrOffice</span>
-            <span className="brand-pro-pill">PRO</span>
-          </div>
-          <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 4 }}>
-            {t("Văn bản • Bảng tính • Trình chiếu • PDF • Ảnh", "Docs • Sheets • Slides • PDF • Image")}
-          </div>
-          <div style={{ fontSize: 11, color: "var(--accent)", fontWeight: 600, marginTop: 3 }}>
-            {t("Phát triển bởi Nguyễn Thanh", "Developed by Nguyễn Thanh")}
-          </div>
+        <div style={{ padding: "2px 8px 10px", fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--text-muted)" }}>
+          {t("Điều hướng", "Navigation")}
         </div>
 
         <button
@@ -223,86 +230,193 @@ export function StartScreen({
           <Settings size={15} /> {t("Cài đặt", "Settings")}
         </button>
 
-        {hasActiveWork && (
-          <button
-            type="button"
-            className="btn"
-            style={{ justifyContent: "space-between", padding: "9px 12px", marginTop: "auto" }}
-            onClick={onResumeWorkspace}
-          >
-            <span>{t("Quay lại làm việc", "Resume Workspace")}</span>
-            <ArrowRight size={14} />
-          </button>
-        )}
+        <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
+          {hasActiveWork && (
+            <button
+              type="button"
+              className="btn"
+              style={{ justifyContent: "space-between", padding: "9px 12px" }}
+              onClick={onResumeWorkspace}
+            >
+              <span>{t("Quay lại làm việc", "Resume Workspace")}</span>
+              <ArrowRight size={14} />
+            </button>
+          )}
+          <div style={{ padding: "10px 8px 2px", borderTop: "1px solid var(--border)", fontSize: 11, color: "var(--text-muted)", lineHeight: 1.5 }}>
+            <div style={{ color: "var(--accent)", fontWeight: 600 }}>
+              {t("Phát triển bởi Nguyễn Thanh", "Developed by Nguyễn Thanh")}
+            </div>
+            <div>v3.9.0 Pro</div>
+          </div>
+        </div>
       </aside>
 
       {/* Main Right Panel */}
-      <main style={{ flex: 1, overflowY: "auto", padding: "28px 34px" }}>
+      <main style={{ flex: 1, overflowY: "auto", padding: "26px 34px" }}>
         {nav === "home" && (
-          <div style={{ maxWidth: 960, margin: "0 auto", display: "flex", flexDirection: "column", gap: 26 }}>
+          <div style={{ maxWidth: 1040, margin: "0 auto", display: "flex", flexDirection: "column", gap: 22 }}>
+            {/* 5-Module Suite Picker (1 balanced row) */}
             <div>
-              <h2 style={{ margin: "0 0 14px", fontSize: 19 }}>{t("Bắt đầu nhanh", "Quick Start")}</h2>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(185px, 1fr))", gap: 14 }}>
-                <button type="button" className="quick-card quick-card-primary" onClick={onCreateBlankDoc}>
-                  <span className="quick-card-icon" style={{ background: "rgba(37,99,235,0.12)", color: "#2563eb" }}>
-                    <FilePlus2 size={22} />
+              <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 12 }}>
+                <h2 style={{ margin: 0, fontSize: 19 }}>{t("Chọn nhóm làm việc", "Choose Workspace")}</h2>
+                <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                  {t("5 công cụ chuyên sâu trong 1 nền tảng", "5 specialized tools in one workspace")}
+                </span>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 12 }}>
+                <button
+                  type="button"
+                  className="quick-card quick-card-primary"
+                  style={{ borderTop: "3px solid #2563eb", padding: "16px 14px" }}
+                  onClick={onCreateBlankDoc}
+                >
+                  <span className="quick-card-icon" style={{ background: "rgba(37,99,235,0.14)", color: "#2563eb" }}>
+                    <FileText size={22} />
                   </span>
-                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Văn bản (Docs)", "MrOffice Docs")}</div>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("Tương thích .docx • 40 mẫu & 126 Script", "Compatible .docx • 40 templates & Scripts")}</div>
+                  <div style={{ fontWeight: 700, fontSize: 14.5 }}>{t("Văn bản", "Documents")}</div>
+                  <div style={{ fontSize: 11.5, color: "var(--text-muted)", lineHeight: 1.4 }}>
+                    {t(".docx • 48 mẫu NĐ30 & 126 Script", ".docx • 48 templates & 126 Scripts")}
+                  </div>
                 </button>
 
-                <button type="button" className="quick-card" onClick={() => onOpenMode("sheet")}>
-                  <span className="quick-card-icon" style={{ background: "rgba(22,163,74,0.12)", color: "#16a34a" }}>
+                <button
+                  type="button"
+                  className="quick-card"
+                  style={{ borderTop: "3px solid #16a34a", padding: "16px 14px" }}
+                  onClick={() => onOpenMode("sheet")}
+                >
+                  <span className="quick-card-icon" style={{ background: "rgba(22,163,74,0.14)", color: "#16a34a" }}>
                     <FileSpreadsheet size={22} />
                   </span>
-                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Bảng tính (Sheets)", "MrOffice Sheets")}</div>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("Tương thích .xlsx • 97 hàm tính toán & AI", "Compatible .xlsx • 97 functions & AI")}</div>
+                  <div style={{ fontWeight: 700, fontSize: 14.5 }}>{t("Bảng tính", "Spreadsheets")}</div>
+                  <div style={{ fontSize: 11.5, color: "var(--text-muted)", lineHeight: 1.4 }}>
+                    {t(".xlsx • 99 hàm Kế toán & AI", ".xlsx • 99 functions & AI")}
+                  </div>
                 </button>
 
-                <button type="button" className="quick-card" onClick={() => onOpenMode("slide")}>
-                  <span className="quick-card-icon" style={{ background: "rgba(234,88,12,0.12)", color: "#ea580c" }}>
+                <button
+                  type="button"
+                  className="quick-card"
+                  style={{ borderTop: "3px solid #ea580c", padding: "16px 14px" }}
+                  onClick={() => onOpenMode("slide")}
+                >
+                  <span className="quick-card-icon" style={{ background: "rgba(234,88,12,0.14)", color: "#ea580c" }}>
                     <Presentation size={22} />
                   </span>
-                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Trình chiếu (Slides)", "MrOffice Slides")}</div>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("Tương thích .pptx • 100 mẫu & AI", "Compatible .pptx • 100 templates & AI")}</div>
+                  <div style={{ fontWeight: 700, fontSize: 14.5 }}>{t("Trình chiếu", "Slides")}</div>
+                  <div style={{ fontSize: 11.5, color: "var(--text-muted)", lineHeight: 1.4 }}>
+                    {t(".pptx • 100 mẫu & Hiệu ứng", ".pptx • 100 templates & FX")}
+                  </div>
                 </button>
 
-                <button type="button" className="quick-card" onClick={handleBrowseOpen}>
-                  <span className="quick-card-icon" style={{ background: "rgba(2,132,199,0.12)", color: "#0284c7" }}>
-                    <FolderOpen size={22} />
-                  </span>
-                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Mở tệp bất kỳ", "Open Any File")}</div>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t(".docx, .xlsx, .roslide, .pdf, ảnh...", ".docx, .xlsx, .roslide, .pdf...")}</div>
-                </button>
-
-                <button type="button" className="quick-card" onClick={() => onOpenMode("pdf")}>
-                  <span className="quick-card-icon" style={{ background: "rgba(220,38,38,0.12)", color: "#dc2626" }}>
+                <button
+                  type="button"
+                  className="quick-card"
+                  style={{ borderTop: "3px solid #dc2626", padding: "16px 14px" }}
+                  onClick={() => onOpenMode("pdf")}
+                >
+                  <span className="quick-card-icon" style={{ background: "rgba(220,38,38,0.14)", color: "#dc2626" }}>
                     <FileType2 size={22} />
                   </span>
-                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Trình PDF Pro", "PDF Studio")}</div>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("Đọc, sửa, mở khóa, ghép, tách PDF", "View, edit, unlock, merge, split")}</div>
+                  <div style={{ fontWeight: 700, fontSize: 14.5 }}>PDF Pro</div>
+                  <div style={{ fontSize: 11.5, color: "var(--text-muted)", lineHeight: 1.4 }}>
+                    {t("Đọc, sửa, mở khóa, ghép, tách", "View, edit, unlock, merge, split")}
+                  </div>
                 </button>
 
-                <button type="button" className="quick-card" onClick={() => onOpenMode("image")}>
-                  <span className="quick-card-icon" style={{ background: "rgba(124,58,237,0.12)", color: "#7c3aed" }}>
+                <button
+                  type="button"
+                  className="quick-card"
+                  style={{ borderTop: "3px solid #7c3aed", padding: "16px 14px" }}
+                  onClick={() => onOpenMode("image")}
+                >
+                  <span className="quick-card-icon" style={{ background: "rgba(124,58,237,0.14)", color: "#7c3aed" }}>
                     <ImageIcon size={22} />
                   </span>
-                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("Trình Hình ảnh", "Image Studio")}</div>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("Xem, cắt tỷ lệ, tách nền & chèn", "Crop, remove BG, blur & insert")}</div>
+                  <div style={{ fontWeight: 700, fontSize: 14.5 }}>{t("Hình ảnh", "Images")}</div>
+                  <div style={{ fontSize: 11.5, color: "var(--text-muted)", lineHeight: 1.4 }}>
+                    {t("Cắt tỷ lệ, tách nền & chèn", "Crop, remove BG & insert")}
+                  </div>
                 </button>
               </div>
             </div>
 
-            {/* Recent files section */}
+            {/* Quick Action Bar: Open File + Popular NĐ30 Templates */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                flexWrap: "wrap",
+                padding: "10px 14px",
+                borderRadius: 10,
+                background: "var(--bg-surface)",
+                border: "1px solid var(--border)",
+              }}
+            >
+              <button type="button" className="btn btn-primary" style={{ padding: "6px 12px" }} onClick={handleBrowseOpen}>
+                <FolderOpen size={14} /> {t("Mở tệp bất kỳ...", "Open Any File...")}
+              </button>
+              <span style={{ fontSize: 12, color: "var(--text-muted)", marginLeft: 4 }}>
+                {t("Mẫu nhanh:", "Quick templates:")}
+              </span>
+              {VIETNAMESE_TEMPLATES.filter((tpl) =>
+                ["nd30-cong-van-hoa-toc", "quyet-dinh-bo-nhiem-nang-luong", "nd90-phieu-danh-gia-cong-chuc"].includes(tpl.id)
+              ).map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  className="btn"
+                  style={{ fontSize: 12, padding: "5px 10px" }}
+                  onClick={() => onCreateFromTemplate(tpl)}
+                >
+                  <LayoutTemplate size={12} /> {tpl.name.replace(/^\d+\.\s*/, "")}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="btn"
+                style={{ fontSize: 12, padding: "5px 10px", marginLeft: "auto" }}
+                onClick={() => setNav("new")}
+              >
+                {t(`Tất cả ${VIETNAMESE_TEMPLATES.length} mẫu`, `All ${VIETNAMESE_TEMPLATES.length} templates`)} <ArrowRight size={12} />
+              </button>
+            </div>
+
+            {/* Recent files section with group filter pills */}
             <div>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12, gap: 10, flexWrap: "wrap" }}>
-                <h2 style={{ margin: 0, fontSize: 18 }}>{t("Tệp gần đây", "Recent Files")}</h2>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10, gap: 10, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <h2 style={{ margin: 0, fontSize: 17 }}>{t("Tệp gần đây", "Recent Files")}</h2>
+                  <div style={{ display: "inline-flex", gap: 4, flexWrap: "wrap" }}>
+                    {(
+                      [
+                        ["all", t("Tất cả", "All")],
+                        ["document", t("Văn bản", "Docs")],
+                        ["sheet", t("Bảng tính", "Sheets")],
+                        ["slide", t("Trình chiếu", "Slides")],
+                        ["pdf", "PDF"],
+                        ["image", t("Ảnh", "Images")],
+                      ] as const
+                    ).map(([grp, lbl]) => (
+                      <button
+                        key={grp}
+                        type="button"
+                        className={`btn ${recentGroup === grp ? "btn-primary" : ""}`}
+                        style={{ height: 24, padding: "0 8px", fontSize: 11.5 }}
+                        onClick={() => setRecentGroup(grp)}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <div style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
                     <Search size={14} style={{ position: "absolute", left: 8, color: "var(--text-muted)" }} />
                     <input
                       className="input-field"
-                      style={{ paddingLeft: 28, width: 220 }}
+                      style={{ paddingLeft: 28, width: 200 }}
                       placeholder={t("Tìm trong tệp gần đây...", "Search recent files...")}
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
@@ -483,6 +597,51 @@ export function StartScreen({
                 </select>
               </div>
 
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                <div>
+                  <div style={{ fontWeight: 600 }}>{t("Kiểu chữ & Cỡ chữ Menu giao diện", "Menu Font & Size")}</div>
+                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                    {t("Chỉnh phông chữ và phóng to/thu nhỏ chữ trên thanh Menu & Ribbon.", "Customize font family and text size of Menus & Ribbon.")}
+                  </div>
+                </div>
+                <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <select
+                    className="input-field"
+                    value={uiTypo.fontFamily}
+                    onChange={(e) => updateUiTypo({ fontFamily: e.target.value })}
+                    title={t("Kiểu chữ Menu", "Menu Font")}
+                  >
+                    {UI_FONT_OPTIONS.map((f) => (
+                      <option key={f} value={f} style={{ fontFamily: f }}>{f}</option>
+                    ))}
+                  </select>
+                  <select
+                    className="input-field"
+                    value={String(uiTypo.fontSizePx)}
+                    onChange={(e) => updateUiTypo({ fontSizePx: Number(e.target.value) })}
+                    title={t("Cỡ chữ Menu", "Menu Size")}
+                  >
+                    <option value="12">{t("Nhỏ (12px)", "Small (12px)")}</option>
+                    <option value="13.5">{t("Chuẩn (13.5px)", "Normal (13.5px)")}</option>
+                    <option value="15">{t("Lớn (15px)", "Large (15px)")}</option>
+                    <option value="16.5">{t("Rất lớn (16.5px)", "Extra Large (16.5px)")}</option>
+                  </select>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ fontSize: 12, whiteSpace: "nowrap" }}
+                    onClick={() => {
+                      updateUiTypo({ fontFamily: "Segoe UI", fontSizePx: 13.5 });
+                      try { localStorage.setItem("mroffice_pinned_ruler_v1", "1"); } catch {}
+                      onUpdateSettings({ showStartScreen: true, defaultIme: "off", autoSaveDraft: true });
+                    }}
+                    title={t("Đặt lại kiểu chữ Menu, cỡ chữ và bố cục về mặc định", "Reset Menu font, size & layout defaults")}
+                  >
+                    ↺ {t("Đặt lại mặc định", "Reset Defaults")}
+                  </button>
+                </div>
+              </div>
+
               <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
                 <div>
                   <div style={{ fontWeight: 600 }}>{t("Hiện Màn hình Khởi động khi mở ứng dụng", "Show Start Screen on launch")}</div>
@@ -560,7 +719,7 @@ export function StartScreen({
                     {t("Cập nhật tự động qua GitHub Releases", "Auto-Update via GitHub Releases")}
                   </div>
                   <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                    {t("Phiên bản hiện tại: v3.8.0 Pro • Kho: nguyenthanhmrt/MrOffice", "Current version: v3.8.0 Pro • Repo: nguyenthanhmrt/MrOffice")}
+                    {t("Phiên bản hiện tại: v3.9.0 Pro • Kho: nguyenthanhmrt/MrOffice", "Current version: v3.9.0 Pro • Repo: nguyenthanhmrt/MrOffice")}
                   </div>
                 </div>
                 <div style={{ display: "flex", gap: 6 }}>

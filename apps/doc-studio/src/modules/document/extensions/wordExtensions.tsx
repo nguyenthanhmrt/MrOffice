@@ -1,5 +1,6 @@
 import { Extension, Node } from "@tiptap/core";
 import Image from "@tiptap/extension-image";
+import Table from "@tiptap/extension-table";
 import TableCell from "@tiptap/extension-table-cell";
 import TableHeader from "@tiptap/extension-table-header";
 import { NodeViewWrapper, ReactNodeViewRenderer, NodeViewProps } from "@tiptap/react";
@@ -34,6 +35,9 @@ declare module "@tiptap/core" {
     };
     pageBreak: {
       insertPageBreak: () => ReturnType;
+    };
+    borderlessTable: {
+      toggleTableBorderless: () => ReturnType;
     };
   }
 }
@@ -700,7 +704,50 @@ const cellBackgroundAttr = {
       return { style: `background-color: ${attributes.backgroundColor}` };
     },
   },
+  verticalAlign: {
+    default: null,
+    parseHTML: (element: HTMLElement) => element.style.verticalAlign || null,
+    renderHTML: (attributes: Record<string, unknown>) => {
+      if (!attributes.verticalAlign) return {};
+      return { style: `vertical-align: ${attributes.verticalAlign}` };
+    },
+  },
 };
+
+export const BorderlessTable = Table.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      borderless: {
+        default: false,
+        parseHTML: (el: HTMLElement) =>
+          el.getAttribute("data-borderless") === "true" || el.classList.contains("doc-table-borderless"),
+        renderHTML: (attrs: Record<string, unknown>) =>
+          attrs.borderless ? { "data-borderless": "true", class: "doc-table-borderless" } : {},
+      },
+    };
+  },
+  addCommands() {
+    return {
+      ...this.parent?.(),
+      toggleTableBorderless:
+        () =>
+        ({ state, tr, dispatch }: { state: any; tr: any; dispatch?: (t: any) => void }) => {
+          const { $from } = state.selection;
+          for (let d = $from.depth; d > 0; d--) {
+            const node = $from.node(d);
+            if (node.type.name === "table") {
+              const pos = $from.before(d);
+              tr.setNodeMarkup(pos, undefined, { ...node.attrs, borderless: !node.attrs.borderless });
+              if (dispatch) dispatch(tr);
+              return true;
+            }
+          }
+          return false;
+        },
+    };
+  },
+});
 
 export const ColoredTableCell = TableCell.extend({
   addAttributes() {

@@ -1,6 +1,6 @@
 [package]
 name = "doc-studio"
-version = "3.8.0"
+version = "3.9.0"
 description = "MrOffice Pro — Văn bản (.docx), Bảng tính (.xlsx), Trình chiếu (.pptx), PDF Pro & Image Studio (Phát triển bởi Nguyễn Thanh)"
 authors = ["Nguyễn Thanh"]
 edition = "2021"

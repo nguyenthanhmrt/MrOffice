@@ -19,6 +19,10 @@ fn default_page_border() -> String {
     "none".to_string()
 }
 
+fn default_page_num_pos() -> String {
+    "bottom-center".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PageSetup {
     pub paper_size: String,   // "A4" | "A5" | "Letter"
@@ -30,6 +34,10 @@ pub struct PageSetup {
     pub header_text: String,
     pub footer_text: String,
     pub show_page_numbers: bool,
+    #[serde(default = "default_page_num_pos")]
+    pub page_number_position: String, // "top-center" (ND30) | "bottom-center" | "bottom-right"
+    #[serde(default)]
+    pub hide_first_page_number: bool, // true = ND30 (an so trang 1, danh tu trang 2)
     #[serde(default = "default_columns")]
     pub columns: u8,          // 1 | 2 | 3
     #[serde(default)]
@@ -52,6 +60,8 @@ impl Default for PageSetup {
             header_text: String::new(),
             footer_text: String::new(),
             show_page_numbers: true,
+            page_number_position: "bottom-center".to_string(),
+            hide_first_page_number: false,
             columns: 1,
             watermark: String::new(),
             page_border: "none".to_string(),
@@ -442,7 +452,7 @@ fn html_to_markdown(html: &str) -> String {
             DocBlock::ListItem(runs) => {
                 lines.push(format!("- {}", runs_to_markdown(&runs)));
             }
-            DocBlock::Table(rows) => {
+            DocBlock::Table { rows, .. } => {
                 for (i, row) in rows.iter().enumerate() {
                     let cols: Vec<String> = row.iter().map(|c| runs_to_markdown(c)).collect();
                     lines.push(format!("| {} |", cols.join(" | ")));
@@ -501,7 +511,10 @@ enum DocBlock {
         runs: Vec<InlineRun>,
     },
     ListItem(Vec<InlineRun>),
-    Table(Vec<Vec<Vec<InlineRun>>>),
+    Table {
+        rows: Vec<Vec<Vec<InlineRun>>>,
+        borderless: bool,
+    },
     Image(String),
 }
 
@@ -792,6 +805,7 @@ fn read_docx_to_html(path: &str) -> Result<(String, PageSetup), String> {
     let mut html = String::new();
 
     let mut in_table = false;
+    let mut tbl_open_idx: Option<usize> = None;
     let mut in_tr = false;
     let mut in_tc = false;
     let mut in_tc_pr = false;
@@ -892,7 +906,22 @@ fn read_docx_to_html(path: &str) -> Result<(String, PageSetup), String> {
                             html.push_str(&format!("</{}>", tag));
                         }
                         in_table = true;
+                        tbl_open_idx = Some(html.len());
                         html.push_str("<table><tbody>");
+                    }
+                    b"top" if in_table && !in_tr => {
+                        for attr in e.attributes().flatten() {
+                            if local_name(attr.key.as_ref()) == b"val" {
+                                let v = attr.unescape_value().unwrap_or_default();
+                                if v.eq_ignore_ascii_case("none") || v.eq_ignore_ascii_case("nil") {
+                                    if let Some(idx) = tbl_open_idx.take() {
+                                        if html.get(idx..idx + 7) == Some("<table>") {
+                                            html.replace_range(idx..idx + 7, "<table data-borderless=\"true\">");
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                     b"tr" if in_table && !is_empty => {
                         in_tr = true;
@@ -1373,6 +1402,7 @@ fn parse_html_blocks(html: &str) -> Vec<DocBlock> {
     let mut text_buf = String::new();
 
     let mut in_table = false;
+    let mut table_borderless = false;
     let mut table_rows: Vec<Vec<Vec<InlineRun>>> = Vec::new();
     let mut current_row: Vec<Vec<InlineRun>> = Vec::new();
     let mut in_cell = false;
@@ -1479,13 +1509,20 @@ fn parse_html_blocks(html: &str) -> Vec<DocBlock> {
                     }
                     (false, "table") => {
                         in_table = true;
+                        let low_tag = trimmed.to_lowercase();
+                        table_borderless = low_tag.contains("data-borderless=\"true\"")
+                            || low_tag.contains("doc-table-borderless");
                         table_rows.clear();
                     }
                     (true, "table") => {
                         if !table_rows.is_empty() {
-                            blocks.push(DocBlock::Table(std::mem::take(&mut table_rows)));
+                            blocks.push(DocBlock::Table {
+                                rows: std::mem::take(&mut table_rows),
+                                borderless: table_borderless,
+                            });
                         }
                         in_table = false;
+                        table_borderless = false;
                     }
                     (false, "tr") if in_table => current_row.clear(),
                     (true, "tr") if in_table => {
@@ -1720,8 +1757,12 @@ fn write_html_to_docx(path: &str, html: &str, setup: &PageSetup) -> Result<(), S
                     runs_to_ooxml(&runs)
                 ));
             }
-            DocBlock::Table(rows) => {
-                body_xml.push_str("<w:tbl><w:tblPr><w:tblBorders><w:top w:val=\"single\" w:sz=\"4\"/><w:left w:val=\"single\" w:sz=\"4\"/><w:bottom w:val=\"single\" w:sz=\"4\"/><w:right w:val=\"single\" w:sz=\"4\"/><w:insideH w:val=\"single\" w:sz=\"4\"/><w:insideV w:val=\"single\" w:sz=\"4\"/></w:tblBorders></w:tblPr>");
+            DocBlock::Table { rows, borderless } => {
+                if borderless {
+                    body_xml.push_str("<w:tbl><w:tblPr><w:tblW w:w=\"5000\" w:type=\"pct\"/><w:tblBorders><w:top w:val=\"none\" w:sz=\"0\" w:space=\"0\" w:color=\"auto\"/><w:left w:val=\"none\" w:sz=\"0\" w:space=\"0\" w:color=\"auto\"/><w:bottom w:val=\"none\" w:sz=\"0\" w:space=\"0\" w:color=\"auto\"/><w:right w:val=\"none\" w:sz=\"0\" w:space=\"0\" w:color=\"auto\"/><w:insideH w:val=\"none\" w:sz=\"0\" w:space=\"0\" w:color=\"auto\"/><w:insideV w:val=\"none\" w:sz=\"0\" w:space=\"0\" w:color=\"auto\"/></w:tblBorders></w:tblPr>");
+                } else {
+                    body_xml.push_str("<w:tbl><w:tblPr><w:tblW w:w=\"5000\" w:type=\"pct\"/><w:tblBorders><w:top w:val=\"single\" w:sz=\"4\"/><w:left w:val=\"single\" w:sz=\"4\"/><w:bottom w:val=\"single\" w:sz=\"4\"/><w:right w:val=\"single\" w:sz=\"4\"/><w:insideH w:val=\"single\" w:sz=\"4\"/><w:insideV w:val=\"single\" w:sz=\"4\"/></w:tblBorders></w:tblPr>");
+                }
                 for row in rows {
                     body_xml.push_str("<w:tr>");
                     for cell in row {
@@ -1759,7 +1800,76 @@ fn write_html_to_docx(path: &str, html: &str, setup: &PageSetup) -> Result<(), S
         let mut zip = ZipWriter::new(&mut buffer);
         let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
-        let content_types = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        let has_top_page_num = setup.show_page_numbers && setup.page_number_position == "top-center";
+        let has_bottom_page_num = setup.show_page_numbers && setup.page_number_position != "top-center";
+        let has_header = !setup.header_text.trim().is_empty() || has_top_page_num;
+        let has_footer = !setup.footer_text.trim().is_empty() || has_bottom_page_num;
+
+        let mut extra_ct = String::new();
+        let mut sect_hf_refs = String::new();
+        let mut header_xml_opt: Option<String> = None;
+        let mut footer_xml_opt: Option<String> = None;
+
+        if has_header {
+            let hdr_rid = format!("rId{}", next_rel_id);
+            next_rel_id += 1;
+            rels_xml.push_str(&format!(
+                "<Relationship Id=\"{}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/header\" Target=\"header1.xml\"/>",
+                hdr_rid
+            ));
+            extra_ct.push_str("\n  <Override PartName=\"/word/header1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/>");
+            sect_hf_refs.push_str(&format!("<w:headerReference w:type=\"default\" r:id=\"{}\"/>", hdr_rid));
+            let mut hp = String::new();
+            if has_top_page_num {
+                hp.push_str("<w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\"/><w:sz w:val=\"26\"/></w:rPr><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:rPr><w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\"/><w:sz w:val=\"26\"/></w:rPr><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>");
+            }
+            if !setup.header_text.trim().is_empty() {
+                hp.push_str(&format!(
+                    "<w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\"/><w:sz w:val=\"22\"/></w:rPr><w:t>{}</w:t></w:r></w:p>",
+                    escape_xml(setup.header_text.trim())
+                ));
+            }
+            header_xml_opt = Some(format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:hdr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">{}</w:hdr>",
+                hp
+            ));
+        }
+
+        if has_footer {
+            let ftr_rid = format!("rId{}", next_rel_id);
+            let _ = next_rel_id;
+            rels_xml.push_str(&format!(
+                "<Relationship Id=\"{}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer\" Target=\"footer1.xml\"/>",
+                ftr_rid
+            ));
+            extra_ct.push_str("\n  <Override PartName=\"/word/footer1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml\"/>");
+            sect_hf_refs.push_str(&format!("<w:footerReference w:type=\"default\" r:id=\"{}\"/>", ftr_rid));
+            let jc = if setup.page_number_position == "bottom-right" { "right" } else { "center" };
+            let mut fp = String::new();
+            if !setup.footer_text.trim().is_empty() {
+                fp.push_str(&format!(
+                    "<w:p><w:pPr><w:jc w:val=\"left\"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\"/><w:sz w:val=\"20\"/></w:rPr><w:t>{}</w:t></w:r></w:p>",
+                    escape_xml(setup.footer_text.trim())
+                ));
+            }
+            if has_bottom_page_num {
+                fp.push_str(&format!(
+                    "<w:p><w:pPr><w:jc w:val=\"{}\"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\"/><w:sz w:val=\"24\"/></w:rPr><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:rPr><w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\"/><w:sz w:val=\"24\"/></w:rPr><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>",
+                    jc
+                ));
+            }
+            footer_xml_opt = Some(format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:ftr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">{}</w:ftr>",
+                fp
+            ));
+        }
+
+        if setup.hide_first_page_number && (has_header || has_footer) {
+            sect_hf_refs.push_str("<w:titlePg/>");
+        }
+
+        let content_types = format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
@@ -1769,8 +1879,10 @@ fn write_html_to_docx(path: &str, html: &str, setup: &PageSetup) -> Result<(), S
   <Default Extension="webp" ContentType="image/webp"/>
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
   <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
-  <Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>
-</Types>"#;
+  <Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>{}
+</Types>"#,
+            extra_ct
+        );
 
         let root_rels = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
@@ -1822,8 +1934,8 @@ fn write_html_to_docx(path: &str, html: &str, setup: &PageSetup) -> Result<(), S
         let mar_l = mm_to_twips(setup.margin_left_mm);
 
         let document_xml = format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><w:body>{}<w:sectPr><w:pgSz w:w=\"{}\" w:h=\"{}\"{}/><w:pgMar w:top=\"{}\" w:right=\"{}\" w:bottom=\"{}\" w:left=\"{}\"/></w:sectPr></w:body></w:document>",
-            body_xml, pg_w, pg_h, orient_attr, mar_t, mar_r, mar_b, mar_l
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><w:body>{}<w:sectPr>{}<w:pgSz w:w=\"{}\" w:h=\"{}\"{}/><w:pgMar w:top=\"{}\" w:right=\"{}\" w:bottom=\"{}\" w:left=\"{}\"/></w:sectPr></w:body></w:document>",
+            body_xml, sect_hf_refs, pg_w, pg_h, orient_attr, mar_t, mar_r, mar_b, mar_l
         );
 
         let write_entry = |zip: &mut ZipWriter<&mut Cursor<Vec<u8>>>,
@@ -1841,6 +1953,12 @@ fn write_html_to_docx(path: &str, html: &str, setup: &PageSetup) -> Result<(), S
         write_entry(&mut zip, "word/_rels/document.xml.rels", doc_rels.as_bytes())?;
         write_entry(&mut zip, "word/styles.xml", styles_xml.as_bytes())?;
         write_entry(&mut zip, "word/numbering.xml", numbering_xml.as_bytes())?;
+        if let Some(ref hxml) = header_xml_opt {
+            write_entry(&mut zip, "word/header1.xml", hxml.as_bytes())?;
+        }
+        if let Some(ref fxml) = footer_xml_opt {
+            write_entry(&mut zip, "word/footer1.xml", fxml.as_bytes())?;
+        }
         write_entry(&mut zip, "word/document.xml", document_xml.as_bytes())?;
         for (media_path, bytes) in media_files {
             write_entry(&mut zip, &media_path, &bytes)?;
@@ -2076,5 +2194,40 @@ mod tests {
         assert!(loaded.html.contains("Times New Roman"), "html was: {}", loaded.html);
         assert!(loaded.html.contains("14pt"), "html was: {}", loaded.html);
         assert!(loaded.html.contains("#1D4ED8"), "html was: {}", loaded.html);
+    }
+
+    #[test]
+    fn test_nd30_docx_borderless_tables_and_page_numbers() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("nd30.docx");
+        let path_str = file.to_string_lossy().to_string();
+        let html = "<table data-borderless=\"true\"><tbody><tr><td>UBND TỈNH</td><td>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</td></tr></tbody></table><p>Nội dung công văn</p>";
+        let setup = PageSetup {
+            margin_top_mm: 20,
+            margin_bottom_mm: 20,
+            margin_left_mm: 30,
+            margin_right_mm: 15,
+            show_page_numbers: true,
+            page_number_position: "top-center".to_string(),
+            hide_first_page_number: true,
+            ..Default::default()
+        };
+
+        save_document_with_setup(&path_str, "ND30", html, "docx", Some(setup)).unwrap();
+
+        // Verify OOXML header1.xml + <w:titlePg/> + borderless table
+        let f = File::open(&path_str).unwrap();
+        let mut zip = ZipArchive::new(f).unwrap();
+        let mut hdr = String::new();
+        zip.by_name("word/header1.xml").unwrap().read_to_string(&mut hdr).unwrap();
+        assert!(hdr.contains("PAGE"), "header1.xml missing PAGE field: {}", hdr);
+        let mut doc_xml = String::new();
+        zip.by_name("word/document.xml").unwrap().read_to_string(&mut doc_xml).unwrap();
+        assert!(doc_xml.contains("<w:titlePg/>"), "document.xml missing <w:titlePg/>");
+        assert!(doc_xml.contains("w:val=\"none\""), "document.xml missing borderless table");
+
+        // Verify roundtrip re-import preserves data-borderless="true"
+        let loaded = open_document(&path_str).unwrap();
+        assert!(loaded.html.contains("data-borderless=\"true\""), "re-imported html missing borderless: {}", loaded.html);
     }
 }

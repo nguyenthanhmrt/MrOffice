@@ -135,3 +135,138 @@ export function Ruler({ paperWidthPx, pageSetup, onChangeMargins }: RulerProps) 
     </div>
   );
 }
+
+interface VerticalRulerProps {
+  paperHeightPx: number;
+  pageSetup: PageSetup;
+  onChangeVerticalMargins: (topMm: number, bottomMm: number) => void;
+}
+
+export function VerticalRuler({ paperHeightPx, pageSetup, onChangeVerticalMargins }: VerticalRulerProps) {
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const pxPerMm = 2.4;
+  const totalCm = Math.floor(paperHeightPx / (pxPerMm * 10));
+
+  const startDrag = (side: "top" | "bottom") => (e: React.MouseEvent) => {
+    e.preventDefault();
+    const rect = barRef.current?.getBoundingClientRect();
+    if (!rect) return;
+
+    const onMove = (mv: MouseEvent) => {
+      const relY = Math.max(0, Math.min(rect.height, mv.clientY - rect.top));
+      if (side === "top") {
+        const mm = Math.max(8, Math.min(60, Math.round(relY / pxPerMm)));
+        onChangeVerticalMargins(mm, pageSetup.margin_bottom_mm);
+      } else {
+        const mm = Math.max(8, Math.min(60, Math.round((rect.height - relY) / pxPerMm)));
+        onChangeVerticalMargins(pageSetup.margin_top_mm, mm);
+      }
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
+  const topPx = Math.round(pageSetup.margin_top_mm * pxPerMm);
+  const bottomPx = Math.round(pageSetup.margin_bottom_mm * pxPerMm);
+
+  return (
+    <div
+      ref={barRef}
+      className="no-print"
+      style={{
+        width: 24,
+        minHeight: paperHeightPx,
+        alignSelf: "stretch",
+        background: "var(--bg-surface)",
+        border: "1px solid var(--border)",
+        borderRadius: 4,
+        position: "relative",
+        userSelect: "none",
+        flexShrink: 0,
+        overflow: "hidden",
+      }}
+      title="Thước dọc — Kéo 2 chốt để chỉnh nhanh lề trên / lề dưới (mm)"
+    >
+      {/* Top & bottom shaded margin areas */}
+      <div
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          height: topPx,
+          background: "var(--bg-hover)",
+        }}
+      />
+      <div
+        style={{
+          position: "absolute",
+          bottom: 0,
+          left: 0,
+          right: 0,
+          height: bottomPx,
+          background: "var(--bg-hover)",
+        }}
+      />
+
+      {/* CM tick marks */}
+      {Array.from({ length: totalCm + 1 }, (_, cm) => (
+        <div
+          key={cm}
+          style={{
+            position: "absolute",
+            top: Math.round(cm * 10 * pxPerMm),
+            left: 0,
+            right: 0,
+            borderTop: "1px solid var(--border)",
+            fontSize: 9,
+            color: "var(--text-muted)",
+            textAlign: "center",
+            lineHeight: "12px",
+            paddingTop: 1,
+          }}
+        >
+          {cm > 0 ? cm : ""}
+        </div>
+      ))}
+
+      {/* Draggable top margin handle */}
+      <div
+        onMouseDown={startDrag("top")}
+        title={`Lề trên: ${pageSetup.margin_top_mm} mm (kéo để chỉnh)`}
+        style={{
+          position: "absolute",
+          top: topPx - 5,
+          left: 2,
+          width: 18,
+          height: 10,
+          background: "var(--accent)",
+          borderRadius: 3,
+          cursor: "ns-resize",
+          zIndex: 5,
+        }}
+      />
+
+      {/* Draggable bottom margin handle */}
+      <div
+        onMouseDown={startDrag("bottom")}
+        title={`Lề dưới: ${pageSetup.margin_bottom_mm} mm (kéo để chỉnh)`}
+        style={{
+          position: "absolute",
+          bottom: bottomPx - 5,
+          left: 2,
+          width: 18,
+          height: 10,
+          background: "var(--accent)",
+          borderRadius: 3,
+          cursor: "ns-resize",
+          zIndex: 5,
+        }}
+      />
+    </div>
+  );
+}

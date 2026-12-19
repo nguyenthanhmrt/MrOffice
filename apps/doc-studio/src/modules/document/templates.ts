@@ -2,6 +2,7 @@ export interface DocTemplate {
   id: string;
   name: string;
   category:
+    | "Công chức & Nhà nước"
     | "Hành chính"
     | "Hợp đồng & Biên bản"
     | "Kinh doanh & Tài chính"
@@ -51,19 +52,19 @@ export const VIETNAMESE_TEMPLATES: DocTemplate[] = [
     name: "02. Công văn hành chính (NĐ 30/2020)",
     category: "Hành chính",
     description: "Bố cục đầu trang 2 cột chuẩn Nghị định 30, số hiệu, trích yếu, nội dung và nơi nhận.",
-    html: `<table><tbody><tr>
-  <td style="text-align: center"><strong>TÊN CƠ QUAN / CÔNG TY</strong><br />Số: …/CV-…<br /><em>V/v: ……………………………</em></td>
-  <td style="text-align: center"><strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong><br /><u><strong>Độc lập - Tự do - Hạnh phúc</strong></u><br /><em>……, ngày … tháng … năm 2026</em></td>
+    html: `<table data-borderless="true"><tbody><tr>
+  <td style="text-align: center"><p>TÊN CƠ QUAN CHỦ QUẢN</p><p><strong>TÊN CƠ QUAN BAN HÀNH</strong></p><p>──────────</p><p>Số: …/CV-…</p><p><em>V/v: ……………………………</em></p></td>
+  <td style="text-align: center"><p><strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong></p><p><strong>Độc lập - Tự do - Hạnh phúc</strong></p><p>─────────────────</p><p><em>……, ngày … tháng … năm 2026</em></p></td>
 </tr></tbody></table>
 <p style="text-align: center"><strong>Kính gửi:</strong> ………………………………………………………</p>
-<p>Căn cứ ………………………………………………………………………………………</p>
-<p>Công ty / Cơ quan …………………… trân trọng thông báo và đề nghị Quý đơn vị nội dung sau:</p>
-<p>1. ……………………………………………………………………………………………</p>
-<p>2. ……………………………………………………………………………………………</p>
-<p>Rất mong nhận được sự phối hợp và phản hồi của Quý đơn vị trước ngày …/…/2026. Trân trọng cảm ơn!</p>
-<table><tbody><tr>
-  <td><strong><em>Nơi nhận:</em></strong><br />- Như trên;<br />- Ban Giám đốc (để b/c);<br />- Lưu: VT, HC.</td>
-  <td style="text-align: center"><strong>THỦ TRƯỞNG ĐƠN VỊ</strong><br /><em>(Ký, ghi rõ họ tên và đóng dấu)</em><br /><br /><br /></td>
+<p style="text-indent: 1.27cm; text-align: justify">Căn cứ ………………………………………………………………………………………</p>
+<p style="text-indent: 1.27cm; text-align: justify">Cơ quan / Đơn vị …………………… trân trọng thông báo và đề nghị Quý đơn vị nội dung sau:</p>
+<p style="text-indent: 1.27cm; text-align: justify">1. ……………………………………………………………………………………………</p>
+<p style="text-indent: 1.27cm; text-align: justify">2. ……………………………………………………………………………………………</p>
+<p style="text-indent: 1.27cm; text-align: justify">Rất mong nhận được sự phối hợp của Quý đơn vị trước ngày …/…/2026. Trân trọng cảm ơn!</p>
+<table data-borderless="true"><tbody><tr>
+  <td><p><strong><em>Nơi nhận:</em></strong></p><p><span style="font-size: 11pt">- Như trên;<br />- Lãnh đạo cơ quan (để b/c);<br />- Lưu: VT, HC.</span></p></td>
+  <td style="text-align: center"><p><strong>KT. THỦ TRƯỞNG ĐƠN VỊ</strong></p><p><strong>PHÓ THỦ TRƯỞNG</strong></p><p><em>(Ký, ghi rõ họ tên và đóng dấu)</em></p><p></p><p></p></td>
 </tr></tbody></table>`,
   },
   {
@@ -809,5 +810,205 @@ export const VIETNAMESE_TEMPLATES: DocTemplate[] = [
 <p>…………………………………………………………………………………………………</p>
 <h2>✅ Tổng kết cuối ngày &amp; Việc dời sang ngày mai</h2>
 <p>…………………………………………………………………………………………………</p>`,
+  },
+
+  // === 7. CÔNG CHỨC & CƠ QUAN NHÀ NƯỚC (CHUẨN NĐ 30/2020/NĐ-CP) ===
+  {
+    id: "nd30-cong-van-hoa-toc",
+    name: "41. Công văn Hành chính (Hỏa tốc / Khẩn — NĐ30)",
+    category: "Công chức & Nhà nước",
+    description: "Chuẩn NĐ 30/2020/NĐ-CP: Bảng đầu trang không viền, Cơ quan chủ quản, dấu độ khẩn, thụt dòng 1.27cm, Nơi nhận 11pt & KT./TM.",
+    html: `<table data-borderless="true"><tbody><tr>
+  <td style="text-align: center"><p>ỦY BAN NHÂN DÂN TỈNH / SỞ ………</p><p><strong>PHÒNG / CƠ QUAN BAN HÀNH</strong></p><p>──────────</p><p>Số: …/………-………</p><p><em>V/v: …………………………………</em></p></td>
+  <td style="text-align: center"><p><strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong></p><p><strong>Độc lập - Tự do - Hạnh phúc</strong></p><p>─────────────────</p><p><em>……, ngày … tháng … năm 2026</em></p></td>
+</tr></tbody></table>
+<p style="text-align: right"><span style="color: #dc2626"><strong>[KHẨN / HỎA TỐC]</strong></span></p>
+<p style="text-align: center"><strong>Kính gửi:</strong> ………………………………………………………</p>
+<p style="text-indent: 1.27cm; text-align: justify">Thực hiện Công văn số …/… ngày …/…/2026 của …………………… về việc …………………………;</p>
+<p style="text-indent: 1.27cm; text-align: justify">Cơ quan …………………… đề nghị các phòng, ban, đơn vị trực thuộc khẩn trương triển khai thực hiện các nội dung sau:</p>
+<p style="text-indent: 1.27cm; text-align: justify">1. ……………………………………………………………………………………………</p>
+<p style="text-indent: 1.27cm; text-align: justify">2. Báo cáo kết quả thực hiện gửi về Văn phòng trước … giờ …, ngày …/…/2026 để tổng hợp báo cáo Lãnh đạo.</p>
+<p style="text-indent: 1.27cm; text-align: justify">Đề nghị các đơn vị nghiêm túc triển khai thực hiện./.</p>
+<table data-borderless="true"><tbody><tr>
+  <td><p><strong><em>Nơi nhận:</em></strong></p><p><span style="font-size: 11pt">- Như trên;<br />- Giám đốc, các PGĐ (để b/c);<br />- Lưu: VT, TH.</span></p></td>
+  <td style="text-align: center"><p><strong>KT. GIÁM ĐỐC</strong></p><p><strong>PHÓ GIÁM ĐỐC</strong></p><p><em>(Ký, ghi rõ họ tên và đóng dấu)</em></p><p></p><p></p></td>
+</tr></tbody></table>`,
+  },
+  {
+    id: "nd90-phieu-danh-gia-cong-chuc",
+    name: "42. Phiếu đánh giá, xếp loại Công chức / Viên chức (NĐ 90)",
+    category: "Công chức & Nhà nước",
+    description: "Mẫu phiếu tự đánh giá, xếp loại chất lượng cán bộ, công chức, viên chức cuối năm theo Nghị định 90/2020/NĐ-CP.",
+    html: `<table data-borderless="true"><tbody><tr>
+  <td style="text-align: center"><p>CƠ QUAN CHỦ QUẢN: …………………</p><p><strong>ĐƠN VỊ: ………………………………</strong></p></td>
+  <td style="text-align: center"><p><strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong></p><p><strong>Độc lập - Tự do - Hạnh phúc</strong></p><p>─────────────────</p></td>
+</tr></tbody></table>
+<h1 style="text-align: center">PHIẾU ĐÁNH GIÁ VÀ XẾP LOẠI CHẤT LƯỢNG CÔNG CHỨC</h1>
+<p style="text-align: center"><strong>Năm 2026</strong></p>
+<p><strong>Họ và tên:</strong> …………………………………………… <strong>Chức vụ / Ngạch:</strong> …………………………</p>
+<p><strong>Đơn vị công tác:</strong> ………………………………………………………………………………………</p>
+<p><strong>I. KẾT QUẢ TỰ ĐÁNH GIÁ</strong></p>
+<p style="text-indent: 1.27cm; text-align: justify"><strong>1. Chính trị tư tưởng, đạo đức, lối sống, tác phong, lề lối làm việc:</strong> ……………………………………………</p>
+<p style="text-indent: 1.27cm; text-align: justify"><strong>2. Ý thức tổ chức kỷ luật &amp; chấp hành nội quy cơ quan:</strong> ………………………………………………………</p>
+<p style="text-indent: 1.27cm; text-align: justify"><strong>3. Kết quả thực hiện chức trách, nhiệm vụ được giao (tiến độ, chất lượng):</strong> ………………………………</p>
+<p><strong>II. TỰ NHẬN XÉT, XẾP LOẠI CHẤT LƯỢNG</strong></p>
+<p>1. Ưu điểm, hạn chế: ………………………………………………………………………………………</p>
+<p>2. Tự xếp loại chất lượng: ☐ Hoàn thành xuất sắc nhiệm vụ &nbsp; ☐ Hoàn thành tốt &nbsp; ☐ Hoàn thành &nbsp; ☐ Không hoàn thành</p>
+<table data-borderless="true"><tbody><tr>
+  <td style="text-align: center"><p><strong>NGƯỜI TỰ ĐÁNH GIÁ</strong></p><p><em>(Ký, ghi rõ họ tên)</em></p><p></p><p></p></td>
+  <td style="text-align: center"><p><strong>THỦ TRƯỞNG CƠ QUAN, ĐƠN VỊ</strong></p><p><em>(Nhận xét, ký tên và đóng dấu)</em></p><p></p><p></p></td>
+</tr></tbody></table>`,
+  },
+  {
+    id: "nd98-bao-cao-thanh-tich-khen-thuong",
+    name: "43. Báo cáo thành tích đề nghị Khen thưởng (NĐ 98/2023)",
+    category: "Công chức & Nhà nước",
+    description: "Mẫu báo cáo thành tích cá nhân / tập thể đề nghị tặng Giấy khen, Bằng khen, Chiến sĩ thi đua cơ sở.",
+    html: `<table data-borderless="true"><tbody><tr>
+  <td style="text-align: center"><p>TÊN CƠ QUAN CHỦ QUẢN</p><p><strong>TÊN ĐƠN VỊ</strong></p><p>──────────</p></td>
+  <td style="text-align: center"><p><strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong></p><p><strong>Độc lập - Tự do - Hạnh phúc</strong></p><p>─────────────────</p><p><em>……, ngày … tháng … năm 2026</em></p></td>
+</tr></tbody></table>
+<h1 style="text-align: center">BÁO CÁO THÀNH TÍCH</h1>
+<p style="text-align: center"><strong>Đề nghị tặng danh hiệu / hình thức khen thưởng: …………………………………………</strong></p>
+<p><strong>I. SƠ LƯỢC LÝ LỊCH</strong></p>
+<p>- Họ và tên: ……………………………………… Sinh ngày: …/…/…… Giới tính: …………</p>
+<p>- Chức vụ, đơn vị công tác: …………………………………………………………………………</p>
+<p><strong>II. THÀNH TÍCH ĐẠT ĐƯỢC</strong></p>
+<p style="text-indent: 1.27cm; text-align: justify">1. Quyền hạn, nhiệm vụ được giao: ……………………………………………………………………</p>
+<p style="text-indent: 1.27cm; text-align: justify">2. Thành tích đạt được &amp; Sáng kiến kinh nghiệm: …………………………………………………</p>
+<p><strong>III. CÁC HÌNH THỨC ĐÃ ĐƯỢC KHEN THƯỞNG</strong></p>
+<table><tbody>
+  <tr><th>Năm</th><th>Danh hiệu thi đua / Hình thức khen thưởng</th><th>Số, ngày tháng Quyết định</th></tr>
+  <tr><td>2024</td><td>Lao động tiên tiến</td><td>Số …/QĐ-… ngày …/…/2024</td></tr>
+  <tr><td>2025</td><td>Chiến sĩ thi đua cơ sở</td><td>Số …/QĐ-… ngày …/…/2025</td></tr>
+</tbody></table>
+<table data-borderless="true"><tbody><tr>
+  <td style="text-align: center"><p><strong>XÁC NHẬN CỦA THỦ TRƯỞNG ĐƠN VỊ</strong></p><p><em>(Ký, ghi rõ họ tên và đóng dấu)</em></p><p></p><p></p></td>
+  <td style="text-align: center"><p><strong>NGƯỜI BÁO CÁO THÀNH TÍCH</strong></p><p><em>(Ký, ghi rõ họ tên)</em></p><p></p><p></p></td>
+</tr></tbody></table>`,
+  },
+  {
+    id: "mau-2c-so-yeu-ly-lich-cbcc",
+    name: "44. Sơ yếu lý lịch Cán bộ, Công chức (Mẫu 2C-BNV)",
+    category: "Công chức & Nhà nước",
+    description: "Tóm tắt sơ yếu lý lịch cán bộ, công chức chuẩn Bộ Nội vụ với bảng quá trình đào tạo & công tác.",
+    html: `<p>Cơ quan quản lý CBCC: …………………………… | Số hiệu CBCC: …………………</p>
+<h1 style="text-align: center">SƠ YẾU LÝ LỊCH CÁN BỘ, CÔNG CHỨC</h1>
+<p>1. Họ và tên khai sinh (viết chữ in hoa): <strong>………………………………………</strong> &nbsp; 2. Giới tính: …………</p>
+<p>3. Sinh ngày: … tháng … năm …… &nbsp; 4. Nơi sinh: ………………………………………</p>
+<p>5. Quê quán: ……………………………………………… &nbsp; 6. Dân tộc: ………… &nbsp; 7. Tôn giáo: …………</p>
+<p>8. Số CCCD: …………………………… &nbsp; Ngày cấp: …/…/…… &nbsp; 9. Ngày vào Đảng CSVN: …/…/……</p>
+<p>10. Trình độ giáo dục phổ thông: 12/12 &nbsp; | &nbsp; Trình độ chuyên môn cao nhất: …………………………</p>
+<p>11. Lý luận chính trị: ……………… &nbsp; | &nbsp; Quản lý nhà nước: ……………… &nbsp; | &nbsp; Ngoại ngữ / Tin học: …………</p>
+<p><strong>12. Quá trình đào tạo, bồi dưỡng:</strong></p>
+<table><tbody>
+  <tr><th>Tên trường</th><th>Chuyên ngành đào tạo</th><th>Từ tháng/năm - Đến tháng/năm</th><th>Hình thức</th><th>Văn bằng</th></tr>
+  <tr><td>…………………</td><td>…………………</td><td>…… - ……</td><td>Chính quy</td><td>Cử nhân</td></tr>
+</tbody></table>
+<p><strong>13. Tóm tắt quá trình công tác:</strong></p>
+<table><tbody>
+  <tr><th>Từ tháng/năm đến tháng/năm</th><th>Chức danh, chức vụ, đơn vị công tác</th></tr>
+  <tr><td>…/…… - Nay</td><td>Chuyên viên, Phòng ……………………………</td></tr>
+</tbody></table>
+<table data-borderless="true"><tbody><tr>
+  <td style="text-align: center"><p><strong>XÁC NHẬN CỦA CƠ QUAN QUẢN LÝ</strong></p><p><em>(Ký tên, đóng dấu)</em></p><p></p><p></p></td>
+  <td style="text-align: center"><p><em>……, ngày … tháng … năm 2026</em></p><p><strong>NGƯỜI KHAI</strong></p><p><em>(Ký và ghi rõ họ tên)</em></p><p></p><p></p></td>
+</tr></tbody></table>`,
+  },
+  {
+    id: "quyet-dinh-bo-nhiem-nang-luong",
+    name: "45. Quyết định Bổ nhiệm / Điều động / Nâng bậc lương",
+    category: "Công chức & Nhà nước",
+    description: "Quyết định nhân sự cơ quan nhà nước chuẩn NĐ30 đầy đủ Căn cứ, Điều 1–3, Nơi nhận 11pt và chữ ký.",
+    html: `<table data-borderless="true"><tbody><tr>
+  <td style="text-align: center"><p>ỦY BAN NHÂN DÂN / CƠ QUAN CHỦ QUẢN</p><p><strong>SỞ / ĐƠN VỊ BAN HÀNH</strong></p><p>──────────</p><p>Số: …/QĐ-………</p></td>
+  <td style="text-align: center"><p><strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong></p><p><strong>Độc lập - Tự do - Hạnh phúc</strong></p><p>─────────────────</p><p><em>……, ngày … tháng … năm 2026</em></p></td>
+</tr></tbody></table>
+<h1 style="text-align: center">QUYẾT ĐỊNH</h1>
+<p style="text-align: center"><strong>Về việc bổ nhiệm / nâng bậc lương thường xuyên đối với công chức, viên chức</strong></p>
+<p style="text-align: center"><strong>GIÁM ĐỐC SỞ / THỦ TRƯỞNG CƠ QUAN …………………</strong></p>
+<p style="text-indent: 1.27cm; text-align: justify"><em>Căn cứ Luật Cán bộ, công chức và các văn bản hướng dẫn thi hành;</em></p>
+<p style="text-indent: 1.27cm; text-align: justify"><em>Căn cứ chức năng, nhiệm vụ, quyền hạn và cơ cấu tổ chức của đơn vị;</em></p>
+<p style="text-indent: 1.27cm; text-align: justify"><em>Theo đề nghị của Trưởng phòng Tổ chức - Hành chính.</em></p>
+<p style="text-align: center"><strong>QUYẾT ĐỊNH:</strong></p>
+<p style="text-indent: 1.27cm; text-align: justify"><strong>Điều 1.</strong> Bổ nhiệm / Nâng bậc lương đối với ông (bà): <strong>……………………………</strong>, chức vụ hiện tại: …………………, mã ngạch: …………, hệ số lương từ …… lên …… kể từ ngày …/…/2026.</p>
+<p style="text-indent: 1.27cm; text-align: justify"><strong>Điều 2.</strong> Ông (bà) có tên tại Điều 1 được hưởng phụ cấp và các chế độ theo quy định hiện hành của Nhà nước.</p>
+<p style="text-indent: 1.27cm; text-align: justify"><strong>Điều 3.</strong> Chánh Văn phòng, Trưởng phòng Tổ chức - Kế toán và ông (bà) có tên tại Điều 1 chịu trách nhiệm thi hành Quyết định này./.</p>
+<table data-borderless="true"><tbody><tr>
+  <td><p><strong><em>Nơi nhận:</em></strong></p><p><span style="font-size: 11pt">- Như Điều 3;<br />- Sở Nội vụ (để b/c);<br />- Lưu: VT, TCCB.</span></p></td>
+  <td style="text-align: center"><p><strong>GIÁM ĐỐC</strong></p><p><em>(Ký, ghi rõ họ tên và đóng dấu)</em></p><p></p><p></p></td>
+</tr></tbody></table>`,
+  },
+  {
+    id: "bien-ban-hop-chi-bo-co-quan",
+    name: "46. Biên bản họp Chi bộ / Hội nghị cơ quan",
+    category: "Công chức & Nhà nước",
+    description: "Biên bản sinh hoạt định kỳ, hội nghị cán bộ công chức có biểu quyết, kết luận và chữ ký Chủ tọa / Thư ký.",
+    html: `<table data-borderless="true"><tbody><tr>
+  <td style="text-align: center"><p>ĐẢNG BỘ / CƠ QUAN ………………</p><p><strong>CHI BỘ / PHÒNG ………………</strong></p><p>──────────</p><p>Số: …-BB/CB</p></td>
+  <td style="text-align: center"><p><strong>ĐẢNG CỘNG SẢN VIỆT NAM</strong></p><p><em>……, ngày … tháng … năm 2026</em></p></td>
+</tr></tbody></table>
+<h1 style="text-align: center">BIÊN BẢN HỌP ĐỊNH KỲ THÁNG …/2026</h1>
+<p><strong>1. Thời gian, địa điểm:</strong> Hồi … giờ …, ngày …/…/2026 tại Phòng họp ………</p>
+<p><strong>2. Thành phần dự họp:</strong> Tổng số triệu tập: … đ/c; Có mặt: … đ/c; Vắng mặt: … đ/c (có lý do: …).</p>
+<p><strong>3. Chủ tọa:</strong> Đ/c ………………………………… | <strong>Thư ký:</strong> Đ/c …………………………………</p>
+<p><strong>4. Nội dung cuộc họp:</strong></p>
+<p style="text-indent: 1.27cm; text-align: justify">- Đánh giá kết quả công tác tháng trước: ……………………………………………………………</p>
+<p style="text-indent: 1.27cm; text-align: justify">- Ý kiến thảo luận, đóng góp: …………………………………………………………………………</p>
+<p style="text-indent: 1.27cm; text-align: justify">- Phương hướng, nhiệm vụ trọng tâm tháng tới &amp; Biểu quyết thông qua (…/… tán thành, đạt 100%).</p>
+<p>Cuộc họp kết thúc hồi … giờ … cùng ngày. Biên bản đã được thông qua trước cuộc họp./.</p>
+<table data-borderless="true"><tbody><tr>
+  <td style="text-align: center"><p><strong>THƯ KÝ</strong></p><p><em>(Ký, ghi rõ họ tên)</em></p><p></p><p></p></td>
+  <td style="text-align: center"><p><strong>CHỦ TỌA</strong></p><p><em>(Ký, ghi rõ họ tên)</em></p><p></p><p></p></td>
+</tr></tbody></table>`,
+  },
+  {
+    id: "giay-moi-hop-chuong-trinh",
+    name: "47. Giấy mời họp & Chương trình làm việc",
+    category: "Công chức & Nhà nước",
+    description: "Giấy mời họp cơ quan chuẩn NĐ30 kèm bảng chương trình, thời gian, địa điểm và đầu mối liên hệ.",
+    html: `<table data-borderless="true"><tbody><tr>
+  <td style="text-align: center"><p>TÊN CƠ QUAN CHỦ QUẢN</p><p><strong>TÊN CƠ QUAN BAN HÀNH</strong></p><p>──────────</p><p>Số: …/GM-………</p></td>
+  <td style="text-align: center"><p><strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong></p><p><strong>Độc lập - Tự do - Hạnh phúc</strong></p><p>─────────────────</p><p><em>……, ngày … tháng … năm 2026</em></p></td>
+</tr></tbody></table>
+<h1 style="text-align: center">GIẤY MỜI</h1>
+<p style="text-align: center"><strong>Kính gửi:</strong> ………………………………………………………</p>
+<p style="text-indent: 1.27cm; text-align: justify">Cơ quan …………………… trân trọng kính mời Quý cơ quan / Đồng chí tham dự cuộc họp với nội dung sau:</p>
+<p><strong>1. Nội dung:</strong> ……………………………………………………………………………………………</p>
+<p><strong>2. Thành phần:</strong> …………………………………………………………………………………………</p>
+<p><strong>3. Thời gian:</strong> Vào lúc … giờ …, ngày … tháng … năm 2026.</p>
+<p><strong>4. Địa điểm:</strong> Phòng họp …………………………, số …… đường …………………………………</p>
+<p><strong>5. Tài liệu &amp; Liên hệ:</strong> Đ/c …………………… (SĐT: …………………).</p>
+<p style="text-indent: 1.27cm; text-align: justify">Rất mong Quý cơ quan / Đồng chí sắp xếp thời gian tham dự đầy đủ, đúng giờ./.</p>
+<table data-borderless="true"><tbody><tr>
+  <td><p><strong><em>Nơi nhận:</em></strong></p><p><span style="font-size: 11pt">- Như trên;<br />- Lưu: VT.</span></p></td>
+  <td style="text-align: center"><p><strong>TL. THỦ TRƯỞNG CƠ QUAN</strong></p><p><strong>CHÁNH VĂN PHÒNG</strong></p><p><em>(Ký, ghi rõ họ tên và đóng dấu)</em></p><p></p><p></p></td>
+</tr></tbody></table>`,
+  },
+  {
+    id: "giay-di-duong-cong-tac-phi",
+    name: "48. Giấy đi đường & Thanh toán công tác phí",
+    category: "Công chức & Nhà nước",
+    description: "Mẫu Giấy đi đường chuẩn Thông tư 40/2017/TT-BTC có bảng xác nhận nơi đi, nơi đến và ngày lưu trú.",
+    html: `<table data-borderless="true"><tbody><tr>
+  <td style="text-align: center"><p>Đơn vị: …………………………</p><p>Bộ phận: …………………………</p></td>
+  <td style="text-align: center"><p><strong>Mẫu số C13-HD</strong></p><p><em>(Ban hành kèm theo TT số 107/2017/TT-BTC)</em></p></td>
+</tr></tbody></table>
+<h1 style="text-align: center">GIẤY ĐI ĐƯỜNG</h1>
+<p style="text-align: center">Số: ……/GĐĐ</p>
+<p>Cấp cho ông (bà): ……………………………………… Chức vụ: …………………………………</p>
+<p>Được cử đi công tác tại: ………………………………………………………………………………</p>
+<p>Theo công văn / giấy mời số: ………………… Về việc: …………………………………………</p>
+<p>Thời gian công tác: Từ ngày …/…/2026 đến ngày …/…/2026. Phương tiện: ……………………</p>
+<table><tbody>
+  <tr><th>Nơi đi / Nơi đến</th><th>Ngày đi</th><th>Ngày đến</th><th>Xác nhận của cơ quan nơi đến (Ký, đóng dấu)</th></tr>
+  <tr><td>Cơ quan cử đi</td><td>…/…/2026</td><td></td><td></td></tr>
+  <tr><td>Cơ quan nơi đến</td><td></td><td>…/…/2026</td><td></td></tr>
+  <tr><td>Trở về cơ quan</td><td>…/…/2026</td><td>…/…/2026</td><td></td></tr>
+</tbody></table>
+<table data-borderless="true"><tbody><tr>
+  <td style="text-align: center"><p><strong>NGƯỜI ĐI CÔNG TÁC</strong></p><p><em>(Ký, ghi rõ họ tên)</em></p><p></p><p></p></td>
+  <td style="text-align: center"><p><em>……, ngày … tháng … năm 2026</em></p><p><strong>THỦ TRƯỞNG ĐƠN VỊ</strong></p><p><em>(Ký, ghi rõ họ tên và đóng dấu)</em></p><p></p><p></p></td>
+</tr></tbody></table>`,
   },
 ];
