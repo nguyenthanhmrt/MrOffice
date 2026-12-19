@@ -8,10 +8,14 @@ import {
   ArrowUpZA,
   BarChart3,
   Bold,
+  BookOpen,
   Check,
+  ChevronDown,
+  ChevronUp,
   ClipboardPaste,
   Code2,
   Copy,
+  Eye,
   FileDown,
   FilePlus2,
   FileText,
@@ -19,8 +23,11 @@ import {
   FolderOpen,
   FunctionSquare,
   Hash,
+  HelpCircle,
   History,
   Italic,
+  LayoutTemplate,
+  Menu,
   Pin,
   Plus,
   Presentation,
@@ -50,12 +57,15 @@ import {
   WorkbookData,
 } from "./sheetApi";
 import { ChartModal } from "./ChartModal";
-import { FORMULA_CATALOG, FormulaDoc, getFormulaParams } from "./formulaCatalog";
+import { FORMULA_CATALOG, FORMULA_CATEGORIES, FormulaDoc, getFormulaParams } from "./formulaCatalog";
 import { FormulaPickerModal } from "./FormulaPickerModal";
 import { PivotModal } from "./PivotModal";
 import { SheetAiPanel } from "./SheetAiPanel";
 import { SheetMacroPanel } from "./SheetMacroPanel";
 import { runSheetMacro } from "./sheetMacros";
+import { SHEET_TEMPLATES, SheetTemplateItem } from "./sheetTemplates";
+import { HelpModal, HelpTab } from "../../components/HelpModal";
+import { loadUiTypography, saveUiTypography, UiTypography } from "../../lib/storage";
 
 function colLetterToIdx(letters: string): number {
   let n = 0;
@@ -525,9 +535,49 @@ export function SheetModule({
   const [findIdx, setFindIdx] = useState(0);
   const [undoSnapshot, setUndoSnapshot] = useState<SheetData | null>(null);
   const [isPrinting, setIsPrinting] = useState(false);
+  const [ribbonTab, setRibbonTab] = useState<"home" | "formulas" | "data" | "templates" | "view" | "scripts" | "help">("home");
+  const [ribbonCollapsed, setRibbonCollapsed] = useState(false);
+  const [fileMenuOpen, setFileMenuOpen] = useState(false);
+  const [showFormulas, setShowFormulas] = useState(false);
+  const [showGridlines, setShowGridlines] = useState(true);
+  const [highlightNegRed, setHighlightNegRed] = useState(true);
+  const [highlightDuplicates, setHighlightDuplicates] = useState(false);
+  const [sheetZoom, setSheetZoom] = useState(100);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [helpTab, setHelpTab] = useState<HelpTab>("guide");
+  const [hoveredFn, setHoveredFn] = useState<{ doc: FormulaDoc; x: number; y: number } | null>(null);
+  const [uiTypo, setUiTypo] = useState<UiTypography>(() => loadUiTypography());
+
+  const formulaDocByName = useMemo(() => {
+    const map = new Map<string, FormulaDoc>();
+    for (const f of FORMULA_CATALOG) map.set(f.name.toUpperCase(), f);
+    return map;
+  }, []);
+
+  const showFnTip = useCallback(
+    (fnName: string, el: HTMLElement) => {
+      const doc = formulaDocByName.get(fnName.toUpperCase());
+      if (!doc) return;
+      const rect = el.getBoundingClientRect();
+      setHoveredFn({
+        doc,
+        x: Math.max(10, Math.min(rect.left, window.innerWidth - 350)),
+        y: Math.min(rect.bottom + 8, window.innerHeight - 150),
+      });
+    },
+    [formulaDocByName]
+  );
   const [statusMsg, setStatusMsg] = useState(() =>
     lang === "en" ? `Ready — ${FORMULA_CATALOG.length} Formula Functions` : `Sẵn sàng — ${FORMULA_CATALOG.length} hàm tính toán`
   );
+
+  const adjustMenuFontSize = useCallback((delta: number) => {
+    setUiTypo((prev) => {
+      const next: UiTypography = { ...prev, fontSizePx: Math.max(11, Math.min(18, +(prev.fontSizePx + delta).toFixed(1))) };
+      saveUiTypography(next);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     const onBefore = () => setIsPrinting(true);
@@ -1654,13 +1704,18 @@ export function SheetModule({
       if (e.ctrlKey && e.key.toLowerCase() === "u" && !editing) { e.preventDefault(); applyStyleToSelection({ underline: !activeCell?.style.underline }); return; }
       if (e.ctrlKey && e.key.toLowerCase() === "d" && !editing) { e.preventDefault(); handleAutoFillDown(); return; }
       if (e.ctrlKey && e.key.toLowerCase() === "r" && !editing) { e.preventDefault(); handleFillRight(); return; }
+      if (e.ctrlKey && (e.key === "`" || e.key === "~" || e.code === "Backquote") && !editing) {
+        e.preventDefault();
+        setShowFormulas((v) => !v);
+        return;
+      }
       if (e.ctrlKey && e.key.toLowerCase() === "a" && !editing && document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "TEXTAREA") {
         e.preventDefault();
         setActivePos({ r: 0, c: 0 });
         setSelEnd({ r: sheet.rows - 1, c: sheet.cols - 1 });
         return;
       }
-      if (e.key === "Escape" && !editing) { setClipBounds(null); setSttMenuOpen(false); setCtxMenu(null); setFindOpen(false); setReplaceOpen(false); return; }
+      if (e.key === "Escape" && !editing) { setClipBounds(null); setSttMenuOpen(false); setFileMenuOpen(false); setEditMenuOpen(false); setHistoryOpen(false); setCtxMenu(null); setFindOpen(false); setReplaceOpen(false); return; }
       if (editing) return;
       if (document.activeElement?.tagName === "INPUT" || document.activeElement?.tagName === "TEXTAREA") return;
       const moveFocus = (nextR: number, nextC: number, extend: boolean) => {
@@ -2215,313 +2270,822 @@ export function SheetModule({
     setEditValue(nextVal);
   }, []);
 
+  const handleApplySheetTemplate = useCallback(
+    async (tpl: SheetTemplateItem) => {
+      const built = tpl.build();
+      const prevWb = structuredClone(wb);
+      setUndoStack((st) => [...st.slice(-29), prevWb]);
+      setRedoStack([]);
+      const existingNames = new Set(wb.sheets.map((s) => s.name));
+      let uniqueName = built.name;
+      let suffix = 2;
+      while (existingNames.has(uniqueName)) {
+        uniqueName = `${built.name} (${suffix++})`;
+      }
+      built.name = uniqueName;
+      let nextWb: WorkbookData = { ...wb, sheets: [...wb.sheets, built] };
+      try {
+        nextWb = await sheetApi.recalcWorkbook(nextWb);
+      } catch {}
+      setWb(nextWb);
+      setSheetIdx(nextWb.sheets.length - 1);
+      setActivePos({ r: 0, c: 0 });
+      setSelEnd({ r: 0, c: 0 });
+      setDirty(true);
+      setStatusMsg(t(`Đã tạo mẫu "${lang === "en" ? tpl.nameEn : tpl.nameVi}"`, `Created template "${lang === "en" ? tpl.nameEn : tpl.nameVi}"`));
+    },
+    [wb, t, lang]
+  );
+
+  const handleRunQuickMacro = useCallback(
+    (kind: "accounting" | "zebra" | "dedup" | "total_vnd") => {
+      if (kind === "dedup") {
+        handleRemoveDuplicates();
+        return;
+      }
+      if (kind === "accounting") {
+        const r1 = Math.min(activePos.r, selEnd.r);
+        const r2 = Math.max(activePos.r, selEnd.r);
+        const c1 = Math.min(activePos.c, selEnd.c);
+        const c2 = Math.max(activePos.c, selEnd.c);
+        updateCurrentSheet((s) => {
+          for (let r = r1; r <= r2; r++) {
+            for (let c = c1; c <= c2; c++) {
+              const k = cellKey(r, c);
+              const existing = s.cells[k];
+              if (!existing) continue;
+              s.cells[k] = {
+                ...existing,
+                style: { ...existing.style, num_format: "accounting_vnd", align: "right", border: existing.style.border ?? "all" },
+              };
+            }
+          }
+          return s;
+        }, true);
+        setStatusMsg(t("Đã định dạng vùng chọn theo chuẩn Kế toán VNĐ", "Formatted selection as Accounting VND"));
+        return;
+      }
+      if (kind === "zebra") {
+        updateCurrentSheet((s) => {
+          let maxR = 0, maxC = 0;
+          for (const k of Object.keys(s.cells)) {
+            const m = k.match(/^([A-Z]+)(\d+)$/);
+            if (!m) continue;
+            maxC = Math.max(maxC, colLetterToIdx(m[1]));
+            maxR = Math.max(maxR, parseInt(m[2], 10) - 1);
+          }
+          for (let r = 1; r <= maxR; r++) {
+            for (let c = 0; c <= maxC; c++) {
+              const k = cellKey(r, c);
+              const existing = s.cells[k] ?? { raw: "", display: "", style: { bold: false, italic: false } };
+              s.cells[k] = {
+                ...existing,
+                style: { ...existing.style, bg: r % 2 === 0 ? "#f8fafc" : undefined },
+              };
+            }
+          }
+          return s;
+        }, false);
+        setStatusMsg(t("Đã tô màu dòng xen kẽ (Zebra)", "Applied alternating row shading"));
+        return;
+      }
+      if (kind === "total_vnd") {
+        let maxR = 0;
+        for (const k of Object.keys(sheet.cells)) {
+          const m = k.match(/^([A-Z]+)(\d+)$/);
+          if (m) maxR = Math.max(maxR, parseInt(m[2], 10) - 1);
+        }
+        const totR = maxR + 1;
+        const colL = colToLetter(activePos.c);
+        updateCurrentSheet((s) => {
+          if (totR + 2 >= s.rows) s.rows = totR + 10;
+          s.cells[cellKey(totR, 0)] = {
+            raw: t("TỔNG CỘNG", "TOTAL"),
+            display: t("TỔNG CỘNG", "TOTAL"),
+            style: { bold: true, italic: false, bg: "#fef9c3", border: "bottom_double" },
+          };
+          s.cells[cellKey(totR, activePos.c)] = {
+            raw: `=SUM(${colL}2:${colL}${totR})`,
+            display: "",
+            style: { bold: true, italic: false, align: "right", num_format: "accounting_vnd", bg: "#fef9c3", border: "bottom_double" },
+          };
+          s.cells[cellKey(totR + 1, 0)] = {
+            raw: t("Bằng chữ:", "In words:"),
+            display: t("Bằng chữ:", "In words:"),
+            style: { bold: true, italic: true },
+          };
+          s.cells[cellKey(totR + 1, 1)] = {
+            raw: `=VND(${colL}${totR + 1})`,
+            display: "",
+            style: { bold: false, italic: true, color: "#1d4ed8" },
+          };
+          return s;
+        }, true);
+        setStatusMsg(t(`Đã chèn dòng Tổng + Đọc chữ VND tại dòng ${totR + 1}`, `Inserted Total + VND Words at row ${totR + 1}`));
+      }
+    },
+    [activePos, selEnd, sheet.cells, handleRemoveDuplicates, updateCurrentSheet, t]
+  );
+
+  const dupValSet = useMemo(() => {
+    if (!highlightDuplicates) return new Set<string>();
+    const counts = new Map<string, number>();
+    for (const c of Object.values(sheet.cells)) {
+      const v = (c?.display ?? "").trim().toLowerCase();
+      if (!v) continue;
+      counts.set(v, (counts.get(v) ?? 0) + 1);
+    }
+    const dups = new Set<string>();
+    for (const [k, n] of counts.entries()) {
+      if (n > 1) dups.add(k);
+    }
+    return dups;
+  }, [highlightDuplicates, sheet.cells]);
+
   return (
     <div className="office-module-root" onMouseUp={() => setDraggingSel(false)}>
-      <div className="office-toolbar no-print">
-        <button type="button" className="btn" onClick={handleNew}><FilePlus2 size={14} /> {t("Mới", "New")}</button>
-        <button type="button" className="btn" onClick={handleOpen}><FolderOpen size={14} /> {t("Mở", "Open")}</button>
-        <button type="button" className="btn btn-primary" onClick={handleSave}><Save size={14} /> {t("Lưu", "Save")}</button>
-        <div style={{ position: "relative" }}>
-          <button
-            type="button"
-            className={`btn ${editMenuOpen ? "active" : ""}`}
-            onClick={() => { setEditMenuOpen((v) => !v); setHistoryOpen(false); }}
-            title={t("Menu Chỉnh sửa (Hoàn tác, Phục hồi, Lịch sử, Tab...)", "Edit menu (Undo, Redo, History, Tab...)")}
-          >
-            {t("Chỉnh sửa ▾", "Edit ▾")}
-          </button>
-          {editMenuOpen && (
-            <div
-              style={{
-                position: "absolute",
-                top: "100%",
-                left: 0,
-                zIndex: 80,
-                marginTop: 4,
-                minWidth: 235,
-                background: "var(--bg-surface)",
-                border: "1px solid var(--border)",
-                borderRadius: 8,
-                padding: 5,
-                display: "flex",
-                flexDirection: "column",
-                gap: 2,
-                boxShadow: "0 12px 28px rgba(0,0,0,0.22)",
-              }}
-              onMouseLeave={() => setEditMenuOpen(false)}
+      <div className="ribbon-shell no-print">
+        {/* ROW 1: Unified Ribbon Tab Bar */}
+        <div className="ribbon-tabbar">
+          <div className="ribbon-tabs-left">
+          {/* File Dropdown */}
+          <div style={{ position: "relative" }}>
+            <button
+              type="button"
+              className="ribbon-file-btn"
+              onClick={() => { setFileMenuOpen((v) => !v); setEditMenuOpen(false); setHistoryOpen(false); }}
             >
-              <button type="button" className="btn" disabled={undoStack.length === 0} style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); handleUndo(); }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Undo2 size={13} /> {t("Hoàn tác", "Undo")}</span>
-                <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+Z</span>
-              </button>
-              <button type="button" className="btn" disabled={redoStack.length === 0} style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); handleRedo(); }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Redo2 size={13} /> {t("Phục hồi / Làm lại", "Redo")}</span>
-                <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+Y</span>
-              </button>
-              <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); setHistoryOpen((v) => !v); }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><History size={13} /> {t("Lịch sử chỉnh sửa", "Edit History")} ({editHistory.length})</span>
-              </button>
-              <div style={{ height: 1, background: "var(--border)", margin: "3px 0" }} />
-              <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); handleCutSelection(); }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Scissors size={13} /> {t("Cắt", "Cut")}</span>
-                <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+X</span>
-              </button>
-              <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); handleCopySelection(); }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Copy size={13} /> {t("Sao chép", "Copy")}</span>
-                <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+C</span>
-              </button>
-              <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); handlePasteSelection(); }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><ClipboardPaste size={13} /> {t("Dán", "Paste")}</span>
-                <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+V</span>
-              </button>
-              <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); handlePasteValuesOnly(); }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><ClipboardPaste size={13} /> {t("Dán chỉ giá trị", "Paste Values")}</span>
-                <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+Shift+V</span>
-              </button>
-              <div style={{ height: 1, background: "var(--border)", margin: "3px 0" }} />
-              <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); const nextC = Math.min(sheet.cols - 1, activePos.c + 1); setActivePos({ r: activePos.r, c: nextC }); setSelEnd({ r: activePos.r, c: nextC }); }}>
-                <span>⇥ {t("Ô tiếp theo (Tab)", "Next Cell (Tab)")}</span>
-                <span style={{ opacity: 0.6, fontSize: 11 }}>Tab</span>
-              </button>
-              <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); setFindOpen(true); setReplaceOpen(true); }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Search size={13} /> {t("Tìm & Thay thế", "Find & Replace")}</span>
-                <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+H</span>
-              </button>
-              <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); setActivePos({ r: 0, c: 0 }); setSelEnd({ r: sheet.rows - 1, c: sheet.cols - 1 }); }}>
-                <span>{t("Chọn tất cả", "Select All")}</span>
-                <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+A</span>
-              </button>
-              <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12, color: "var(--danger)" }} onClick={() => { setEditMenuOpen(false); handleClearSelection(); }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Trash2 size={13} /> {t("Xóa nội dung", "Clear Contents")}</span>
-                <span style={{ opacity: 0.6, fontSize: 11 }}>Del</span>
-              </button>
-            </div>
-          )}
-        </div>
-        <div style={{ position: "relative" }}>
-          <button
-            type="button"
-            className={`btn btn-icon ${historyOpen ? "active" : ""}`}
-            onClick={() => { setHistoryOpen((v) => !v); setEditMenuOpen(false); }}
-            title={t(`Lịch sử chỉnh sửa (${editHistory.length} mốc)`, `Edit History (${editHistory.length} snapshots)`)}
-          >
-            <History size={14} />
-          </button>
-          {historyOpen && (
-            <div
-              style={{
-                position: "absolute",
-                top: "100%",
-                left: 0,
-                zIndex: 80,
-                marginTop: 4,
-                width: 280,
-                maxHeight: 320,
-                overflowY: "auto",
-                background: "var(--bg-surface)",
-                border: "1px solid var(--border)",
-                borderRadius: 8,
-                padding: 8,
-                display: "flex",
-                flexDirection: "column",
-                gap: 6,
-                boxShadow: "0 14px 32px rgba(0,0,0,0.24)",
-              }}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, fontWeight: 700 }}>
-                <span>{t("Lịch sử chỉnh sửa", "Edit History")} ({editHistory.length})</span>
-                <button type="button" className="btn btn-icon" style={{ width: 22, height: 22 }} onClick={() => setHistoryOpen(false)}><X size={12} /></button>
+              <Menu size={13} /> {t("Tệp", "File")}
+            </button>
+            {fileMenuOpen && (
+              <div
+                style={{
+                  position: "absolute", top: "100%", left: 0, zIndex: 90, marginTop: 4, minWidth: 215,
+                  background: "var(--bg-surface)", border: "1px solid var(--border)", borderRadius: 8,
+                  padding: 5, display: "flex", flexDirection: "column", gap: 2, boxShadow: "0 12px 28px rgba(0,0,0,0.22)",
+                }}
+                onMouseLeave={() => setFileMenuOpen(false)}
+              >
+                <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setFileMenuOpen(false); handleNew(); }}><FilePlus2 size={13} /> {t("Bảng tính mới", "New Workbook")}</button>
+                <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setFileMenuOpen(false); handleOpen(); }}><FolderOpen size={13} /> {t("Mở tệp (.xlsx / .csv)...", "Open (.xlsx / .csv)...")}</button>
+                <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setFileMenuOpen(false); handleSave(); }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Save size={13} /> {t("Lưu", "Save")}</span>
+                  <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+S</span>
+                </button>
+                <div style={{ height: 1, background: "var(--border)", margin: "3px 0" }} />
+                <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setFileMenuOpen(false); handleSaveAs("xlsx"); }}><FileDown size={13} /> {t("Xuất sang .xlsx", "Export .xlsx")}</button>
+                <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setFileMenuOpen(false); handleSaveAs("csv"); }}><FileDown size={13} /> {t("Xuất sang CSV", "Export CSV")}</button>
+                <div style={{ height: 1, background: "var(--border)", margin: "3px 0" }} />
+                <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setFileMenuOpen(false); window.print(); }}><Printer size={13} /> {t("In bảng tính", "Print Sheet")}</button>
               </div>
-              {editHistory.length === 0 ? (
-                <div style={{ fontSize: 11.5, color: "var(--text-muted)", padding: "8px 4px" }}>
-                  {t("Chưa có thay đổi nào. Mọi thao tác sửa ô, dán, sắp xếp sẽ tự lưu mốc tại đây.", "No edits yet. Every edit automatically records a restore point here.")}
-                </div>
-              ) : (
-                editHistory.map((item) => (
-                  <div key={item.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, padding: "5px 6px", borderRadius: 6, background: "var(--bg-surface-2)", fontSize: 11.5 }}>
-                    <div style={{ overflow: "hidden" }}>
-                      <div style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.label}</div>
-                      <div style={{ fontSize: 10.5, color: "var(--text-muted)" }}>{item.time}</div>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      style={{ fontSize: 10.5, padding: "2px 7px", flexShrink: 0 }}
-                      onClick={() => {
-                        setUndoStack((st) => [...st.slice(-29), structuredClone(wb)]);
-                        setRedoStack([]);
-                        setWb(structuredClone(item.wb));
-                        setDirty(true);
-                        setHistoryOpen(false);
-                        setStatusMsg(t(`Đã khôi phục mốc lịch sử lúc ${item.time}`, `Restored snapshot from ${item.time}`));
-                      }}
-                    >
-                      {t("Khôi phục", "Restore")}
-                    </button>
+            )}
+          </div>
+
+          {/* Edit Dropdown */}
+          <div style={{ position: "relative" }}>
+            <button
+              type="button"
+              className={`ribbon-tab-btn ${editMenuOpen ? "active" : ""}`}
+              onClick={() => { setEditMenuOpen((v) => !v); setFileMenuOpen(false); setHistoryOpen(false); }}
+              title={t("Menu Chỉnh sửa (Hoàn tác, Phục hồi, Lịch sử, Tab...)", "Edit menu (Undo, Redo, History, Tab...)")}
+            >
+              {t("Chỉnh sửa ▾", "Edit ▾")}
+            </button>
+            {editMenuOpen && (
+              <div
+                style={{
+                  position: "absolute", top: "100%", left: 0, zIndex: 90, marginTop: 4, minWidth: 235,
+                  background: "var(--bg-surface)", border: "1px solid var(--border)", borderRadius: 8,
+                  padding: 5, display: "flex", flexDirection: "column", gap: 2, boxShadow: "0 12px 28px rgba(0,0,0,0.22)",
+                }}
+                onMouseLeave={() => setEditMenuOpen(false)}
+              >
+                <button type="button" className="btn" disabled={undoStack.length === 0} style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); handleUndo(); }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Undo2 size={13} /> {t("Hoàn tác", "Undo")}</span>
+                  <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+Z</span>
+                </button>
+                <button type="button" className="btn" disabled={redoStack.length === 0} style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); handleRedo(); }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Redo2 size={13} /> {t("Phục hồi / Làm lại", "Redo")}</span>
+                  <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+Y</span>
+                </button>
+                <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); setHistoryOpen((v) => !v); }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><History size={13} /> {t("Lịch sử chỉnh sửa", "Edit History")} ({editHistory.length})</span>
+                </button>
+                <div style={{ height: 1, background: "var(--border)", margin: "3px 0" }} />
+                <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); handleCutSelection(); }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Scissors size={13} /> {t("Cắt", "Cut")}</span>
+                  <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+X</span>
+                </button>
+                <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); handleCopySelection(); }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Copy size={13} /> {t("Sao chép", "Copy")}</span>
+                  <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+C</span>
+                </button>
+                <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); handlePasteSelection(); }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><ClipboardPaste size={13} /> {t("Dán", "Paste")}</span>
+                  <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+V</span>
+                </button>
+                <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); handlePasteValuesOnly(); }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><ClipboardPaste size={13} /> {t("Dán chỉ giá trị", "Paste Values")}</span>
+                  <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+Shift+V</span>
+                </button>
+                <div style={{ height: 1, background: "var(--border)", margin: "3px 0" }} />
+                <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); const nextC = Math.min(sheet.cols - 1, activePos.c + 1); setActivePos({ r: activePos.r, c: nextC }); setSelEnd({ r: activePos.r, c: nextC }); }}>
+                  <span>⇥ {t("Ô tiếp theo (Tab)", "Next Cell (Tab)")}</span>
+                  <span style={{ opacity: 0.6, fontSize: 11 }}>Tab</span>
+                </button>
+                <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); setFindOpen(true); setReplaceOpen(true); }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Search size={13} /> {t("Tìm & Thay thế", "Find & Replace")}</span>
+                  <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+H</span>
+                </button>
+                <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); setActivePos({ r: 0, c: 0 }); setSelEnd({ r: sheet.rows - 1, c: sheet.cols - 1 }); }}>
+                  <span>{t("Chọn tất cả", "Select All")}</span>
+                  <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+A</span>
+                </button>
+                <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12, color: "var(--danger)" }} onClick={() => { setEditMenuOpen(false); handleClearSelection(); }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Trash2 size={13} /> {t("Xóa nội dung", "Clear Contents")}</span>
+                  <span style={{ opacity: 0.6, fontSize: 11 }}>Del</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* 7 Ribbon Tabs */}
+          {(
+            [
+              ["home", t("Trang chủ", "Home")],
+              ["formulas", t("Công thức", "Formulas")],
+              ["data", t("Dữ liệu", "Data")],
+              ["templates", t("Mẫu KT", "Templates")],
+              ["view", t("Xem", "View")],
+              ["scripts", t("Script & AI", "Scripts & AI")],
+              ["help", t("Trợ giúp", "Help")],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className={`ribbon-tab-btn ${ribbonTab === id && !ribbonCollapsed ? "active" : ""}`}
+              onClick={() => { setRibbonTab(id); setRibbonCollapsed(false); }}
+            >
+              {label}
+            </button>
+          ))}
+          </div>
+
+          {/* Quick Access Right */}
+          <div className="ribbon-quick-right">
+            <button type="button" className="btn btn-icon" disabled={undoStack.length === 0} onClick={handleUndo} title="Undo (Ctrl+Z)"><Undo2 size={13} /></button>
+            <button type="button" className="btn btn-icon" disabled={redoStack.length === 0} onClick={handleRedo} title="Redo (Ctrl+Y)"><Redo2 size={13} /></button>
+            <div style={{ position: "relative" }}>
+              <button
+                type="button"
+                className={`btn btn-icon ${historyOpen ? "active" : ""}`}
+                onClick={() => { setHistoryOpen((v) => !v); setEditMenuOpen(false); setFileMenuOpen(false); }}
+                title={t(`Lịch sử chỉnh sửa (${editHistory.length} mốc)`, `Edit History (${editHistory.length} snapshots)`)}
+              >
+                <History size={13} />
+              </button>
+              {historyOpen && (
+                <div
+                  style={{
+                    position: "absolute", top: "100%", right: 0, zIndex: 90, marginTop: 4, width: 280, maxHeight: 320,
+                    overflowY: "auto", background: "var(--bg-surface)", border: "1px solid var(--border)", borderRadius: 8,
+                    padding: 8, display: "flex", flexDirection: "column", gap: 6, boxShadow: "0 14px 32px rgba(0,0,0,0.24)",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, fontWeight: 700 }}>
+                    <span>{t("Lịch sử chỉnh sửa", "Edit History")} ({editHistory.length})</span>
+                    <button type="button" className="btn btn-icon" style={{ width: 22, height: 22 }} onClick={() => setHistoryOpen(false)}><X size={12} /></button>
                   </div>
-                ))
+                  {editHistory.length === 0 ? (
+                    <div style={{ fontSize: 11.5, color: "var(--text-muted)", padding: "8px 4px" }}>
+                      {t("Chưa có thay đổi nào. Mọi thao tác sửa ô, dán, sắp xếp sẽ tự lưu mốc tại đây.", "No edits yet. Every edit automatically records a restore point here.")}
+                    </div>
+                  ) : (
+                    editHistory.map((item) => (
+                      <div key={item.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, padding: "5px 6px", borderRadius: 6, background: "var(--bg-surface-2)", fontSize: 11.5 }}>
+                        <div style={{ overflow: "hidden" }}>
+                          <div style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.label}</div>
+                          <div style={{ fontSize: 10.5, color: "var(--text-muted)" }}>{item.time}</div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          style={{ fontSize: 10.5, padding: "2px 7px", flexShrink: 0 }}
+                          onClick={() => {
+                            setUndoStack((st) => [...st.slice(-29), structuredClone(wb)]);
+                            setRedoStack([]);
+                            setWb(structuredClone(item.wb));
+                            setDirty(true);
+                            setHistoryOpen(false);
+                            setStatusMsg(t(`Đã khôi phục mốc lịch sử lúc ${item.time}`, `Restored snapshot from ${item.time}`));
+                          }}
+                        >
+                          {t("Khôi phục", "Restore")}
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
               )}
             </div>
-          )}
-        </div>
-        <button type="button" className="btn" onClick={() => handleSaveAs("xlsx")}><FileDown size={14} /> .xlsx</button>
-        <button type="button" className="btn" onClick={() => handleSaveAs("csv")}>CSV</button>
-        <button type="button" className="btn btn-icon" onClick={() => window.print()} title={t("In", "Print")}><Printer size={14} /></button>
-        <button type="button" className="btn btn-icon" disabled={undoStack.length === 0} onClick={handleUndo} title="Undo (Ctrl+Z)"><Undo2 size={14} /></button>
-        <button type="button" className="btn btn-icon" disabled={redoStack.length === 0} onClick={handleRedo} title="Redo (Ctrl+Y)"><Redo2 size={14} /></button>
-        <button type="button" className="btn btn-icon" onClick={handleCutSelection} title={t("Cắt vùng chọn (Ctrl+X)", "Cut (Ctrl+X)")}><Scissors size={14} /></button>
-        <button type="button" className="btn btn-icon" onClick={handleCopySelection} title={t("Sao chép ô / công thức (Ctrl+C)", "Copy cells / formula (Ctrl+C)")}><Copy size={14} /></button>
-        <button type="button" className="btn btn-icon" onClick={handlePasteSelection} title={t("Dán & tự dịch công thức (Ctrl+V)", "Paste with relative formula shift (Ctrl+V)")}><ClipboardPaste size={14} /></button>
-        <button type="button" className="btn" onClick={handlePasteValuesOnly} title={t("Dán chỉ giá trị, bỏ công thức (Ctrl+Shift+V)", "Paste values only (Ctrl+Shift+V)")} style={{ fontSize: 11.5, padding: "0 6px" }}>Val</button>
-        <button type="button" className="btn" onClick={handleToggleMerge} title={t("Gộp & căn giữa hoặc bỏ gộp ô đang chọn", "Merge & Center / Unmerge selection")}>{t("Gộp ô", "Merge")}</button>
-        <button type="button" className={`btn btn-icon ${findOpen ? "active" : ""}`} onClick={() => { setFindOpen((v) => !v); }} title={t("Tìm kiếm & Thay thế (Ctrl+F / Ctrl+H)", "Find & Replace (Ctrl+F / Ctrl+H)")}><Search size={14} /></button>
-        <button type="button" className="btn" onClick={handleAutoSum} title={t("Tính tổng nhanh các ô phía trên / bên trái (Alt+=)", "AutoSum contiguous numbers above/left (Alt+=)")} style={{ fontWeight: 700 }}>Σ</button>
-        <button type="button" className="btn" onClick={handleAutoFillDown} title={t("Điền tự động công thức/số xuống vùng bôi đen (Ctrl+D)", "Auto-Fill formulas/series down (Ctrl+D)")}>Auto-Fill</button>
-        <div style={{ position: "relative" }}>
-          <button
-            type="button"
-            className={`btn ${sttMenuOpen ? "active" : ""}`}
-            onClick={() => setSttMenuOpen((v) => !v)}
-            title={t("Đánh số thứ tự nhanh (1, 2, 3... hoặc công thức ROW / COUNTA / SUBTOTAL)", "Auto-number serial (1,2,3 or ROW/COUNTA/SUBTOTAL)")}
-          >
-            <Hash size={13} /> STT ▾
-          </button>
-          {sttMenuOpen && (
-            <div
-              style={{
-                position: "absolute",
-                top: "100%",
-                left: 0,
-                zIndex: 60,
-                marginTop: 4,
-                minWidth: 270,
-                background: "var(--bg-surface)",
-                border: "1px solid var(--border)",
-                borderRadius: 8,
-                padding: 6,
-                display: "flex",
-                flexDirection: "column",
-                gap: 4,
-                boxShadow: "0 12px 28px rgba(0,0,0,0.2)",
-              }}
+            <button type="button" className="btn btn-primary" style={{ height: 24, fontSize: 11.5, padding: "0 8px" }} onClick={handleSave}><Save size={12} /> {t("Lưu", "Save")}</button>
+            <button
+              type="button"
+              className="btn btn-icon"
+              onClick={() => setRibbonCollapsed((v) => !v)}
+              title={ribbonCollapsed ? t("Mở rộng thanh công cụ", "Expand Ribbon") : t("Thu gọn thanh công cụ", "Collapse Ribbon")}
             >
-              <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => handleInsertStt("plain")}>
-                1, 2, 3... — {t("Điền số thứ tự nhanh", "Fill plain 1, 2, 3...")}
-              </button>
-              <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => handleInsertStt("row")}>
-                <code>=ROW()-1</code> — {t("Hàm STT tự động theo dòng", "Auto row serial")}
-              </button>
-              <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => handleInsertStt("counta")}>
-                <code>=IF(...COUNTA)</code> — {t("STT bỏ qua dòng trống", "Skip blank rows")}
-              </button>
-              <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => handleInsertStt("subtotal")}>
-                <code>=SUBTOTAL(3,...)</code> — {t("STT tự cập nhật khi lọc", "Filter-aware STT")}
-              </button>
-            </div>
-          )}
+              {ribbonCollapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+            </button>
+          </div>
         </div>
 
-        <span className="office-sep" />
+        {/* ROW 2: Ribbon Tab Body */}
+        {!ribbonCollapsed && (
+          <div className="ribbon-body">
+            {ribbonTab === "home" && (
+              <>
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      <button type="button" className="btn btn-icon" onClick={handleCutSelection} title={t("Cắt (Ctrl+X)", "Cut (Ctrl+X)")}><Scissors size={14} /></button>
+                      <button type="button" className="btn btn-icon" onClick={handleCopySelection} title={t("Sao chép (Ctrl+C)", "Copy (Ctrl+C)")}><Copy size={14} /></button>
+                      <button type="button" className="btn btn-icon" onClick={handlePasteSelection} title={t("Dán công thức (Ctrl+V)", "Paste (Ctrl+V)")}><ClipboardPaste size={14} /></button>
+                    </div>
+                    <div className="ribbon-row">
+                      <button type="button" className="ribbon-btn-sm" onClick={handlePasteValuesOnly} title={t("Dán chỉ giá trị (Ctrl+Shift+V)", "Paste values only")}>{t("Dán GT", "Val")}</button>
+                      <button type="button" className={`ribbon-btn-sm ${findOpen ? "active" : ""}`} onClick={() => setFindOpen((v) => !v)} title="Ctrl+F / Ctrl+H"><Search size={12} /> {t("Tìm", "Find")}</button>
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Khay nhớ", "Clipboard")}</div>
+                </div>
 
-        <button type="button" className={`btn btn-icon ${activeCell?.style.bold ? "active" : ""}`} onClick={() => applyStyleToSelection({ bold: !activeCell?.style.bold })} title="Ctrl+B"><Bold size={14} /></button>
-        <button type="button" className={`btn btn-icon ${activeCell?.style.italic ? "active" : ""}`} onClick={() => applyStyleToSelection({ italic: !activeCell?.style.italic })} title="Ctrl+I"><Italic size={14} /></button>
-        <button type="button" className={`btn btn-icon ${activeCell?.style.underline ? "active" : ""}`} onClick={() => applyStyleToSelection({ underline: !activeCell?.style.underline })} title={t("Gạch chân (Ctrl+U)", "Underline (Ctrl+U)")}><Underline size={14} /></button>
-        <select
-          className="input-field"
-          style={{ width: 56, padding: "0 4px" }}
-          title={t("Cỡ chữ ô", "Font Size")}
-          value={activeCell?.style.font_size ?? 13}
-          onChange={(e) => applyStyleToSelection({ font_size: Number(e.target.value) })}
-        >
-          {[10, 11, 12, 13, 14, 16, 18, 20, 24].map((sz) => (
-            <option key={sz} value={sz}>{sz}</option>
-          ))}
-        </select>
-        <button type="button" className="btn btn-icon" onClick={() => applyStyleToSelection({ align: "left" })} title={t("Căn trái", "Align Left")}><AlignLeft size={14} /></button>
-        <button type="button" className="btn btn-icon" onClick={() => applyStyleToSelection({ align: "center" })} title={t("Căn giữa", "Align Center")}><AlignCenter size={14} /></button>
-        <button type="button" className="btn btn-icon" onClick={() => applyStyleToSelection({ align: "right" })} title={t("Căn phải", "Align Right")}><AlignRight size={14} /></button>
-        <button
-          type="button"
-          className={`btn btn-icon ${activeCell?.style.wrap_text ? "active" : ""}`}
-          onClick={() => applyStyleToSelection({ wrap_text: !activeCell?.style.wrap_text })}
-          title={t("Xuống dòng tự động trong ô (Wrap Text)", "Wrap Text")}
-        >
-          <WrapText size={14} />
-        </button>
-        <select
-          className="input-field"
-          style={{ width: 82, padding: "0 4px" }}
-          title={t("Kẻ viền ô (Borders)", "Cell Borders")}
-          value={activeCell?.style.border ?? "none"}
-          onChange={(e) => applyStyleToSelection({ border: e.target.value === "none" ? undefined : (e.target.value as CellStyle["border"]) })}
-        >
-          <option value="none">{t("Không viền", "No Border")}</option>
-          <option value="all">{t("Kẻ tất cả", "All Borders")}</option>
-          <option value="bottom">{t("Gạch đáy", "Bottom")}</option>
-          <option value="bottom_double">{t("Gạch đôi kế toán", "Double Bottom")}</option>
-        </select>
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      <button type="button" className={`btn btn-icon ${activeCell?.style.bold ? "active" : ""}`} onClick={() => applyStyleToSelection({ bold: !activeCell?.style.bold })} title="Ctrl+B"><Bold size={14} /></button>
+                      <button type="button" className={`btn btn-icon ${activeCell?.style.italic ? "active" : ""}`} onClick={() => applyStyleToSelection({ italic: !activeCell?.style.italic })} title="Ctrl+I"><Italic size={14} /></button>
+                      <button type="button" className={`btn btn-icon ${activeCell?.style.underline ? "active" : ""}`} onClick={() => applyStyleToSelection({ underline: !activeCell?.style.underline })} title="Ctrl+U"><Underline size={14} /></button>
+                      <select
+                        className="input-field"
+                        style={{ width: 52, height: 24, padding: "0 4px", fontSize: 12 }}
+                        title={t("Cỡ chữ ô", "Font Size")}
+                        value={activeCell?.style.font_size ?? 13}
+                        onChange={(e) => applyStyleToSelection({ font_size: Number(e.target.value) })}
+                      >
+                        {[10, 11, 12, 13, 14, 16, 18, 20, 24].map((sz) => <option key={sz} value={sz}>{sz}</option>)}
+                      </select>
+                    </div>
+                    <div className="ribbon-row">
+                      <input type="color" title={t("Màu nền ô", "Fill")} defaultValue="#fef9c3" onChange={(e) => applyStyleToSelection({ bg: e.target.value })} style={{ width: 22, height: 22, padding: 1, border: "1px solid var(--border)", borderRadius: 4 }} />
+                      <input type="color" title={t("Màu chữ", "Color")} defaultValue="#111827" onChange={(e) => applyStyleToSelection({ color: e.target.value })} style={{ width: 22, height: 22, padding: 1, border: "1px solid var(--border)", borderRadius: 4 }} />
+                      <button type="button" className="btn btn-icon" onClick={() => applyStyleToSelection({ bg: undefined, color: undefined })} title={t("Xóa màu ô", "Clear fill & text color")}><X size={12} /></button>
+                      <select
+                        className="input-field"
+                        style={{ width: 88, height: 24, padding: "0 4px", fontSize: 11.5 }}
+                        title={t("Kẻ viền ô", "Cell Borders")}
+                        value={activeCell?.style.border ?? "none"}
+                        onChange={(e) => applyStyleToSelection({ border: e.target.value === "none" ? undefined : (e.target.value as CellStyle["border"]) })}
+                      >
+                        <option value="none">{t("Không viền", "No Border")}</option>
+                        <option value="all">{t("Kẻ tất cả", "All Borders")}</option>
+                        <option value="bottom">{t("Gạch đáy", "Bottom")}</option>
+                        <option value="bottom_double">{t("Gạch đôi KT", "Double")}</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Phông & Viền", "Font & Border")}</div>
+                </div>
 
-        <select
-          className="input-field"
-          style={{ maxWidth: 104 }}
-          value={activeCell?.style.num_format ?? "general"}
-          onChange={(e) => {
-            const fmt = e.target.value as CellStyle["num_format"];
-            const nextAlign =
-              fmt === "general"
-                ? undefined
-                : fmt === "date_vn" || fmt === "datetime_vn" || fmt === "time_vn"
-                  ? "center"
-                  : "right";
-            applyStyleToSelection({ num_format: fmt, align: nextAlign });
-          }}
-        >
-          <option value="general">{t("Chung", "General")}</option>
-          <option value="currency_vnd">{t("Tiền tệ (₫)", "Currency (₫)")}</option>
-          <option value="currency_usd">{t("Đô la ($)", "Currency ($)")}</option>
-          <option value="integer">{t("Số nguyên (#,##0)", "Integer (#,##0)")}</option>
-          <option value="number">{t("Số thập phân", "Decimal")}</option>
-          <option value="percent">{t("Phần trăm (%)", "Percent (%)")}</option>
-          <option value="date_vn">{t("Ngày (dd/mm/yyyy)", "Date (dd/mm/yyyy)")}</option>
-          <option value="datetime_vn">{t("Ngày giờ (dd/mm/yyyy HH:mm)", "DateTime (dd/mm/yyyy HH:mm)")}</option>
-          <option value="time_vn">{t("Giờ (HH:mm:ss)", "Time (HH:mm:ss)")}</option>
-        </select>
-        <button type="button" className="btn" style={{ fontSize: 11, padding: "0 5px" }} onClick={() => handleAdjustDecimals(-1)} title={t("Giảm số lẻ thập phân", "Decrease decimals")}>.0</button>
-        <button type="button" className="btn" style={{ fontSize: 11, padding: "0 5px" }} onClick={() => handleAdjustDecimals(1)} title={t("Tăng số lẻ thập phân", "Increase decimals")}>.00</button>
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      <button type="button" className="btn btn-icon" onClick={() => applyStyleToSelection({ align: "left" })} title={t("Căn trái", "Align Left")}><AlignLeft size={14} /></button>
+                      <button type="button" className="btn btn-icon" onClick={() => applyStyleToSelection({ align: "center" })} title={t("Căn giữa", "Align Center")}><AlignCenter size={14} /></button>
+                      <button type="button" className="btn btn-icon" onClick={() => applyStyleToSelection({ align: "right" })} title={t("Căn phải", "Align Right")}><AlignRight size={14} /></button>
+                      <button type="button" className={`btn btn-icon ${activeCell?.style.wrap_text ? "active" : ""}`} onClick={() => applyStyleToSelection({ wrap_text: !activeCell?.style.wrap_text })} title={t("Xuống dòng (Wrap Text)", "Wrap Text")}><WrapText size={14} /></button>
+                    </div>
+                    <div className="ribbon-row">
+                      <button type="button" className="ribbon-btn-sm" onClick={handleToggleMerge}>{t("Gộp ô", "Merge")}</button>
+                      <button type="button" className="ribbon-btn-sm" onClick={() => handleInsertRow(activePos.r)} title={t("Chèn dòng mới phía trên", "Insert row above")}>+ {t("Dòng", "Row")}</button>
+                      <button type="button" className="ribbon-btn-sm" onClick={() => handleInsertCol(activePos.c)} title={t("Chèn cột mới bên trái", "Insert column left")}>+ {t("Cột", "Col")}</button>
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Căn lề & Ô", "Alignment & Cells")}</div>
+                </div>
 
-        <input type="color" title={t("Màu nền ô", "Fill")} defaultValue="#fef9c3" onChange={(e) => applyStyleToSelection({ bg: e.target.value })} style={{ width: 24, height: 24, padding: 1, border: "1px solid var(--border)", borderRadius: 4 }} />
-        <input type="color" title={t("Màu chữ", "Color")} defaultValue="#111827" onChange={(e) => applyStyleToSelection({ color: e.target.value })} style={{ width: 24, height: 24, padding: 1, border: "1px solid var(--border)", borderRadius: 4 }} />
-        <button
-          type="button"
-          className="btn btn-icon"
-          onClick={() => applyStyleToSelection({ bg: undefined, color: undefined })}
-          title={t("Xóa màu nền & màu chữ ô đang chọn", "Clear fill & text color")}
-          style={{ fontSize: 11 }}
-        >
-          <X size={12} />
-        </button>
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      <select
+                        className="input-field"
+                        style={{ maxWidth: 138, height: 24, fontSize: 11.5, padding: "0 4px" }}
+                        value={activeCell?.style.num_format ?? "general"}
+                        onChange={(e) => {
+                          const fmt = e.target.value as CellStyle["num_format"];
+                          const nextAlign =
+                            fmt === "general"
+                              ? undefined
+                              : fmt === "date_vn" || fmt === "datetime_vn" || fmt === "time_vn"
+                                ? "center"
+                                : "right";
+                          applyStyleToSelection({ num_format: fmt, align: nextAlign });
+                        }}
+                      >
+                        <option value="general">{t("Chung", "General")}</option>
+                        <option value="accounting_vnd">{t("Kế toán (đỏ)", "Accounting (Red)")}</option>
+                        <option value="currency_vnd">{t("Tiền tệ (₫)", "Currency (₫)")}</option>
+                        <option value="currency_usd">{t("Đô la ($)", "Currency ($)")}</option>
+                        <option value="integer">{t("Số nguyên (#,##0)", "Integer (#,##0)")}</option>
+                        <option value="number">{t("Số thập phân", "Decimal")}</option>
+                        <option value="percent">{t("Phần trăm (%)", "Percent (%)")}</option>
+                        <option value="date_vn">{t("Ngày (dd/mm/yyyy)", "Date (dd/mm/yyyy)")}</option>
+                        <option value="datetime_vn">{t("Ngày giờ (dd/mm/yyyy HH:mm)", "DateTime")}</option>
+                        <option value="time_vn">{t("Giờ (HH:mm:ss)", "Time (HH:mm:ss)")}</option>
+                      </select>
+                      <button type="button" className="ribbon-btn-sm" onClick={() => handleAdjustDecimals(-1)} title={t("Giảm số lẻ", "Decrease decimals")}>.0</button>
+                      <button type="button" className="ribbon-btn-sm" onClick={() => handleAdjustDecimals(1)} title={t("Tăng số lẻ", "Increase decimals")}>.00</button>
+                    </div>
+                    <div className="ribbon-row">
+                      <button type="button" className="ribbon-btn-sm" onClick={() => applyStyleToSelection({ num_format: "accounting_vnd", align: "right" })} title={t("Định dạng Kế toán VNĐ nhanh", "Quick Accounting VND")}>₫ {t("Kế toán", "Acct")}</button>
+                      <button type="button" className="ribbon-btn-sm" onClick={() => applyStyleToSelection({ num_format: "percent", align: "right" })} title={t("Định dạng phần trăm", "Percent")}>%</button>
+                      <button
+                        type="button"
+                        className="ribbon-btn-sm"
+                        onMouseEnter={(e) => showFnTip("VND", e.currentTarget)}
+                        onMouseLeave={() => setHoveredFn(null)}
+                        onClick={() => { setHoveredFn(null); startEditing(activePos.r, activePos.c, "=VND(", "formula"); }}
+                      >
+                        123→VND
+                      </button>
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Định dạng số", "Number Format")}</div>
+                </div>
 
-        <span className="office-sep" />
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      <button type="button" className="ribbon-btn-sm" style={{ fontWeight: 700 }} onClick={handleAutoSum} title="Alt+=">Σ AutoSum</button>
+                      <button type="button" className="ribbon-btn-sm" onClick={handleAutoFillDown} title="Ctrl+D">Auto-Fill</button>
+                      <div style={{ position: "relative" }}>
+                        <button type="button" className={`ribbon-btn-sm ${sttMenuOpen ? "active" : ""}`} onClick={() => setSttMenuOpen((v) => !v)}>
+                          <Hash size={12} /> STT ▾
+                        </button>
+                        {sttMenuOpen && (
+                          <div
+                            style={{
+                              position: "absolute", top: "100%", right: 0, zIndex: 80, marginTop: 4, minWidth: 265,
+                              background: "var(--bg-surface)", border: "1px solid var(--border)", borderRadius: 8,
+                              padding: 6, display: "flex", flexDirection: "column", gap: 4, boxShadow: "0 12px 28px rgba(0,0,0,0.2)",
+                            }}
+                          >
+                            <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => handleInsertStt("plain")}>1, 2, 3... — {t("Điền số thứ tự nhanh", "Fill plain 1, 2, 3...")}</button>
+                            <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => handleInsertStt("row")}><code>=ROW()-1</code> — {t("Hàm STT tự động theo dòng", "Auto row serial")}</button>
+                            <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => handleInsertStt("counta")}><code>=IF(...COUNTA)</code> — {t("STT bỏ qua dòng trống", "Skip blank rows")}</button>
+                            <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => handleInsertStt("subtotal")}><code>=SUBTOTAL(3,...)</code> — {t("STT tự cập nhật khi lọc", "Filter-aware STT")}</button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="ribbon-row">
+                      <button type="button" className="ribbon-btn-sm" onClick={() => handleSortCol(true)} title="A → Z"><ArrowDownAZ size={12} /> A→Z</button>
+                      <button type="button" className={`ribbon-btn-sm ${showFilter ? "active" : ""}`} onClick={() => { setShowFilter((v) => !v); if (showFilter) setFilterText(""); }}><Filter size={12} /> {t("Lọc", "Filter")}</button>
+                      <button type="button" className="ribbon-btn-sm" onClick={() => setFormulaModalOpen(true)}><FunctionSquare size={12} /> fx</button>
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Tính nhanh", "Quick Calc")}</div>
+                </div>
+              </>
+            )}
 
-        <button type="button" className="btn btn-icon" onClick={() => handleSortCol(true)} title="A → Z"><ArrowDownAZ size={14} /></button>
-        <button type="button" className="btn btn-icon" onClick={() => handleSortCol(false)} title="Z → A"><ArrowUpZA size={14} /></button>
-        <button type="button" className="btn" onClick={handleRemoveDuplicates} title={t("Xóa các dòng trùng lặp hoàn toàn (giữ nguyên định dạng)", "Remove duplicate rows (preserves styles)")} style={{ fontSize: 11.5 }}>{t("Lọc trùng", "Dedup")}</button>
-        <button type="button" className={`btn ${showFilter ? "active" : ""}`} onClick={() => { setShowFilter((v) => !v); if (showFilter) setFilterText(""); }}><Filter size={13} /> {t("Lọc", "Filter")}</button>
-        <button type="button" className={`btn ${sheet.freeze_header ? "active" : ""}`} onClick={() => updateCurrentSheet((s) => ({ ...s, freeze_header: !s.freeze_header }), false)}><Pin size={13} /> {t("Cố định 1", "Freeze 1")}</button>
+            {ribbonTab === "formulas" && (
+              <>
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      <button type="button" className="btn btn-primary" style={{ height: 27, fontSize: 12 }} onClick={() => setFormulaModalOpen(true)}>
+                        <FunctionSquare size={13} /> {t(`Thư viện ${FORMULA_CATALOG.length} hàm`, `${FORMULA_CATALOG.length} Functions`)}
+                      </button>
+                      <button type="button" className="ribbon-btn-sm" style={{ fontWeight: 700 }} onClick={handleAutoSum} title="Alt+=">Σ AutoSum</button>
+                    </div>
+                    <div className="ribbon-row">
+                      <button type="button" className={`ribbon-btn-sm ${showFormulas ? "active" : ""}`} onClick={() => setShowFormulas((v) => !v)} title="Ctrl+~">
+                        <Eye size={12} /> {t("Hiện công thức", "Show Formulas")}
+                      </button>
+                      <button
+                        type="button"
+                        className="ribbon-btn-sm"
+                        onMouseEnter={(e) => showFnTip("VND", e.currentTarget)}
+                        onMouseLeave={() => setHoveredFn(null)}
+                        onClick={() => { setHoveredFn(null); startEditing(activePos.r, activePos.c, "=VND(", "formula"); }}
+                      >
+                        123→VND
+                      </button>
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Thư viện & Kiểm toán", "Library & Audit")}</div>
+                </div>
 
-        <span className="office-sep" />
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      {["SUM", "AVERAGE", "COUNT", "COUNTA", "MAX", "MIN", "ROUND", "SUBTOTAL"].map((fn) => (
+                        <button
+                          key={fn}
+                          type="button"
+                          className="ribbon-btn-sm"
+                          style={{ fontFamily: "Consolas, monospace", fontWeight: 700 }}
+                          onMouseEnter={(e) => showFnTip(fn, e.currentTarget)}
+                          onMouseLeave={() => setHoveredFn(null)}
+                          onClick={() => { setHoveredFn(null); startEditing(activePos.r, activePos.c, `=${fn}(`, "formula"); }}
+                        >
+                          {fn}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="ribbon-row">
+                      {["IF", "IFS", "IFERROR", "SUMIF", "SUMIFS", "COUNTIF", "VLOOKUP", "XLOOKUP"].map((fn) => (
+                        <button
+                          key={fn}
+                          type="button"
+                          className="ribbon-btn-sm"
+                          style={{ fontFamily: "Consolas, monospace" }}
+                          onMouseEnter={(e) => showFnTip(fn, e.currentTarget)}
+                          onMouseLeave={() => setHoveredFn(null)}
+                          onClick={() => { setHoveredFn(null); startEditing(activePos.r, activePos.c, `=${fn}(`, "formula"); }}
+                        >
+                          {fn}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Hàm Văn phòng & Tính toán", "Office & Calculation")}</div>
+                </div>
 
-        <button type="button" className="btn" onClick={() => setFormulaModalOpen(true)}><FunctionSquare size={14} /> {t(`Hàm (${FORMULA_CATALOG.length})`, `Fn (${FORMULA_CATALOG.length})`)}</button>
-        <button type="button" className={`btn ${macroOpen ? "btn-primary" : ""}`} onClick={() => { setMacroOpen((v) => !v); setAiOpen(false); }}><Code2 size={14} /> Macro</button>
-        <button type="button" className="btn" onClick={() => setPivotOpen(true)}><Table2 size={14} /> Pivot</button>
-        <button type="button" className="btn" onClick={() => setChartOpen(true)}><BarChart3 size={14} /> {t("Biểu đồ", "Chart")}</button>
-        <button type="button" className={`btn ${dataBars ? "active" : ""}`} onClick={() => setDataBars((v) => !v)} title={t("Thanh dữ liệu trực quan", "Conditional Data Bars")}>Bars</button>
-        <button type="button" className={`btn ${aiOpen ? "btn-primary" : ""}`} onClick={() => { setAiOpen((v) => !v); setMacroOpen(false); }}><Sparkles size={14} /> AI</button>
-        {onSendTableToWord && (
-          <button type="button" className="btn" onClick={handleSendToWord} title={t("Chèn bảng đang chọn sang Văn bản", "Send table to Docs")}><FileText size={13} /> → {t("Văn bản", "Docs")}</button>
-        )}
-        {onSendTableToSlide && (
-          <button type="button" className="btn" onClick={handleSendToSlide} title={t("Gửi bảng sang Trình chiếu", "Send table to Slides")}><Presentation size={13} /> → Slide</button>
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      {["PMT", "IPMT", "PPMT", "NPV", "IRR", "RATE"].map((fn) => (
+                        <button
+                          key={fn}
+                          type="button"
+                          className="ribbon-btn-sm"
+                          style={{ fontFamily: "Consolas, monospace", fontWeight: 700 }}
+                          onMouseEnter={(e) => showFnTip(fn, e.currentTarget)}
+                          onMouseLeave={() => setHoveredFn(null)}
+                          onClick={() => { setHoveredFn(null); startEditing(activePos.r, activePos.c, `=${fn}(`, "formula"); }}
+                        >
+                          {fn}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="ribbon-row">
+                      {["SLN", "DB", "DDB", "AGGREGATE", "CEILING", "FLOOR"].map((fn) => (
+                        <button
+                          key={fn}
+                          type="button"
+                          className="ribbon-btn-sm"
+                          style={{ fontFamily: "Consolas, monospace" }}
+                          onMouseEnter={(e) => showFnTip(fn, e.currentTarget)}
+                          onMouseLeave={() => setHoveredFn(null)}
+                          onClick={() => { setHoveredFn(null); startEditing(activePos.r, activePos.c, `=${fn}(`, "formula"); }}
+                        >
+                          {fn}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Tài chính & Kế toán", "Finance & Accounting")}</div>
+                </div>
+
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      {["CONCAT", "TEXTJOIN", "LEFT", "RIGHT", "TRIM", "TEXT"].map((fn) => (
+                        <button
+                          key={fn}
+                          type="button"
+                          className="ribbon-btn-sm"
+                          style={{ fontFamily: "Consolas, monospace" }}
+                          onMouseEnter={(e) => showFnTip(fn, e.currentTarget)}
+                          onMouseLeave={() => setHoveredFn(null)}
+                          onClick={() => { setHoveredFn(null); startEditing(activePos.r, activePos.c, `=${fn}(`, "formula"); }}
+                        >
+                          {fn}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="ribbon-row">
+                      {["TODAY", "DATEDIF", "DAYS360", "YEARFRAC", "ROW", "SEQUENCE"].map((fn) => (
+                        <button
+                          key={fn}
+                          type="button"
+                          className="ribbon-btn-sm"
+                          style={{ fontFamily: "Consolas, monospace" }}
+                          onMouseEnter={(e) => showFnTip(fn, e.currentTarget)}
+                          onMouseLeave={() => setHoveredFn(null)}
+                          onClick={() => { setHoveredFn(null); startEditing(activePos.r, activePos.c, `=${fn}(`, "formula"); }}
+                        >
+                          {fn}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Văn bản & Ngày giờ", "Text & Date/Time")}</div>
+                </div>
+              </>
+            )}
+
+            {ribbonTab === "data" && (
+              <>
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      <button type="button" className="ribbon-btn-sm" onClick={() => handleSortCol(true)}><ArrowDownAZ size={13} /> A → Z</button>
+                      <button type="button" className="ribbon-btn-sm" onClick={() => handleSortCol(false)}><ArrowUpZA size={13} /> Z → A</button>
+                      <button type="button" className={`ribbon-btn-sm ${showFilter ? "active" : ""}`} onClick={() => { setShowFilter((v) => !v); if (showFilter) setFilterText(""); }}><Filter size={12} /> {t("Lọc dòng", "Filter")}</button>
+                    </div>
+                    <div className="ribbon-row">
+                      <button type="button" className="ribbon-btn-sm" onClick={handleRemoveDuplicates}>{t("Xóa dòng trùng", "Remove Duplicates")}</button>
+                      <button type="button" className={`ribbon-btn-sm ${highlightDuplicates ? "active" : ""}`} onClick={() => setHighlightDuplicates((v) => !v)}>
+                        {t("Tô vàng ô trùng", "Highlight Duplicates")}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Sắp xếp & Làm sạch", "Sort & Clean")}</div>
+                </div>
+
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      <button type="button" className="ribbon-btn-sm" onClick={() => setPivotOpen(true)}><Table2 size={13} /> Pivot Table</button>
+                      <button type="button" className="ribbon-btn-sm" onClick={() => setChartOpen(true)}><BarChart3 size={13} /> {t("Biểu đồ", "Chart")}</button>
+                      <button type="button" className={`ribbon-btn-sm ${dataBars ? "active" : ""}`} onClick={() => setDataBars((v) => !v)}>{t("Thanh dữ liệu", "Data Bars")}</button>
+                    </div>
+                    <div className="ribbon-row">
+                      {onSendTableToWord && (
+                        <button type="button" className="ribbon-btn-sm" onClick={handleSendToWord}><FileText size={12} /> → {t("Văn bản", "Docs")}</button>
+                      )}
+                      {onSendTableToSlide && (
+                        <button type="button" className="ribbon-btn-sm" onClick={handleSendToSlide}><Presentation size={12} /> → Slide</button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Phân tích & Liên thông", "Analytics & Export")}</div>
+                </div>
+              </>
+            )}
+
+            {ribbonTab === "templates" && (
+              <div className="ribbon-group" style={{ flex: 1 }}>
+                <div className="ribbon-group-content">
+                  <div className="ribbon-row" style={{ flexWrap: "wrap", gap: 6 }}>
+                    {SHEET_TEMPLATES.map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        className="btn"
+                        style={{ height: 30, fontSize: 12, gap: 6, padding: "0 10px" }}
+                        onClick={() => handleApplySheetTemplate(tpl)}
+                        title={`${tpl.badge} — ${lang === "en" ? tpl.nameEn : tpl.nameVi}`}
+                      >
+                        <LayoutTemplate size={13} />
+                        <span>{lang === "en" ? tpl.nameEn : tpl.nameVi}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="ribbon-group-label">{t("6 Mẫu Kế toán — Ngân hàng — Nhân sự có sẵn công thức sống (Chèn thành Sheet mới)", "6 Ready-to-Use Accounting, Banking & HR Templates with Live Formulas")}</div>
+              </div>
+            )}
+
+            {ribbonTab === "view" && (
+              <>
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      <button
+                        type="button"
+                        className={`ribbon-btn-sm ${sheet.freeze_header ? "active" : ""}`}
+                        onClick={() => updateCurrentSheet((s) => ({ ...s, freeze_header: !s.freeze_header }), false)}
+                      >
+                        <Pin size={12} /> {t("Cố định dòng 1", "Freeze Row 1")}
+                      </button>
+                      <button
+                        type="button"
+                        className={`ribbon-btn-sm ${sheet.freeze_col ? "active" : ""}`}
+                        onClick={() => updateCurrentSheet((s) => ({ ...s, freeze_col: !s.freeze_col }), false)}
+                      >
+                        <Pin size={12} /> {t("Cố định cột A", "Freeze Col A")}
+                      </button>
+                    </div>
+                    <div className="ribbon-row">
+                      <button
+                        type="button"
+                        className={`ribbon-btn-sm ${sheet.freeze_header && sheet.freeze_col ? "active" : ""}`}
+                        onClick={() => updateCurrentSheet((s) => {
+                          const both = !(s.freeze_header && s.freeze_col);
+                          return { ...s, freeze_header: both, freeze_col: both };
+                        }, false)}
+                      >
+                        {t("Cố định cả Dòng 1 + Cột A", "Freeze Row 1 + Col A")}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Cố định khung", "Freeze Panes")}</div>
+                </div>
+
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      <button type="button" className={`ribbon-btn-sm ${showGridlines ? "active" : ""}`} onClick={() => setShowGridlines((v) => !v)}>{t("Đường lưới", "Gridlines")}</button>
+                      <button type="button" className={`ribbon-btn-sm ${showFormulas ? "active" : ""}`} onClick={() => setShowFormulas((v) => !v)}>{t("Hiện công thức", "Show Formulas")}</button>
+                    </div>
+                    <div className="ribbon-row">
+                      <button type="button" className={`ribbon-btn-sm ${highlightNegRed ? "active" : ""}`} onClick={() => setHighlightNegRed((v) => !v)}>{t("Số âm màu đỏ", "Red Negatives")}</button>
+                      <button type="button" className={`ribbon-btn-sm ${highlightDuplicates ? "active" : ""}`} onClick={() => setHighlightDuplicates((v) => !v)}>{t("Tô ô trùng", "Highlight Dups")}</button>
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Hiển thị & Kiểm tra", "Display & Audit")}</div>
+                </div>
+
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      <button type="button" className="ribbon-btn-sm" onClick={() => setSheetZoom((z) => Math.max(70, z - 10))}>−</button>
+                      <button type="button" className="ribbon-btn-sm" onClick={() => setSheetZoom(100)}>{sheetZoom}%</button>
+                      <button type="button" className="ribbon-btn-sm" onClick={() => setSheetZoom((z) => Math.min(150, z + 10))}>+</button>
+                    </div>
+                    <div className="ribbon-row">
+                      <button type="button" className="ribbon-btn-sm" onClick={() => adjustMenuFontSize(-1)} title={t("Giảm cỡ chữ Menu", "Smaller Menu Font")}>A−</button>
+                      <span style={{ fontSize: 11, color: "var(--text-muted)", minWidth: 32, textAlign: "center" }}>{uiTypo.fontSizePx}px</span>
+                      <button type="button" className="ribbon-btn-sm" onClick={() => adjustMenuFontSize(1)} title={t("Tăng cỡ chữ Menu", "Larger Menu Font")}>A+</button>
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Thu phóng & Cỡ Menu", "Zoom & Menu Font")}</div>
+                </div>
+              </>
+            )}
+
+            {ribbonTab === "scripts" && (
+              <>
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      <button type="button" className={`btn ${macroOpen ? "btn-primary" : ""}`} style={{ height: 28, fontSize: 12 }} onClick={() => { setMacroOpen((v) => !v); setAiOpen(false); }}>
+                        <Code2 size={14} /> {t("Trình Macro / Script", "Macro Runner")}
+                      </button>
+                      <button type="button" className={`btn ${aiOpen ? "btn-primary" : ""}`} style={{ height: 28, fontSize: 12 }} onClick={() => { setAiOpen((v) => !v); setMacroOpen(false); }}>
+                        <Sparkles size={14} /> {t("Trợ lý AI Bảng tính", "Sheet AI Assistant")}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Tự động hóa & AI", "Automation & AI")}</div>
+                </div>
+
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      <button type="button" className="ribbon-btn-sm" onClick={() => handleRunQuickMacro("accounting")}>₫ {t("Định dạng Kế toán", "Format Accounting")}</button>
+                      <button type="button" className="ribbon-btn-sm" onClick={() => handleRunQuickMacro("zebra")}>{t("Tô màu xen kẽ", "Zebra Rows")}</button>
+                    </div>
+                    <div className="ribbon-row">
+                      <button type="button" className="ribbon-btn-sm" onClick={() => handleRunQuickMacro("dedup")}>{t("Lọc trùng nhanh", "Quick Dedup")}</button>
+                      <button type="button" className="ribbon-btn-sm" onClick={() => handleRunQuickMacro("total_vnd")}>Σ {t("Tổng + Đọc chữ VND", "Total + VND Words")}</button>
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Macro Kế toán 1-chạm", "1-Click Accounting Macros")}</div>
+                </div>
+              </>
+            )}
+
+            {ribbonTab === "help" && (
+              <>
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      <button type="button" className="btn" style={{ height: 28, fontSize: 12 }} onClick={() => { setHelpTab("guide"); setHelpOpen(true); }}><BookOpen size={14} /> {t("Hướng dẫn sử dụng", "User Guide")}</button>
+                      <button type="button" className="btn" style={{ height: 28, fontSize: 12 }} onClick={() => { setHelpTab("shortcuts"); setHelpOpen(true); }}><HelpCircle size={14} /> {t("Phím tắt", "Shortcuts")}</button>
+                      <button type="button" className="btn" style={{ height: 28, fontSize: 12 }} onClick={() => { setHelpTab("about"); setHelpOpen(true); }}>{t("Giới thiệu & Cập nhật", "About & Updates")}</button>
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Hỗ trợ MrOffice Pro", "MrOffice Pro Help")}</div>
+                </div>
+
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      <button type="button" className="ribbon-btn-sm" onClick={() => setFormulaModalOpen(true)}><FunctionSquare size={12} /> {t(`Tra cứu ${FORMULA_CATALOG.length} hàm`, `Browse ${FORMULA_CATALOG.length} Functions`)}</button>
+                      <button type="button" className="ribbon-btn-sm" onClick={() => window.print()}><Printer size={12} /> {t("In bảng tính", "Print")}</button>
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Tra cứu nhanh", "Quick Reference")}</div>
+                </div>
+              </>
+            )}
+          </div>
         )}
       </div>
 
@@ -2751,7 +3315,10 @@ export function SheetModule({
           ref={gridScrollerRef}
           onScroll={handleGridScroll}
         >
-          <table className="sheet-table">
+          <table
+            className={`sheet-table ${showGridlines ? "" : "hide-gridlines"}`}
+            style={sheetZoom !== 100 ? { fontSize: `${Math.round((13 * sheetZoom) / 100)}px` } : undefined}
+          >
             <thead>
               <tr>
                 <th
@@ -2772,7 +3339,7 @@ export function SheetModule({
                   return (
                     <th
                       key={c}
-                      className={colHighlighted ? "hdr-selected" : undefined}
+                      className={`${colHighlighted ? "hdr-selected" : ""} ${sheet.freeze_col && c === 0 ? "frozen-col" : ""}`.trim() || undefined}
                       style={{ width: sheet.col_widths[c] ?? 110 }}
                       title={t(`Nhấp để chọn cả cột ${colToLetter(c)} • Chuột phải để thêm/xóa/Auto-Fit`, `Click to select column ${colToLetter(c)} • Right-click for options`)}
                       onMouseDown={(e) => {
@@ -2961,11 +3528,24 @@ export function SheetModule({
                               : cell?.style.border === "bottom_double"
                                 ? "bdr-bottom-double"
                                 : undefined;
+                        const isNegRed =
+                          (highlightNegRed || cell?.style.num_format === "accounting_vnd") &&
+                          Number.isFinite(numVal) &&
+                          numVal < 0;
+                        const isDup =
+                          highlightDuplicates &&
+                          Boolean((cell?.display ?? "").trim()) &&
+                          dupValSet.has((cell?.display ?? "").trim().toLowerCase());
+                        const tdClass = [
+                          bdrClass,
+                          sheet.freeze_col && c === 0 ? "frozen-col" : undefined,
+                          isDup ? "dup-highlight" : undefined,
+                        ].filter(Boolean).join(" ") || undefined;
                         return (
                           <td
                             key={c}
                             data-rc={`${r}:${c}`}
-                            className={bdrClass}
+                            className={tdClass}
                             rowSpan={mSpan?.rowSpan}
                             colSpan={mSpan?.colSpan}
                             style={{ width: sheet.col_widths[c] ?? 110, background: cell?.style.bg || undefined }}
@@ -3031,21 +3611,21 @@ export function SheetModule({
                               />
                             ) : (
                               <div
-                                className={`cell-box ${cell?.style.wrap_text ? "wrap-text" : ""} ${sel ? "selected" : ""} ${isAct && !editing ? "active-cell" : ""}`}
+                                className={`cell-box ${cell?.style.wrap_text ? "wrap-text" : ""} ${sel ? "selected" : ""} ${isAct && !editing ? "active-cell" : ""} ${isNegRed ? "neg-red" : ""}`}
                                 style={{
                                   justifyContent: justify,
                                   fontWeight: cell?.style.bold ? 700 : 400,
                                   fontStyle: cell?.style.italic ? "italic" : "normal",
                                   textDecoration: cell?.style.underline ? "underline" : undefined,
                                   fontSize: cell?.style.font_size ? `${cell.style.font_size}px` : undefined,
-                                  color: cell?.style.color || autoContrastForBg(cell?.style.bg) || undefined,
+                                  color: isNegRed ? undefined : (cell?.style.color || autoContrastForBg(cell?.style.bg) || undefined),
                                   backgroundImage:
                                     dataBars && Number.isFinite(numVal) && numVal > 0
                                       ? `linear-gradient(90deg, rgba(22,163,74,0.22) ${Math.min(100, Math.max(8, Math.log10(numVal + 1) * 14))}%, transparent 0%)`
                                       : undefined,
                                 }}
                               >
-                                {cell?.display ?? ""}
+                                {showFormulas && cell?.raw.startsWith("=") ? cell.raw : (cell?.display ?? "")}
                               </div>
                             )}
                             {(selOnTop || selOnBottom || selOnLeft || selOnRight) && (
@@ -3259,6 +3839,55 @@ export function SheetModule({
         onClose={() => setPivotOpen(false)}
       />
       <FormulaPickerModal open={formulaModalOpen} activeCellKey={activeKey} onInsert={(f) => commitCellValue(activePos.r, activePos.c, f)} onClose={() => setFormulaModalOpen(false)} />
+      <HelpModal open={helpOpen} initialTab={helpTab} onClose={() => setHelpOpen(false)} />
+
+      {/* Instant Hover Formula Guide Tooltip */}
+      {hoveredFn && (() => {
+        const { doc, x, y } = hoveredFn;
+        const cat = FORMULA_CATEGORIES.find((c) => c.id === doc.category);
+        const params = getFormulaParams(doc, lang);
+        return (
+          <div
+            className="no-print"
+            style={{
+              position: "fixed",
+              left: x,
+              top: y,
+              zIndex: 1400,
+              width: 336,
+              pointerEvents: "none",
+              background: "var(--bg-surface)",
+              border: "1px solid var(--border)",
+              borderRadius: 12,
+              padding: "10px 12px",
+              boxShadow: "0 14px 32px rgba(0, 0, 0, 0.22)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <strong style={{ fontSize: 13.5, fontFamily: "Consolas, monospace", color: "var(--accent)" }}>
+                ={doc.name}({params.join(", ")})
+              </strong>
+              {cat && (
+                <span style={{ fontSize: 10.5, padding: "2px 7px", borderRadius: 99, background: "var(--bg-active)", color: "var(--accent)", fontWeight: 600, whiteSpace: "nowrap" }}>
+                  {lang === "en" ? cat.en : cat.vi}
+                </span>
+              )}
+            </div>
+            <div style={{ fontSize: 12.5, color: "var(--text-primary)", lineHeight: 1.45 }}>
+              {lang === "en" ? doc.descEn : doc.descVi}
+            </div>
+            <div style={{ fontSize: 11.5, color: "var(--text-muted)", fontFamily: "Consolas, monospace", background: "var(--bg-surface-2)", padding: "4px 7px", borderRadius: 6 }}>
+              {t("Ví dụ:", "Ex:")} {doc.syntax}
+            </div>
+            <div style={{ fontSize: 10.5, color: "var(--text-muted)" }}>
+              {t("Nhấp để chèn hàm vào ô hiện tại", "Click to insert into active cell")} ({activeKey})
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Right-Click Context Menu */}
       {ctxMenu && (

@@ -13,16 +13,25 @@ import {
   ArrowDown,
   ArrowUp,
   Bold,
+  BookOpen,
+  ChevronDown,
+  ChevronUp,
   Circle,
   Code2,
   Copy,
   FileDown,
   FilePlus2,
   FolderOpen,
+  Grid3X3,
+  HelpCircle,
+  History,
   ImagePlus,
   Italic,
   Layers,
   LayoutTemplate,
+  Lock,
+  Menu,
+  Palette,
   Play,
   Plus,
   Printer,
@@ -35,6 +44,8 @@ import {
   Type,
   Underline,
   Undo2,
+  Unlock,
+  X,
 } from "lucide-react";
 import { useAppLang, useT } from "../../lib/i18n";
 import {
@@ -56,6 +67,16 @@ import { TemplateGalleryModal } from "./TemplateGalleryModal";
 import { SlideMacroPanel } from "./SlideMacroPanel";
 import { SlideAiPanel } from "./SlideAiPanel";
 import { PresenterOverlay } from "./PresenterOverlay";
+import {
+  DESIGN_THEMES,
+  DesignThemeDef,
+  LESSON_BLOCKS,
+  LessonBlockDef,
+  SLIDE_LAYOUTS,
+  SlideLayoutDef,
+} from "./slideDesignPresets";
+import { HelpModal, HelpTab } from "../../components/HelpModal";
+import { loadUiTypography, saveUiTypography, UiTypography } from "../../lib/storage";
 
 const QUICK_ICONS = ["🚀", "🎯", "📊", "💡", "✅", "⭐", "🔥", "📈", "🛡️", "⚡", "🏆", "📌", "💼", "🤖", "🌐", "❤️", "➡️", "⬇️", "✔️", "⚠️"];
 
@@ -111,10 +132,32 @@ export function SlideModule({
   const [animNonce, setAnimNonce] = useState(0);
   const [undoStack, setUndoStack] = useState<DeckData[]>([]);
   const [redoStack, setRedoStack] = useState<DeckData[]>([]);
+  const [editHistory, setEditHistory] = useState<Array<{ id: string; time: string; label: string; deck: DeckData }>>([]);
+  const [ribbonTab, setRibbonTab] = useState<"home" | "insert" | "design" | "animate" | "present" | "view" | "scripts" | "help">("home");
+  const [ribbonCollapsed, setRibbonCollapsed] = useState(false);
+  const [fileMenuOpen, setFileMenuOpen] = useState(false);
+  const [editMenuOpen, setEditMenuOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
+  const [showGrid, setShowGrid] = useState(false);
+  const [showThirds, setShowThirds] = useState(false);
+  const [showNotesBar, setShowNotesBar] = useState(true);
+  const [canvasZoom, setCanvasZoom] = useState(100);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [helpTab, setHelpTab] = useState<HelpTab>("guide");
+  const [uiTypo, setUiTypo] = useState<UiTypography>(() => loadUiTypography());
   const [snapGuide, setSnapGuide] = useState<{ x?: boolean; y?: boolean }>({});
   const [statusMsg, setStatusMsg] = useState(() =>
-    lang === "en" ? "Ready — 100 Templates, PPTX Import/Export & Animations" : "Sẵn sàng — 100 Mẫu, Đọc/Xuất PPTX & Hiệu ứng đầy đủ"
+    lang === "en" ? "Ready — 100 Templates, Layouts, PPTX & Animations" : "Sẵn sàng — 100 Mẫu, Bố cục Thiết kế, PPTX & Hiệu ứng"
   );
+
+  const adjustMenuFontSize = useCallback((delta: number) => {
+    setUiTypo((prev) => {
+      const next: UiTypography = { ...prev, fontSizePx: Math.max(11, Math.min(18, +(prev.fontSizePx + delta).toFixed(1))) };
+      saveUiTypography(next);
+      return next;
+    });
+  }, []);
 
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const deckRef = useRef<DeckData>(deck);
@@ -145,12 +188,22 @@ export function SlideModule({
   }, [deck, dirty]);
 
   const commitDeck = useCallback((next: DeckData, msg?: string) => {
-    setUndoStack((st) => [...st.slice(-24), structuredClone(deck)]);
+    const snap = structuredClone(deck);
+    setUndoStack((st) => [...st.slice(-24), snap]);
     setRedoStack([]);
+    setEditHistory((h) => [
+      {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        time: new Date().toLocaleTimeString(),
+        label: msg || `Slide #${slideIdx + 1}`,
+        deck: snap,
+      },
+      ...h.slice(0, 24),
+    ]);
     setDeck(next);
     setDirty(true);
     if (msg) setStatusMsg(msg);
-  }, [deck]);
+  }, [deck, slideIdx]);
 
   const handleUndo = useCallback(() => {
     if (undoStack.length === 0) return;
@@ -432,6 +485,11 @@ export function SlideModule({
     e.preventDefault();
     setSelectedElId(el.id);
     const rect = canvasRef.current?.getBoundingClientRect();
+    if (el.locked) {
+      e.stopPropagation();
+      setSelectedElId(el.id);
+      return;
+    }
     if (!rect) return;
     const startX = e.clientX;
     const startY = e.clientY;
@@ -588,68 +646,446 @@ export function SlideModule({
   }, [active, presenting, slideIdx, selectedEl, selectedElId, copiedEl, editingElId, handleSave, handleUndo, handleRedo, duplicateElement, updateElement, updateCurrentSlide, t]);
 
   const addBlankSlide = () => {
-    const s: SlideData = {
-      id: nextId("s"),
-      background: "#ffffff",
-      transition: "slideLeft",
-      transition_duration: 0.45,
-      notes: "",
-      elements: [
-        { id: nextId("el"), type: "text", x: 7, y: 10, w: 86, h: 15, text: t("Tiêu đề Slide mới", "New Slide Title"), src: null, shape: "rect", font_size: 32, bold: true, italic: false, underline: false, align: "left", color: "#0f172a", bg: null, border_color: null, border_radius: 8, opacity: 1, animation: "flyLeft", anim_delay: 0.05, anim_duration: 0.5 },
-        { id: nextId("el"), type: "text", x: 7, y: 30, w: 86, h: 50, text: t("• Nhấp đúp để chỉnh sửa\n• Kéo thả với đường gióng căn giữa thông minh\n• Chọn hiệu ứng ở bảng bên phải", "• Double-click to edit\n• Drag with Smart Snap Guides\n• Pick animations on the right"), src: null, shape: "rect", font_size: 20, bold: false, italic: false, underline: false, align: "left", color: "#334155", bg: null, border_color: null, border_radius: 8, opacity: 1, animation: "flyUp", anim_delay: 0.18, anim_duration: 0.55 },
-      ],
-    };
-    commitDeck({ ...deck, slides: [...deck.slides.slice(0, slideIdx + 1), s, ...deck.slides.slice(slideIdx + 1)] });
+    addSlideFromLayout(SLIDE_LAYOUTS[1]);
+  };
+
+  const addSlideFromLayout = (layout: SlideLayoutDef) => {
+    const s = layout.build(lang);
+    commitDeck(
+      { ...deck, slides: [...deck.slides.slice(0, slideIdx + 1), s, ...deck.slides.slice(slideIdx + 1)] },
+      t(`Đã thêm Slide bố cục "${layout.nameVi}"`, `Added "${layout.nameEn}" slide`)
+    );
     setSlideIdx(slideIdx + 1);
     setSelectedElId(null);
+    setLayoutMenuOpen(false);
+  };
+
+  const applyDesignTheme = (themeDef: DesignThemeDef) => {
+    const nextSlides = deck.slides.map((s, idx) => ({
+      ...s,
+      background: idx === 0 ? themeDef.coverBg : themeDef.slideBg,
+      elements: s.elements.map((el) => {
+        if (idx === 0 && el.type === "text" && !el.bg) {
+          return { ...el, color: "#ffffff" };
+        }
+        if (el.type === "text" && !el.bg) {
+          return { ...el, color: el.bold && el.font_size >= 26 ? themeDef.titleColor : themeDef.bodyColor };
+        }
+        if (el.type === "stat") {
+          return { ...el, bg: themeDef.accentBg, color: themeDef.accentText };
+        }
+        return el;
+      }),
+    }));
+    commitDeck(
+      { ...deck, slides: nextSlides },
+      t(`Đã áp dụng bảng màu "${themeDef.nameVi}" cho toàn bộ bài`, `Applied "${themeDef.nameEn}" theme to deck`)
+    );
+  };
+
+  const insertLessonBlock = (block: LessonBlockDef) => {
+    const els = block.build(lang);
+    updateCurrentSlide((s) => ({ ...s, elements: [...s.elements, ...els] }), true);
+    setSelectedElId(els[0]?.id ?? null);
+    setStatusMsg(t(`Đã chèn khối "${block.nameVi}"`, `Inserted "${block.nameEn}" block`));
   };
 
   return (
     <div className="office-module-root">
-      <div className="office-toolbar no-print">
-        <button type="button" className="btn" onClick={addBlankSlide}><FilePlus2 size={14} /> + Slide</button>
-        <button type="button" className="btn" onClick={handleOpen} title={t("Mở PowerPoint (.pptx) hoặc .roslide", "Open PowerPoint (.pptx) or .roslide")}><FolderOpen size={14} /> {t("Mở .pptx", "Open .pptx")}</button>
-        <button type="button" className="btn btn-primary" onClick={handleSave}><Save size={14} /> {t("Lưu", "Save")}</button>
-        <button type="button" className="btn" onClick={() => handleSaveAs("pptx")}><FileDown size={14} /> .pptx</button>
-        <button type="button" className="btn" onClick={() => handleSaveAs("html")}>HTML</button>
-        <button type="button" className="btn btn-icon" onClick={() => window.print()} title={t("In / Xuất PDF", "Print / Export PDF")}><Printer size={14} /></button>
-        <button type="button" className="btn btn-icon" disabled={undoStack.length === 0} onClick={handleUndo} title="Undo (Ctrl+Z)"><Undo2 size={14} /></button>
-        <button type="button" className="btn btn-icon" disabled={redoStack.length === 0} onClick={handleRedo} title="Redo (Ctrl+Y)"><Redo2 size={14} /></button>
-
-        <span className="office-sep" />
-
-        <button type="button" className="btn" onClick={() => addElement("text")}><Type size={14} /> {t("Chữ", "Text")}</button>
-        <button type="button" className="btn" onClick={() => addElement("shape", "rounded")}><Square size={14} /> {t("Khung", "Box")}</button>
-        <button type="button" className="btn" onClick={() => addElement("shape", "circle")}><Circle size={14} /> {t("Tròn", "Circle")}</button>
-        <button type="button" className="btn" onClick={() => addElement("stat", "rounded")}>KPI</button>
-        <button type="button" className="btn" onClick={addImage}><ImagePlus size={14} /> {t("Ảnh", "Image")}</button>
-        <div style={{ position: "relative" }}>
-          <button type="button" className={`btn ${iconMenuOpen ? "active" : ""}`} onClick={() => setIconMenuOpen((v) => !v)}><Smile size={14} /> Icon</button>
-          {iconMenuOpen && (
-            <div style={{ position: "absolute", top: "100%", left: 0, zIndex: 50, marginTop: 4, background: "var(--bg-surface)", border: "1px solid var(--border)", borderRadius: 8, padding: 8, display: "grid", gridTemplateColumns: "repeat(5, 34px)", gap: 4, boxShadow: "0 10px 24px rgba(0,0,0,0.2)" }}>
-              {QUICK_ICONS.map((ic) => (
-                <button key={ic} type="button" className="btn btn-icon" style={{ fontSize: 18 }} onClick={() => { addElement("text", "rect", ic, 44); setIconMenuOpen(false); }}>{ic}</button>
-              ))}
+      <div className="ribbon-shell no-print">
+        {/* ROW 1: Unified Ribbon Tab Bar */}
+        <div className="ribbon-tabbar">
+          <div className="ribbon-tabs-left">
+            {/* File Dropdown */}
+            <div style={{ position: "relative" }}>
+              <button
+                type="button"
+                className="ribbon-file-btn"
+                onClick={() => { setFileMenuOpen((v) => !v); setEditMenuOpen(false); setHistoryOpen(false); }}
+              >
+                <Menu size={13} /> {t("Tệp", "File")}
+              </button>
+              {fileMenuOpen && (
+                <div
+                  style={{
+                    position: "absolute", top: "100%", left: 0, zIndex: 90, marginTop: 4, minWidth: 225,
+                    background: "var(--bg-surface)", border: "1px solid var(--border)", borderRadius: 8,
+                    padding: 5, display: "flex", flexDirection: "column", gap: 2, boxShadow: "0 12px 28px rgba(0,0,0,0.22)",
+                  }}
+                  onMouseLeave={() => setFileMenuOpen(false)}
+                >
+                  <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setFileMenuOpen(false); commitDeck(createBlankDeck(lang), t("Đã tạo bài trình chiếu mới", "Created new presentation")); setSlideIdx(0); setSelectedElId(null); }}><FilePlus2 size={13} /> {t("Bài trình chiếu mới", "New Presentation")}</button>
+                  <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setFileMenuOpen(false); handleOpen(); }}><FolderOpen size={13} /> {t("Mở Trình chiếu (.pptx / .roslide)...", "Open (.pptx / .roslide)...")}</button>
+                  <button type="button" className="btn" style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setFileMenuOpen(false); handleSave(); }}>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Save size={13} /> {t("Lưu", "Save")}</span>
+                    <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+S</span>
+                  </button>
+                  <div style={{ height: 1, background: "var(--border)", margin: "3px 0" }} />
+                  <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setFileMenuOpen(false); handleSaveAs("pptx"); }}><FileDown size={13} /> {t("Xuất sang .pptx", "Export .pptx")}</button>
+                  <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setFileMenuOpen(false); handleSaveAs("html"); }}><FileDown size={13} /> {t("Xuất trang web HTML", "Export HTML")}</button>
+                  <div style={{ height: 1, background: "var(--border)", margin: "3px 0" }} />
+                  <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setFileMenuOpen(false); window.print(); }}><Printer size={13} /> {t("In / Xuất PDF", "Print / Export PDF")}</button>
+                </div>
+              )}
             </div>
-          )}
+
+            {/* Edit Dropdown */}
+            <div style={{ position: "relative" }}>
+              <button
+                type="button"
+                className={`ribbon-tab-btn ${editMenuOpen ? "active" : ""}`}
+                onClick={() => { setEditMenuOpen((v) => !v); setFileMenuOpen(false); setHistoryOpen(false); }}
+              >
+                {t("Chỉnh sửa ▾", "Edit ▾")}
+              </button>
+              {editMenuOpen && (
+                <div
+                  style={{
+                    position: "absolute", top: "100%", left: 0, zIndex: 90, marginTop: 4, minWidth: 230,
+                    background: "var(--bg-surface)", border: "1px solid var(--border)", borderRadius: 8,
+                    padding: 5, display: "flex", flexDirection: "column", gap: 2, boxShadow: "0 12px 28px rgba(0,0,0,0.22)",
+                  }}
+                  onMouseLeave={() => setEditMenuOpen(false)}
+                >
+                  <button type="button" className="btn" disabled={undoStack.length === 0} style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); handleUndo(); }}>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Undo2 size={13} /> {t("Hoàn tác", "Undo")}</span>
+                    <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+Z</span>
+                  </button>
+                  <button type="button" className="btn" disabled={redoStack.length === 0} style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); handleRedo(); }}>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Redo2 size={13} /> {t("Phục hồi", "Redo")}</span>
+                    <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+Y</span>
+                  </button>
+                  <button type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); setHistoryOpen((v) => !v); }}>
+                    <History size={13} /> {t("Lịch sử chỉnh sửa", "Edit History")} ({editHistory.length})
+                  </button>
+                  <div style={{ height: 1, background: "var(--border)", margin: "3px 0" }} />
+                  <button type="button" className="btn" disabled={!selectedEl} style={{ justifyContent: "space-between", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); if (selectedEl) duplicateElement(selectedEl); }}>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Copy size={13} /> {t("Nhân đôi khối", "Duplicate")}</span>
+                    <span style={{ opacity: 0.6, fontSize: 11 }}>Ctrl+D</span>
+                  </button>
+                  <button type="button" className="btn" disabled={!selectedEl} style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => { setEditMenuOpen(false); if (selectedEl) updateElement(selectedEl.id, { locked: !selectedEl.locked }, true); }}>
+                    {selectedEl?.locked ? <Unlock size={13} /> : <Lock size={13} />} {selectedEl?.locked ? t("Mở khóa vị trí", "Unlock Element") : t("Khóa vị trí khối", "Lock Element")}
+                  </button>
+                  <button type="button" className="btn" disabled={!selectedEl} style={{ justifyContent: "space-between", fontSize: 12, color: "var(--danger)" }} onClick={() => { setEditMenuOpen(false); if (selectedEl) { updateCurrentSlide((s) => ({ ...s, elements: s.elements.filter((x) => x.id !== selectedEl.id) }), true); setSelectedElId(null); } }}>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Trash2 size={13} /> {t("Xóa khối đang chọn", "Delete Element")}</span>
+                    <span style={{ opacity: 0.6, fontSize: 11 }}>Del</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {(
+              [
+                ["home", t("Trang chủ", "Home")],
+                ["insert", t("Chèn & Đồ họa", "Insert & Graphics")],
+                ["design", t("Thiết kế & Mẫu", "Design & Templates")],
+                ["animate", t("Hiệu ứng", "Animations")],
+                ["present", t("Trình chiếu", "Slideshow")],
+                ["view", t("Xem", "View")],
+                ["scripts", t("Script & AI", "Scripts & AI")],
+                ["help", t("Trợ giúp", "Help")],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={`ribbon-tab-btn ${ribbonTab === id && !ribbonCollapsed ? "active" : ""}`}
+                onClick={() => { setRibbonTab(id); setRibbonCollapsed(false); }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {/* Quick Access Right */}
+          <div className="ribbon-quick-right">
+            <button type="button" className="btn btn-icon" disabled={undoStack.length === 0} onClick={handleUndo} title="Undo (Ctrl+Z)"><Undo2 size={13} /></button>
+            <button type="button" className="btn btn-icon" disabled={redoStack.length === 0} onClick={handleRedo} title="Redo (Ctrl+Y)"><Redo2 size={13} /></button>
+            <div style={{ position: "relative" }}>
+              <button type="button" className={`btn btn-icon ${historyOpen ? "active" : ""}`} onClick={() => { setHistoryOpen((v) => !v); setFileMenuOpen(false); setEditMenuOpen(false); }} title={t(`Lịch sử chỉnh sửa (${editHistory.length})`, `History (${editHistory.length})`)}><History size={13} /></button>
+              {historyOpen && (
+                <div style={{ position: "absolute", top: "100%", right: 0, zIndex: 90, marginTop: 4, width: 270, maxHeight: 300, overflowY: "auto", background: "var(--bg-surface)", border: "1px solid var(--border)", borderRadius: 8, padding: 8, display: "flex", flexDirection: "column", gap: 6, boxShadow: "0 14px 32px rgba(0,0,0,0.24)" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, fontWeight: 700 }}>
+                    <span>{t("Lịch sử chỉnh sửa", "Edit History")} ({editHistory.length})</span>
+                    <button type="button" className="btn btn-icon" style={{ width: 22, height: 22 }} onClick={() => setHistoryOpen(false)}><X size={12} /></button>
+                  </div>
+                  {editHistory.length === 0 ? (
+                    <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{t("Chưa có mốc lịch sử nào.", "No history snapshots yet.")}</div>
+                  ) : (
+                    editHistory.map((item) => (
+                      <div key={item.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, padding: "5px 6px", borderRadius: 6, background: "var(--bg-surface-2)", fontSize: 11.5 }}>
+                        <div style={{ overflow: "hidden" }}>
+                          <div style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.label}</div>
+                          <div style={{ fontSize: 10.5, color: "var(--text-muted)" }}>{item.time}</div>
+                        </div>
+                        <button type="button" className="btn btn-primary" style={{ fontSize: 10.5, padding: "2px 7px", flexShrink: 0 }} onClick={() => { setDeck(structuredClone(item.deck)); setSlideIdx(0); setHistoryOpen(false); setDirty(true); }}>
+                          {t("Khôi phục", "Restore")}
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+            <button type="button" className="btn btn-primary" style={{ height: 24, fontSize: 11.5, padding: "0 8px" }} onClick={() => { setPresentStartIdx(0); setPresenting(true); }} title="F5"><Play size={12} /> F5</button>
+            <button type="button" className="btn btn-icon" onClick={() => setRibbonCollapsed((v) => !v)} title={ribbonCollapsed ? t("Mở rộng", "Expand") : t("Thu gọn", "Collapse")}>
+              {ribbonCollapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+            </button>
+          </div>
         </div>
 
-        <span className="office-sep" />
+        {/* ROW 2: Ribbon Tab Body */}
+        {!ribbonCollapsed && (
+          <div className="ribbon-body">
+            {ribbonTab === "home" && (
+              <>
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      <button type="button" className="btn btn-primary" style={{ height: 27, fontSize: 12 }} onClick={addBlankSlide}><FilePlus2 size={13} /> + Slide</button>
+                      <div style={{ position: "relative" }}>
+                        <button type="button" className={`ribbon-btn-sm ${layoutMenuOpen ? "active" : ""}`} onClick={() => setLayoutMenuOpen((v) => !v)}>
+                          {t("Bố cục ▾", "Layout ▾")}
+                        </button>
+                        {layoutMenuOpen && (
+                          <div style={{ position: "absolute", top: "100%", left: 0, zIndex: 85, marginTop: 4, minWidth: 205, background: "var(--bg-surface)", border: "1px solid var(--border)", borderRadius: 8, padding: 5, display: "flex", flexDirection: "column", gap: 3, boxShadow: "0 12px 28px rgba(0,0,0,0.22)" }} onMouseLeave={() => setLayoutMenuOpen(false)}>
+                            {SLIDE_LAYOUTS.map((lay) => (
+                              <button key={lay.id} type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: 12 }} onClick={() => addSlideFromLayout(lay)}>
+                                <LayoutTemplate size={12} /> {lang === "en" ? lay.nameEn : lay.nameVi}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="ribbon-row">
+                      <button type="button" className="ribbon-btn-sm" onClick={() => setTplOpen(true)}><LayoutTemplate size={12} /> {t("100 Mẫu", "100 Templates")}</button>
+                      <button type="button" className="ribbon-btn-sm" onClick={handleSave}><Save size={12} /> {t("Lưu", "Save")}</button>
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Trang trình chiếu", "Slides")}</div>
+                </div>
 
-        <button type="button" className="btn" onClick={() => setAnimNonce((n) => n + 1)}><Play size={13} /> FX</button>
-        <button type="button" className="btn" onClick={() => setTplOpen(true)}><LayoutTemplate size={14} /> {t("100 Mẫu", "100 Tpl")}</button>
-        <button type="button" className={`btn ${macroOpen ? "btn-primary" : ""}`} onClick={() => { setMacroOpen((v) => !v); setAiOpen(false); }}><Code2 size={14} /> Script</button>
-        <button type="button" className={`btn ${aiOpen ? "btn-primary" : ""}`} onClick={() => { setAiOpen((v) => !v); setMacroOpen(false); }}><Sparkles size={14} /> AI</button>
-        <button type="button" className="btn btn-primary" onClick={() => { setPresentStartIdx(0); setPresenting(true); }} title={t("Trình chiếu từ Slide 1 (F5)", "Present from Slide 1 (F5)")}><Play size={14} /> F5</button>
-        <button type="button" className="btn" onClick={() => { setPresentStartIdx(slideIdx); setPresenting(true); }} title={t("Trình chiếu từ Slide hiện tại (Shift+F5)", "Present from current slide (Shift+F5)")}><Play size={12} /> {t("Từ trang này", "Current")}</button>
-        {selectedEl && (
-          <>
-            <span className="office-sep" />
-            <button type="button" className="btn btn-icon" onClick={() => duplicateElement(selectedEl)} title={t("Nhân đôi đối tượng (Ctrl+D)", "Duplicate (Ctrl+D)")}><Copy size={13} /></button>
-            <button type="button" className="btn btn-icon" onClick={() => bringLayer(1)} title={t("Đưa lên trên", "Bring Forward")}><Layers size={13} /><ArrowUp size={10} /></button>
-            <button type="button" className="btn btn-icon" onClick={() => bringLayer(-1)} title={t("Đưa xuống dưới", "Send Backward")}><Layers size={13} /><ArrowDown size={10} /></button>
-            <button type="button" className="btn btn-icon" style={{ color: "var(--danger)" }} onClick={() => { updateCurrentSlide((s) => ({ ...s, elements: s.elements.filter((x) => x.id !== selectedEl.id) }), true); setSelectedElId(null); }} title={t("Xóa đối tượng (Del)", "Delete (Del)")}><Trash2 size={13} /></button>
-          </>
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      <button type="button" className="ribbon-btn-sm" onClick={() => addElement("text")}><Type size={12} /> {t("Hộp chữ", "Text")}</button>
+                      <button type="button" className="ribbon-btn-sm" onClick={() => addElement("shape", "rounded")}><Square size={12} /> {t("Khung", "Box")}</button>
+                      <button type="button" className="ribbon-btn-sm" onClick={() => addElement("shape", "circle")}><Circle size={12} /> {t("Tròn", "Circle")}</button>
+                    </div>
+                    <div className="ribbon-row">
+                      <button type="button" className="ribbon-btn-sm" onClick={addImage}><ImagePlus size={12} /> {t("Chèn ảnh", "Image")}</button>
+                      <button type="button" className="ribbon-btn-sm" onClick={() => addElement("stat", "rounded")}>KPI</button>
+                      <div style={{ position: "relative" }}>
+                        <button type="button" className={`ribbon-btn-sm ${iconMenuOpen ? "active" : ""}`} onClick={() => setIconMenuOpen((v) => !v)}><Smile size={12} /> Icon</button>
+                        {iconMenuOpen && (
+                          <div style={{ position: "absolute", top: "100%", left: 0, zIndex: 85, marginTop: 4, background: "var(--bg-surface)", border: "1px solid var(--border)", borderRadius: 8, padding: 8, display: "grid", gridTemplateColumns: "repeat(5, 34px)", gap: 4, boxShadow: "0 10px 24px rgba(0,0,0,0.2)" }}>
+                            {QUICK_ICONS.map((ic) => (
+                              <button key={ic} type="button" className="btn btn-icon" style={{ fontSize: 18 }} onClick={() => { addElement("text", "rect", ic, 44); setIconMenuOpen(false); }}>{ic}</button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Chèn nhanh", "Quick Insert")}</div>
+                </div>
+
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      <button type="button" className={`btn btn-icon ${selectedEl?.bold ? "active" : ""}`} disabled={!selectedEl} onClick={() => selectedEl && updateElement(selectedEl.id, { bold: !selectedEl.bold }, true)} title="Bold"><Bold size={13} /></button>
+                      <button type="button" className={`btn btn-icon ${selectedEl?.italic ? "active" : ""}`} disabled={!selectedEl} onClick={() => selectedEl && updateElement(selectedEl.id, { italic: !selectedEl.italic }, true)} title="Italic"><Italic size={13} /></button>
+                      <button type="button" className={`btn btn-icon ${selectedEl?.underline ? "active" : ""}`} disabled={!selectedEl} onClick={() => selectedEl && updateElement(selectedEl.id, { underline: !selectedEl.underline }, true)} title="Underline"><Underline size={13} /></button>
+                      <button type="button" className={`btn btn-icon ${selectedEl?.shadow ? "active" : ""}`} disabled={!selectedEl} onClick={() => selectedEl && updateElement(selectedEl.id, { shadow: !selectedEl.shadow }, true)} title={t("Bật/tắt đổ bóng khối", "Toggle drop shadow")}>☁</button>
+                      <button type="button" className={`btn btn-icon ${selectedEl?.locked ? "active" : ""}`} disabled={!selectedEl} onClick={() => selectedEl && updateElement(selectedEl.id, { locked: !selectedEl.locked }, true)} title={t("Khóa/Mở khóa khối", "Lock / Unlock")}>
+                        {selectedEl?.locked ? <Lock size={13} /> : <Unlock size={13} />}
+                      </button>
+                    </div>
+                    <div className="ribbon-row">
+                      <button type="button" className="btn btn-icon" disabled={!selectedEl} onClick={() => selectedEl && duplicateElement(selectedEl)} title={t("Nhân đôi (Ctrl+D)", "Duplicate (Ctrl+D)")}><Copy size={13} /></button>
+                      <button type="button" className="btn btn-icon" disabled={!selectedEl} onClick={() => bringLayer(1)} title={t("Đưa lên trên", "Bring Forward")}><Layers size={13} /><ArrowUp size={10} /></button>
+                      <button type="button" className="btn btn-icon" disabled={!selectedEl} onClick={() => bringLayer(-1)} title={t("Đưa xuống dưới", "Send Backward")}><Layers size={13} /><ArrowDown size={10} /></button>
+                      <button type="button" className="btn btn-icon" disabled={!selectedEl} style={{ color: "var(--danger)" }} onClick={() => { if (selectedEl) { updateCurrentSlide((s) => ({ ...s, elements: s.elements.filter((x) => x.id !== selectedEl.id) }), true); setSelectedElId(null); } }} title={t("Xóa khối (Del)", "Delete (Del)")}><Trash2 size={13} /></button>
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Sắp xếp & Lớp", "Arrange & Layer")}</div>
+                </div>
+              </>
+            )}
+
+            {ribbonTab === "insert" && (
+              <>
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      <button type="button" className="ribbon-btn-sm" onClick={() => addElement("text")}><Type size={12} /> {t("Hộp chữ", "Text")}</button>
+                      <button type="button" className="ribbon-btn-sm" onClick={addImage}><ImagePlus size={12} /> {t("Ảnh từ máy", "Image")}</button>
+                      <button type="button" className="ribbon-btn-sm" onClick={() => addElement("shape", "rounded")}><Square size={12} /> {t("Khung bo góc", "Rounded")}</button>
+                    </div>
+                    <div className="ribbon-row">
+                      <button type="button" className="ribbon-btn-sm" onClick={() => addElement("shape", "circle")}><Circle size={12} /> {t("Hình tròn", "Circle")}</button>
+                      <button type="button" className="ribbon-btn-sm" onClick={() => addElement("shape", "pill", t("Nhãn nổi bật", "Badge Pill"), 16)}>{t("Thẻ Pill", "Pill Badge")}</button>
+                      <button type="button" className="ribbon-btn-sm" onClick={() => addElement("stat", "rounded")}>KPI</button>
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Hình khối & Đồ họa", "Shapes & Graphics")}</div>
+                </div>
+
+                <div className="ribbon-group" style={{ flex: 1 }}>
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row" style={{ flexWrap: "wrap", gap: 5 }}>
+                      {LESSON_BLOCKS.map((blk) => (
+                        <button key={blk.id} type="button" className="ribbon-btn-sm" onClick={() => insertLessonBlock(blk)}>
+                          + {lang === "en" ? blk.nameEn : blk.nameVi}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("5 Khối Bài giảng & Thiết kế chèn 1-chạm (Giáo viên / Diễn giả)", "5 One-Click Lesson & Diagram Blocks (Teachers / Designers)")}</div>
+                </div>
+              </>
+            )}
+
+            {ribbonTab === "design" && (
+              <>
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row" style={{ flexWrap: "wrap", gap: 5 }}>
+                      {DESIGN_THEMES.map((th) => (
+                        <button key={th.id} type="button" className="ribbon-btn-sm" onClick={() => applyDesignTheme(th)}>
+                          <span style={{ width: 10, height: 10, borderRadius: "50%", background: th.swatch, display: "inline-block" }} />
+                          <span>{lang === "en" ? th.nameEn : th.nameVi}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label"><Palette size={10} style={{ verticalAlign: "middle" }} /> {t("6 Bảng Phối màu 1-chạm (Áp dụng toàn bộ bài)", "6 One-Click Color Themes (Entire Deck)")}</div>
+                </div>
+
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      <button type="button" className="btn btn-primary" style={{ height: 28, fontSize: 12 }} onClick={() => setTplOpen(true)}>
+                        <LayoutTemplate size={14} /> {t("Thư viện 100 Mẫu Thiết kế", "100 Design Templates")}
+                      </button>
+                    </div>
+                    <div className="ribbon-row">
+                      {SLIDE_LAYOUTS.slice(0, 4).map((lay) => (
+                        <button key={lay.id} type="button" className="ribbon-btn-sm" onClick={() => addSlideFromLayout(lay)}>
+                          + {lang === "en" ? lay.nameEn : lay.nameVi}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Mẫu & Bố cục Slide", "Templates & Layouts")}</div>
+                </div>
+              </>
+            )}
+
+            {ribbonTab === "animate" && (
+              <>
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      <button type="button" className="btn btn-primary" style={{ height: 28, fontSize: 12 }} onClick={() => setAnimNonce((n) => n + 1)}><Play size={13} /> {t("Xem thử hiệu ứng (FX)", "Preview FX")}</button>
+                      <button type="button" className="ribbon-btn-sm" onClick={applyBgAndTransitionToAll}>{t("Áp dụng chuyển cảnh cho cả bài", "Apply Transition to All")}</button>
+                    </div>
+                    <div className="ribbon-row">
+                      {TRANSITIONS.slice(0, 6).map((tr) => (
+                        <button
+                          key={tr.id}
+                          type="button"
+                          className={`ribbon-btn-sm ${slide.transition === tr.id ? "active" : ""}`}
+                          onClick={() => { updateCurrentSlide((s) => ({ ...s, transition: tr.id }), true); setAnimNonce((n) => n + 1); }}
+                        >
+                          {lang === "en" ? tr.en : tr.vi.split(" (")[0]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Chuyển cảnh & Hiệu ứng khối", "Transitions & Animations")}</div>
+                </div>
+              </>
+            )}
+
+            {ribbonTab === "present" && (
+              <>
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      <button type="button" className="btn btn-primary" style={{ height: 28, fontSize: 12 }} onClick={() => { setPresentStartIdx(0); setPresenting(true); }}><Play size={14} /> {t("Trình chiếu từ đầu (F5)", "From Beginning (F5)")}</button>
+                      <button type="button" className="btn" style={{ height: 28, fontSize: 12 }} onClick={() => { setPresentStartIdx(slideIdx); setPresenting(true); }}><Play size={13} /> {t("Từ trang hiện tại (Shift+F5)", "From Current (Shift+F5)")}</button>
+                    </div>
+                    <div className="ribbon-row">
+                      <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+                        {t("Trong khi chiếu: L = Laser đỏ • P = Bút vẽ bảng • N = Ghi chú • B/W = Màn hình đen/trắng", "While presenting: L = Laser • P = Draw Pen • N = Notes • B/W = Black/White")}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Điều khiển Trình chiếu Lớp học & Hội thảo", "Classroom & Conference Slideshow")}</div>
+                </div>
+              </>
+            )}
+
+            {ribbonTab === "view" && (
+              <>
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      <button type="button" className={`ribbon-btn-sm ${showGrid ? "active" : ""}`} onClick={() => setShowGrid((v) => !v)}><Grid3X3 size={12} /> {t("Lưới 12 cột", "12-Col Grid")}</button>
+                      <button type="button" className={`ribbon-btn-sm ${showThirds ? "active" : ""}`} onClick={() => setShowThirds((v) => !v)}>{t("Tỷ lệ 1/3 (Rule of 3rds)", "Rule of Thirds")}</button>
+                    </div>
+                    <div className="ribbon-row">
+                      <button type="button" className={`ribbon-btn-sm ${showNotesBar ? "active" : ""}`} onClick={() => setShowNotesBar((v) => !v)}>{t("Hiện ghi chú diễn giả", "Speaker Notes")}</button>
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Lưới Thiết kế & Hiển thị", "Design Guides & View")}</div>
+                </div>
+
+                <div className="ribbon-group">
+                  <div className="ribbon-group-content">
+                    <div className="ribbon-row">
+                      <button type="button" className="ribbon-btn-sm" onClick={() => setCanvasZoom((z) => Math.max(60, z - 10))}>−</button>
+                      <button type="button" className="ribbon-btn-sm" onClick={() => setCanvasZoom(100)}>{canvasZoom}%</button>
+                      <button type="button" className="ribbon-btn-sm" onClick={() => setCanvasZoom((z) => Math.min(140, z + 10))}>+</button>
+                    </div>
+                    <div className="ribbon-row">
+                      <button type="button" className="ribbon-btn-sm" onClick={() => adjustMenuFontSize(-1)} title={t("Giảm cỡ chữ Menu", "Smaller Menu Font")}>A−</button>
+                      <span style={{ fontSize: 11, color: "var(--text-muted)", minWidth: 32, textAlign: "center" }}>{uiTypo.fontSizePx}px</span>
+                      <button type="button" className="ribbon-btn-sm" onClick={() => adjustMenuFontSize(1)} title={t("Tăng cỡ chữ Menu", "Larger Menu Font")}>A+</button>
+                    </div>
+                  </div>
+                  <div className="ribbon-group-label">{t("Thu phóng & Cỡ Menu", "Zoom & Menu Font")}</div>
+                </div>
+              </>
+            )}
+
+            {ribbonTab === "scripts" && (
+              <div className="ribbon-group">
+                <div className="ribbon-group-content">
+                  <div className="ribbon-row">
+                    <button type="button" className={`btn ${macroOpen ? "btn-primary" : ""}`} style={{ height: 28, fontSize: 12 }} onClick={() => { setMacroOpen((v) => !v); setAiOpen(false); }}><Code2 size={14} /> {t("Trình Script tự động", "Slide Scripts")}</button>
+                    <button type="button" className={`btn ${aiOpen ? "btn-primary" : ""}`} style={{ height: 28, fontSize: 12 }} onClick={() => { setAiOpen((v) => !v); setMacroOpen(false); }}><Sparkles size={14} /> {t("Trợ lý AI tạo Slide", "Slide AI Assistant")}</button>
+                  </div>
+                </div>
+                <div className="ribbon-group-label">{t("Tự động hóa & AI", "Automation & AI")}</div>
+              </div>
+            )}
+
+            {ribbonTab === "help" && (
+              <div className="ribbon-group">
+                <div className="ribbon-group-content">
+                  <div className="ribbon-row">
+                    <button type="button" className="btn" style={{ height: 28, fontSize: 12 }} onClick={() => { setHelpTab("guide"); setHelpOpen(true); }}><BookOpen size={14} /> {t("Hướng dẫn sử dụng", "User Guide")}</button>
+                    <button type="button" className="btn" style={{ height: 28, fontSize: 12 }} onClick={() => { setHelpTab("shortcuts"); setHelpOpen(true); }}><HelpCircle size={14} /> {t("Phím tắt", "Shortcuts")}</button>
+                    <button type="button" className="btn" style={{ height: 28, fontSize: 12 }} onClick={() => { setHelpTab("about"); setHelpOpen(true); }}>{t("Giới thiệu & Cập nhật", "About & Updates")}</button>
+                  </div>
+                </div>
+                <div className="ribbon-group-label">{t("Hỗ trợ MrOffice Pro", "MrOffice Pro Help")}</div>
+              </div>
+            )}
+          </div>
         )}
       </div>
 
@@ -693,9 +1129,28 @@ export function SlideModule({
               className="slide-canvas"
               style={{
                 background: slide.background,
+                transform: canvasZoom !== 100 ? `scale(${canvasZoom / 100})` : undefined,
+                transformOrigin: "center center",
                 animation: animNonce > 0 && slide.transition !== "none" ? `tr-${slide.transition} ${slide.transition_duration || 0.45}s ease both` : undefined,
               }}
             >
+              {/* Designer 12-Column Grid */}
+              {showGrid && (
+                <div style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 90, display: "grid", gridTemplateColumns: "repeat(12, 1fr)", gap: 8, padding: "0 4%" }}>
+                  {Array.from({ length: 12 }).map((_, i) => (
+                    <div key={i} style={{ background: "rgba(37, 99, 235, 0.08)", borderLeft: "1px dashed rgba(37,99,235,0.22)", borderRight: "1px dashed rgba(37,99,235,0.22)" }} />
+                  ))}
+                </div>
+              )}
+              {/* Rule of Thirds Composition Guide */}
+              {showThirds && (
+                <div style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 91 }}>
+                  <div style={{ position: "absolute", left: "33.33%", top: 0, bottom: 0, width: 1, borderLeft: "1px dashed rgba(239,68,68,0.55)" }} />
+                  <div style={{ position: "absolute", left: "66.66%", top: 0, bottom: 0, width: 1, borderLeft: "1px dashed rgba(239,68,68,0.55)" }} />
+                  <div style={{ position: "absolute", top: "33.33%", left: 0, right: 0, height: 1, borderTop: "1px dashed rgba(239,68,68,0.55)" }} />
+                  <div style={{ position: "absolute", top: "66.66%", left: 0, right: 0, height: 1, borderTop: "1px dashed rgba(239,68,68,0.55)" }} />
+                </div>
+              )}
               {/* Smart Snap Guides */}
               {snapGuide.x && <div style={{ position: "absolute", left: "50%", top: 0, bottom: 0, width: 1, background: "#ef4444", pointerEvents: "none", zIndex: 99 }} />}
               {snapGuide.y && <div style={{ position: "absolute", top: "50%", left: 0, right: 0, height: 1, background: "#ef4444", pointerEvents: "none", zIndex: 99 }} />}
@@ -711,7 +1166,7 @@ export function SlideModule({
                     onClick={(e) => { e.stopPropagation(); setSelectedElId(el.id); }}
                     onDoubleClick={(e) => {
                       e.stopPropagation();
-                      if (el.type !== "image") {
+                      if (el.type !== "image" && !el.locked) {
                         pushUndoSnapshot();
                         setSelectedElId(el.id);
                         setEditingElId(el.id);
@@ -726,6 +1181,8 @@ export function SlideModule({
                       border: el.border_color ? `2px solid ${el.border_color}` : undefined,
                       borderRadius: el.shape === "circle" ? "50%" : el.shape === "pill" ? 999 : el.border_radius ?? 0,
                       opacity: el.opacity ?? 1,
+                      transform: el.rotation ? `rotate(${el.rotation}deg)` : undefined,
+                      boxShadow: el.shadow ? "0 10px 24px rgba(15, 23, 42, 0.18)" : undefined,
                       animation: animNonce > 0 && el.animation !== "none" ? `anim-${el.animation} ${el.anim_duration || 0.55}s ease ${el.anim_delay || 0}s both` : undefined,
                     }}
                   >
@@ -753,10 +1210,12 @@ export function SlideModule({
             </div>
           </div>
 
-          <div className="notes-bar no-print">
-            <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-muted)" }}>{t("Ghi chú diễn giả (Speaker Notes)", "Speaker Notes")}</div>
-            <textarea className="input-field" style={{ flex: 1, resize: "none", fontSize: 12 }} placeholder={t("Nhập lời thuyết trình cho slide này...", "Enter speaker notes...")} value={slide.notes} onFocus={() => pushUndoSnapshot()} onChange={(e) => updateCurrentSlide((s) => ({ ...s, notes: e.target.value }))} />
-          </div>
+          {showNotesBar && (
+            <div className="notes-bar no-print">
+              <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-muted)" }}>{t("Ghi chú diễn giả (Speaker Notes)", "Speaker Notes")}</div>
+              <textarea className="input-field" style={{ flex: 1, resize: "none", fontSize: 12 }} placeholder={t("Nhập lời thuyết trình cho slide này...", "Enter speaker notes...")} value={slide.notes} onFocus={() => pushUndoSnapshot()} onChange={(e) => updateCurrentSlide((s) => ({ ...s, notes: e.target.value }))} />
+            </div>
+          )}
         </div>
 
         {macroOpen ? (
@@ -851,6 +1310,18 @@ export function SlideModule({
                     <span>{t("Độ mờ", "Opacity")} ({Math.round((selectedEl.opacity ?? 1) * 100)}%)</span>
                     <input type="range" min={10} max={100} value={Math.round((selectedEl.opacity ?? 1) * 100)} onMouseDown={() => pushUndoSnapshot()} onChange={(e) => updateElement(selectedEl.id, { opacity: Number(e.target.value) / 100 }, false)} />
                   </label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                    <span>{t("Xoay góc", "Rotate")} ({selectedEl.rotation ?? 0}°)</span>
+                    <input type="range" min={-180} max={180} value={selectedEl.rotation ?? 0} onMouseDown={() => pushUndoSnapshot()} onChange={(e) => updateElement(selectedEl.id, { rotation: Number(e.target.value) }, false)} />
+                  </label>
+                  <div style={{ display: "flex", alignItems: "flex-end", gap: 4 }}>
+                    <button type="button" className={`btn ${selectedEl.shadow ? "active" : ""}`} style={{ flex: 1, fontSize: 11, padding: "4px 6px" }} onClick={() => updateElement(selectedEl.id, { shadow: !selectedEl.shadow }, true)}>
+                      {t("Đổ bóng", "Shadow")}
+                    </button>
+                    <button type="button" className={`btn ${selectedEl.locked ? "active" : ""}`} style={{ flex: 1, fontSize: 11, padding: "4px 6px" }} onClick={() => updateElement(selectedEl.id, { locked: !selectedEl.locked }, true)}>
+                      {selectedEl.locked ? t("Đã khóa", "Locked") : t("Khóa", "Lock")}
+                    </button>
+                  </div>
                 </div>
                 <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
                   <span>{t("Hiệu ứng xuất hiện:", "Animation:")}</span>
@@ -878,6 +1349,7 @@ export function SlideModule({
       </footer>
 
       <TemplateGalleryModal open={tplOpen} onSelect={applyTemplate} onClose={() => setTplOpen(false)} />
+      <HelpModal open={helpOpen} initialTab={helpTab} onClose={() => setHelpOpen(false)} />
       {presenting && <PresenterOverlay slides={deck.slides} startIndex={presentStartIdx} onExit={() => setPresenting(false)} />}
 
       {/* Dedicated Multi-Slide Print / PDF Deck (hidden on screen, printed 1 slide per 16:9 page) */}

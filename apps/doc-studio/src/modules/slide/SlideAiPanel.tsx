@@ -285,7 +285,7 @@ export function SlideAiPanel({
     >
       <div style={{ padding: "10px 12px", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center", fontWeight: 700 }}>
         <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-          <Sparkles size={15} color="var(--accent)" /> {t("Trợ lý AI PowerPoint", "AI Slide Assistant")}
+          <Sparkles size={15} color="var(--accent)" /> {t("Trợ lý AI Trình chiếu", "AI Slide Assistant")}
         </span>
         <div style={{ display: "flex", gap: 4 }}>
           <button type="button" className={`btn btn-icon ${showCfg ? "active" : ""}`} onClick={() => setShowCfg((v) => !v)}>

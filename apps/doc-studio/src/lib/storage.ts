@@ -1,8 +1,10 @@
 import { AppMode } from "./tauriApi";
 
-export type ThemeMode = "light" | "colorful" | "dark" | "black" | "sepia" | "ocean";
+export type ThemeMode = "light" | "colorful" | "dark" | "black" | "sepia" | "ocean" | "neumorphism" | "neumorphism_dark";
 
 export const THEME_OPTIONS: { id: ThemeMode; labelVi: string; labelEn: string; swatch: string }[] = [
+  { id: "neumorphism", labelVi: "Neumorphism Sáng", labelEn: "Neumorphism Light", swatch: "#e4ebf5" },
+  { id: "neumorphism_dark", labelVi: "Neumorphism Tối", labelEn: "Neumorphism Dark", swatch: "#252a34" },
   { id: "light", labelVi: "Sáng Chuẩn", labelEn: "Classic Light", swatch: "#f3f3f3" },
   { id: "colorful", labelVi: "Xanh Hiện Đại", labelEn: "Modern Blue", swatch: "#185abd" },
   { id: "dark", labelVi: "Xám Đậm", labelEn: "Dark Gray", swatch: "#323232" },
@@ -67,6 +69,11 @@ export function saveUiTypography(typo: UiTypography): void {
 
 export function loadTheme(): ThemeMode {
   try {
+    if (!localStorage.getItem("mroffice_neu_preview_v1")) {
+      localStorage.setItem("mroffice_neu_preview_v1", "1");
+      localStorage.setItem(THEME_KEY, "neumorphism");
+      return "neumorphism";
+    }
     const val = localStorage.getItem(THEME_KEY);
     if (
       val === "light" ||
@@ -74,7 +81,9 @@ export function loadTheme(): ThemeMode {
       val === "dark" ||
       val === "black" ||
       val === "sepia" ||
-      val === "ocean"
+      val === "ocean" ||
+      val === "neumorphism" ||
+      val === "neumorphism_dark"
     ) {
       return val;
     }
@@ -83,7 +92,7 @@ export function loadTheme(): ThemeMode {
   } catch {
     // ignore storage errors
   }
-  return "light";
+  return "neumorphism";
 }
 
 export function saveTheme(theme: ThemeMode): void {

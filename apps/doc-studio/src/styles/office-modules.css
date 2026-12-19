@@ -178,6 +178,37 @@
   border-bottom: 3px double var(--text-primary);
 }
 
+.sheet-table th.frozen-col,
+.sheet-table td.frozen-col {
+  position: sticky;
+  left: 44px;
+  z-index: 7;
+  background: var(--bg-surface);
+  box-shadow: 2px 0 0 var(--border);
+}
+
+.sheet-table thead th.frozen-col {
+  z-index: 16;
+  background: var(--bg-surface-2);
+}
+
+.sheet-table tbody tr.frozen-row td.frozen-col {
+  z-index: 14;
+}
+
+.sheet-table.hide-gridlines td {
+  border-color: transparent;
+}
+
+.cell-box.neg-red {
+  color: #dc2626 !important;
+}
+
+.cell-box.dup-highlight {
+  background: rgba(250, 204, 21, 0.34) !important;
+  color: #0f172a !important;
+}
+
 .sheet-table td:hover .cell-box:not(.selected):not(.active-cell) {
   background: rgba(37, 99, 235, 0.04);
 }

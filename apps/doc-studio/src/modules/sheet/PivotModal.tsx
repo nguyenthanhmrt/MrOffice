@@ -20,7 +20,7 @@ export function PivotModal({ open, sheet, onInsertPivotSheet, onClose }: PivotMo
 
   const headers = useMemo(() => {
     const out: Array<{ idx: number; label: string }> = [];
-    for (let c = 0; c < Math.min(sheet.cols, 26); c++) {
+    for (let c = 0; c < sheet.cols; c++) {
       const h = sheet.cells[cellKey(0, c)]?.display?.trim() || `${t("Cột", "Col")} ${colToLetter(c)}`;
       out.push({ idx: c, label: `${colToLetter(c)} — ${h}` });
     }
@@ -102,21 +102,46 @@ export function PivotModal({ open, sheet, onInsertPivotSheet, onClose }: PivotMo
                   <th style={{ textAlign: "left", padding: "8px 10px" }}>{t("Nhóm", "Group")}</th>
                   <th style={{ textAlign: "right", padding: "8px 10px" }}>{t("Số dòng", "Rows")}</th>
                   <th style={{ textAlign: "right", padding: "8px 10px" }}>{aggLabel}</th>
+                  <th style={{ textAlign: "right", padding: "8px 10px" }}>% {t("Tỷ trọng", "Share")}</th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => (
-                  <tr key={r.group} style={{ borderBottom: "1px solid var(--border)" }}>
-                    <td style={{ padding: "7px 10px", fontWeight: 600 }}>{r.group}</td>
-                    <td style={{ padding: "7px 10px", textAlign: "right" }}>{r.count}</td>
-                    <td style={{ padding: "7px 10px", textAlign: "right", fontWeight: 700, color: "var(--accent)" }}>
-                      {r.value.toLocaleString(locale, { maximumFractionDigits: 2 })}
-                    </td>
-                  </tr>
-                ))}
+                {(() => {
+                  const grandVal = rows.reduce((acc, x) => acc + x.value, 0);
+                  const grandCount = rows.reduce((acc, x) => acc + x.count, 0);
+                  return (
+                    <>
+                      {rows.map((r) => {
+                        const pct = grandVal !== 0 ? (r.value / grandVal) * 100 : 0;
+                        return (
+                          <tr key={r.group} style={{ borderBottom: "1px solid var(--border)" }}>
+                            <td style={{ padding: "7px 10px", fontWeight: 600 }}>{r.group}</td>
+                            <td style={{ padding: "7px 10px", textAlign: "right" }}>{r.count}</td>
+                            <td style={{ padding: "7px 10px", textAlign: "right", fontWeight: 700, color: "var(--accent)" }}>
+                              {r.value.toLocaleString(locale, { maximumFractionDigits: 2 })}
+                            </td>
+                            <td style={{ padding: "7px 10px", textAlign: "right", color: "var(--text-secondary)" }}>
+                              {pct.toFixed(1)}%
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {rows.length > 0 && (
+                        <tr style={{ background: "var(--bg-surface-2)", fontWeight: 800, borderTop: "2px solid var(--border)" }}>
+                          <td style={{ padding: "8px 10px" }}>{t("TỔNG CỘNG", "GRAND TOTAL")}</td>
+                          <td style={{ padding: "8px 10px", textAlign: "right" }}>{grandCount}</td>
+                          <td style={{ padding: "8px 10px", textAlign: "right", color: "var(--accent)" }}>
+                            {grandVal.toLocaleString(locale, { maximumFractionDigits: 2 })}
+                          </td>
+                          <td style={{ padding: "8px 10px", textAlign: "right" }}>100.0%</td>
+                        </tr>
+                      )}
+                    </>
+                  );
+                })()}
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={3} style={{ padding: 24, textAlign: "center", color: "var(--text-muted)" }}>
+                    <td colSpan={4} style={{ padding: 24, textAlign: "center", color: "var(--text-muted)" }}>
                       {t("Không có dữ liệu phù hợp để tổng hợp Pivot.", "No matching data to pivot.")}
                     </td>
                   </tr>

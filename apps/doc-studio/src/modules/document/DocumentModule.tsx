@@ -1512,9 +1512,9 @@ export function DocumentModule({
               className="btn"
               style={{ padding: "2px 8px", fontSize: 11.5 }}
               onClick={() => onConvertToSlides(activeTab.title, editor?.getHTML() || activeTab.html)}
-              title={t("Tự động chuyển tài liệu Word này thành bộ Slide PowerPoint", "Convert this Word document into a PowerPoint deck")}
+              title={t("Tự động chuyển tài liệu này thành bộ Trình chiếu", "Convert this document into a Slide deck")}
             >
-              → PowerPoint
+              → {t("Trình chiếu", "Slides")}
             </button>
           )}
         </div>

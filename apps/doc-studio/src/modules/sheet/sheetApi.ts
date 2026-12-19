@@ -11,7 +11,7 @@ export interface CellStyle {
   align?: "left" | "center" | "right" | null;
   bg?: string | null;
   color?: string | null;
-  num_format?: "general" | "currency_vnd" | "currency_usd" | "integer" | "percent" | "number" | "date_vn" | "datetime_vn" | "time_vn" | null;
+  num_format?: "general" | "currency_vnd" | "accounting_vnd" | "currency_usd" | "integer" | "percent" | "number" | "date_vn" | "datetime_vn" | "time_vn" | null;
 }
 
 export interface CellData {
@@ -28,6 +28,7 @@ export interface SheetData {
   col_widths: Record<number, number>;
   row_heights?: Record<number, number>;
   freeze_header: boolean;
+  freeze_col?: boolean;
   merges?: string[];
 }
 
@@ -89,7 +90,12 @@ export function parseSheetNumber(cell?: CellData | null): number {
   }
   const disp = (cell.display ?? "").trim();
   if (!disp || /[/:]/.test(disp)) return NaN;
-  if (fmt === "currency_vnd" || disp.includes("₫")) {
+  if (disp.startsWith("(") && disp.endsWith(")") && disp.length > 2) {
+    const inner = disp.slice(1, -1).replace(/[^\d.,-]/g, "").replace(/\./g, "").replace(",", ".");
+    const n = parseFloat(inner);
+    return Number.isFinite(n) ? -Math.abs(n) : NaN;
+  }
+  if (fmt === "currency_vnd" || fmt === "accounting_vnd" || disp.includes("₫")) {
     // Vietnamese currency uses '.' for thousands and ',' for decimals: "4.500.000 ₫" -> 4500000
     const normalized = disp.replace(/[^\d.,-]/g, "").replace(/\./g, "").replace(",", ".");
     const n = parseFloat(normalized);

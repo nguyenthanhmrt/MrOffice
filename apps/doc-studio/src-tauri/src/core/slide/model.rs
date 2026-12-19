@@ -35,6 +35,12 @@ pub struct SlideElement {
     pub border_radius: Option<f64>,
     #[serde(default)]
     pub opacity: Option<f64>,
+    #[serde(default)]
+    pub rotation: Option<f64>,
+    #[serde(default)]
+    pub shadow: Option<bool>,
+    #[serde(default)]
+    pub locked: Option<bool>,
     #[serde(default = "default_anim")]
     pub animation: String, // "none" | "fadeIn" | "flyLeft" | "flyRight" | "flyUp" | "zoomPop" | "bounce" | "rotateIn" | "pulse"
     #[serde(default)]

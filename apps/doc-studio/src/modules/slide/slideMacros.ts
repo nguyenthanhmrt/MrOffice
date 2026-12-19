@@ -209,14 +209,14 @@ deck.log("Đã chuyển các slide nội dung sang nền trắng tối giản.")
   {
     id: "ds-orange-brand",
     category: "design",
-    nameVi: "Đổi màu chủ đạo Cam PowerPoint",
-    nameEn: "Apply PowerPoint Orange Accent",
+    nameVi: "Đổi màu chủ đạo Cam Hiện Đại",
+    nameEn: "Apply Modern Orange Accent",
     descVi: "Cập nhật trang bìa & trang cuối sang gradient Cam rực rỡ.",
     descEn: "Updates cover and closing slides to vibrant orange gradient.",
     code: `const grad = "linear-gradient(135deg,#ea580c 0%,#f59e0b 100%)";
 if (deck.slides[0]) deck.slides[0].background = grad;
 if (deck.slides.length > 1) deck.slides[deck.slides.length - 1].background = grad;
-deck.log("Đã đổi màu chủ đạo Cam PowerPoint cho trang bìa & kết.");`,
+deck.log("Đã đổi màu chủ đạo Cam Hiện Đại cho trang bìa & kết.");`,
   },
   {
     id: "ds-emerald-brand",

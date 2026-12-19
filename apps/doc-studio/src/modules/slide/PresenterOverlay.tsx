@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, Crosshair, FileText, Layers, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Crosshair, Eraser, FileText, Layers, PenTool, X } from "lucide-react";
 import { SlideData } from "./slideApi";
 import { useT } from "../../lib/i18n";
 
@@ -16,6 +16,9 @@ export function PresenterOverlay({ slides, startIndex, onExit }: PresenterOverla
   const [revealCount, setRevealCount] = useState(999);
   const [laser, setLaser] = useState(false);
   const [laserPos, setLaserPos] = useState<{ x: number; y: number } | null>(null);
+  const [penMode, setPenMode] = useState(false);
+  const [strokes, setStrokes] = useState<Array<Array<{ x: number; y: number }>>>([]);
+  const [drawing, setDrawing] = useState(false);
   const [screenBlank, setScreenBlank] = useState<"none" | "black" | "white">("none");
   const [showNotes, setShowNotes] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -24,6 +27,7 @@ export function PresenterOverlay({ slides, startIndex, onExit }: PresenterOverla
 
   useEffect(() => {
     setRevealCount(stepMode ? 1 : 999);
+    setStrokes([]);
   }, [idx, stepMode]);
 
   useEffect(() => {
@@ -76,6 +80,14 @@ export function PresenterOverlay({ slides, startIndex, onExit }: PresenterOverla
       } else if (e.key.toLowerCase() === "l") {
         e.preventDefault();
         setLaser((v) => !v);
+        setPenMode(false);
+      } else if (e.key.toLowerCase() === "p") {
+        e.preventDefault();
+        setPenMode((v) => !v);
+        setLaser(false);
+      } else if (e.key.toLowerCase() === "c") {
+        e.preventDefault();
+        setStrokes([]);
       } else if (e.key.toLowerCase() === "n") {
         e.preventDefault();
         setShowNotes((v) => !v);
@@ -91,12 +103,25 @@ export function PresenterOverlay({ slides, startIndex, onExit }: PresenterOverla
   return (
     <div
       className="presenter-overlay"
-      style={{ cursor: laser ? "none" : "default" }}
+      style={{ cursor: laser ? "none" : penMode ? "crosshair" : "default" }}
+      onMouseDown={(e) => {
+        if (!penMode) return;
+        setDrawing(true);
+        setStrokes((prev) => [...prev, [{ x: e.clientX, y: e.clientY }]]);
+      }}
       onMouseMove={(e) => {
         if (laser) setLaserPos({ x: e.clientX, y: e.clientY });
+        if (penMode && drawing) {
+          setStrokes((prev) => {
+            if (prev.length === 0) return prev;
+            const last = prev[prev.length - 1];
+            return [...prev.slice(0, -1), [...last, { x: e.clientX, y: e.clientY }]];
+          });
+        }
       }}
-      onMouseLeave={() => setLaserPos(null)}
-      onClick={advance}
+      onMouseUp={() => setDrawing(false)}
+      onMouseLeave={() => { setLaserPos(null); setDrawing(false); }}
+      onClick={() => { if (!penMode) advance(); }}
     >
       <div
         key={`${slide.id}-${idx}`}
@@ -129,6 +154,8 @@ export function PresenterOverlay({ slides, startIndex, onExit }: PresenterOverla
               border: el.border_color ? `2px solid ${el.border_color}` : undefined,
               borderRadius: el.shape === "circle" ? "50%" : el.shape === "pill" ? 999 : el.border_radius ?? 0,
               opacity: el.opacity ?? 1,
+              transform: el.rotation ? `rotate(${el.rotation}deg)` : undefined,
+              boxShadow: el.shadow ? "0 10px 24px rgba(15, 23, 42, 0.22)" : undefined,
               cursor: "inherit",
               animation:
                 el.animation !== "none"
@@ -163,6 +190,23 @@ export function PresenterOverlay({ slides, startIndex, onExit }: PresenterOverla
         >
           {t("Bấm chuột hoặc nhấn B / W / Esc để tiếp tục trình chiếu", "Click or press B / W / Esc to resume presentation")}
         </div>
+      )}
+
+      {/* Freehand Classroom Drawing Overlay */}
+      {strokes.length > 0 && (
+        <svg style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", pointerEvents: "none", zIndex: 2550 }}>
+          {strokes.map((pts, i) => (
+            <polyline
+              key={i}
+              fill="none"
+              stroke="#ef4444"
+              strokeWidth={3.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              points={pts.map((p) => `${p.x},${p.y}`).join(" ")}
+            />
+          ))}
+        </svg>
       )}
 
       {/* Real Glowing Red Laser Pointer Dot */}
@@ -224,9 +268,17 @@ export function PresenterOverlay({ slides, startIndex, onExit }: PresenterOverla
         >
           <Layers size={14} />
         </button>
-        <button type="button" className={`btn btn-icon ${laser ? "btn-primary" : ""}`} style={{ borderColor: "transparent" }} onClick={() => setLaser((v) => !v)} title={t("Con trỏ Laser đỏ (Phím L)", "Red Laser Pointer (L)")}>
+        <button type="button" className={`btn btn-icon ${laser ? "btn-primary" : ""}`} style={{ borderColor: "transparent" }} onClick={() => { setLaser((v) => !v); setPenMode(false); }} title={t("Con trỏ Laser đỏ (Phím L)", "Red Laser Pointer (L)")}>
           <Crosshair size={14} />
         </button>
+        <button type="button" className={`btn btn-icon ${penMode ? "btn-primary" : ""}`} style={{ borderColor: "transparent" }} onClick={() => { setPenMode((v) => !v); setLaser(false); }} title={t("Bút vẽ bảng giảng bài (Phím P)", "Classroom Drawing Pen (P)")}>
+          <PenTool size={14} />
+        </button>
+        {strokes.length > 0 && (
+          <button type="button" className="btn btn-icon" style={{ borderColor: "transparent" }} onClick={() => setStrokes([])} title={t("Xóa nét vẽ (Phím C)", "Clear Drawing (C)")}>
+            <Eraser size={14} />
+          </button>
+        )}
         <button type="button" className={`btn btn-icon ${screenBlank === "black" ? "btn-primary" : ""}`} style={{ borderColor: "transparent", fontWeight: 800, fontSize: 11 }} onClick={() => setScreenBlank((s) => (s === "black" ? "none" : "black"))} title={t("Màn hình đen (Phím B)", "Black Screen (B)")}>
           B
         </button>

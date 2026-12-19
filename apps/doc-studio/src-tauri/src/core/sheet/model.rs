@@ -24,7 +24,7 @@ pub struct CellStyle {
     #[serde(default)]
     pub color: Option<String>, // "#RRGGBB"
     #[serde(default)]
-    pub num_format: Option<String>, // "general" | "currency_vnd" | "currency_usd" | "integer" | "percent" | "number" | "date_vn" | "datetime_vn" | "time_vn"
+    pub num_format: Option<String>, // "general" | "currency_vnd" | "accounting_vnd" | "currency_usd" | "integer" | "percent" | "number" | "date_vn" | "datetime_vn" | "time_vn"
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -49,6 +49,8 @@ pub struct SheetData {
     #[serde(default)]
     pub freeze_header: bool,
     #[serde(default)]
+    pub freeze_col: bool,
+    #[serde(default)]
     pub merges: Vec<String>, // e.g. ["A1:D1", "B2:B4"]
 }
 
@@ -62,6 +64,7 @@ impl SheetData {
             col_widths: HashMap::new(),
             row_heights: HashMap::new(),
             freeze_header: true,
+            freeze_col: false,
             merges: Vec::new(),
         }
     }

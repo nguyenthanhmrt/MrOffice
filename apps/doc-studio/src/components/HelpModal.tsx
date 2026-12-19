@@ -27,6 +27,9 @@ const SHORTCUTS: Array<{ keys: string; vi: string; en: string; scope: string }> 
   { keys: "Ctrl + ; / Ctrl + Shift + ;", vi: "Chèn ngày hôm nay / giờ hiện tại", en: "Insert today / current time", scope: "Bảng tính" },
   { keys: "F4 (khi gõ công thức)", vi: "Khóa địa chỉ tuyệt đối ($A$1)", en: "Toggle absolute reference ($A$1)", scope: "Bảng tính" },
   { keys: "Ctrl + D / Ctrl + R", vi: "Điền công thức xuống dưới / sang phải", en: "Fill Down / Fill Right", scope: "Bảng tính" },
+  { keys: "Ctrl + ~", vi: "Hiện / Ẩn toàn bộ công thức trên bảng tính", en: "Show / Hide all formulas", scope: "Bảng tính" },
+  { keys: "F5 / Shift + F5", vi: "Trình chiếu từ đầu / từ trang hiện tại", en: "Present from start / current slide", scope: "Trình chiếu" },
+  { keys: "L / P / C (khi chiếu)", vi: "Bật Laser đỏ / Bút vẽ giảng bài / Xóa nét vẽ", en: "Red Laser / Drawing Pen / Clear ink", scope: "Trình chiếu" },
 ];
 
 export function HelpModal({ open, initialTab = "guide", onClose }: HelpModalProps) {

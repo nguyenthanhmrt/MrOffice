@@ -246,7 +246,7 @@ export function StartScreen({
             <div style={{ color: "var(--accent)", fontWeight: 600 }}>
               {t("Phát triển bởi Nguyễn Thanh", "Developed by Nguyễn Thanh")}
             </div>
-            <div>v3.9.0 Pro</div>
+            <div>v4.0.0 Pro</div>
           </div>
         </div>
       </aside>
@@ -290,7 +290,7 @@ export function StartScreen({
                   </span>
                   <div style={{ fontWeight: 700, fontSize: 14.5 }}>{t("Bảng tính", "Spreadsheets")}</div>
                   <div style={{ fontSize: 11.5, color: "var(--text-muted)", lineHeight: 1.4 }}>
-                    {t(".xlsx • 99 hàm Kế toán & AI", ".xlsx • 99 functions & AI")}
+                    {t(".xlsx • 115 hàm, 6 mẫu KT & AI", ".xlsx • 115 functions, 6 templates")}
                   </div>
                 </button>
 
@@ -305,7 +305,7 @@ export function StartScreen({
                   </span>
                   <div style={{ fontWeight: 700, fontSize: 14.5 }}>{t("Trình chiếu", "Slides")}</div>
                   <div style={{ fontSize: 11.5, color: "var(--text-muted)", lineHeight: 1.4 }}>
-                    {t(".pptx • 100 mẫu & Hiệu ứng", ".pptx • 100 templates & FX")}
+                    {t(".pptx • 100 mẫu, 7 bố cục & FX", ".pptx • 100 templates & layouts")}
                   </div>
                 </button>
 
@@ -719,7 +719,7 @@ export function StartScreen({
                     {t("Cập nhật tự động qua GitHub Releases", "Auto-Update via GitHub Releases")}
                   </div>
                   <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                    {t("Phiên bản hiện tại: v3.9.0 Pro • Kho: nguyenthanhmrt/MrOffice", "Current version: v3.9.0 Pro • Repo: nguyenthanhmrt/MrOffice")}
+                    {t("Phiên bản hiện tại: v4.0.0 Pro • Kho: nguyenthanhmrt/MrOffice", "Current version: v4.0.0 Pro • Repo: nguyenthanhmrt/MrOffice")}
                   </div>
                 </div>
                 <div style={{ display: "flex", gap: 6 }}>

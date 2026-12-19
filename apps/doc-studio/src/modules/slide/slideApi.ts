@@ -44,6 +44,9 @@ export interface SlideElement {
   border_color?: string | null;
   border_radius?: number | null;
   opacity?: number | null;
+  rotation?: number | null;
+  shadow?: boolean | null;
+  locked?: boolean | null;
   animation: AnimationKind;
   anim_delay: number;
   anim_duration: number;

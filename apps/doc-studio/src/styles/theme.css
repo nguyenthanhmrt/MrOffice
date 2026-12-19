@@ -181,6 +181,304 @@
   --paper-shadow: 0 2px 12px rgba(2, 132, 199, 0.1);
 }
 
+/* ===== Theme 7: Neumorphism Light (Soft UI) ===== */
+[data-theme="neumorphism"] {
+  --bg-app: #e4ebf5;
+  --bg-surface: #e4ebf5;
+  --bg-surface-2: #dde5f0;
+  --bg-hover: #dce4f0;
+  --bg-active: #dce4f0;
+  --border: rgba(255, 255, 255, 0.65);
+  --text-primary: #2d3748;
+  --text-secondary: #4a5568;
+  --text-muted: #6b7a90;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-text: #ffffff;
+  --danger: #dc2626;
+  --warn-bg: #fef3c7;
+  --warn-text: #92400e;
+  --paper-bg: #ffffff;
+  --paper-shadow: 10px 10px 24px #c3ccd9, -10px -10px 24px #ffffff;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --neu-out: 4px 4px 9px #c3ccd9, -4px -4px 9px #ffffff;
+  --neu-out-sm: 3px 3px 6px #c5cedb, -3px -3px 6px #ffffff;
+  --neu-in: inset 3px 3px 6px #c3ccd9, inset -3px -3px 6px #ffffff;
+  --neu-in-sm: inset 2px 2px 5px #c5cedb, inset -2px -2px 5px #ffffff;
+  --neu-border: rgba(255, 255, 255, 0.55);
+  --neu-sep: rgba(163, 177, 198, 0.45);
+}
+
+/* ===== Theme 8: Neumorphism Dark (Soft UI Dark) ===== */
+[data-theme="neumorphism_dark"] {
+  --bg-app: #252a34;
+  --bg-surface: #252a34;
+  --bg-surface-2: #212630;
+  --bg-hover: #2b313d;
+  --bg-active: #20252e;
+  --border: rgba(255, 255, 255, 0.06);
+  --text-primary: #eef2f7;
+  --text-secondary: #c1cad8;
+  --text-muted: #8c98ab;
+  --accent: #60a5fa;
+  --accent-hover: #3b82f6;
+  --accent-text: #0f172a;
+  --danger: #f87171;
+  --warn-bg: #3b2d12;
+  --warn-text: #fde047;
+  --paper-bg: #2a303c;
+  --paper-shadow: 10px 10px 24px #181c23, -10px -10px 24px #323946;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --neu-out: 4px 4px 9px #181c23, -4px -4px 9px #323946;
+  --neu-out-sm: 3px 3px 6px #191d24, -3px -3px 6px #313845;
+  --neu-in: inset 3px 3px 6px #181c23, inset -3px -3px 6px #323946;
+  --neu-in-sm: inset 2px 2px 5px #191d24, inset -2px -2px 5px #313845;
+  --neu-border: rgba(255, 255, 255, 0.06);
+  --neu-sep: rgba(255, 255, 255, 0.08);
+}
+[data-theme="neumorphism_dark"] .app-root[data-mode="sheet"] { --accent: #34d399; --accent-hover: #10b981; }
+[data-theme="neumorphism_dark"] .app-root[data-mode="slide"] { --accent: #fb923c; --accent-hover: #f97316; }
+[data-theme="neumorphism_dark"] .app-root[data-mode="pdf"] { --accent: #f87171; --accent-hover: #ef4444; }
+[data-theme="neumorphism_dark"] .app-root[data-mode="image"] { --accent: #2dd4bf; --accent-hover: #14b8a6; }
+
+/* ===== Shared Neumorphism Soft UI Surface & Tactile Rules ===== */
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .topbar {
+  background: var(--bg-app);
+  border-bottom: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+  height: 54px;
+  padding: 0 16px;
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .brand-badge {
+  border-radius: 10px;
+  box-shadow: var(--neu-out-sm);
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .mode-switcher {
+  background: var(--bg-app);
+  border: 1px solid var(--neu-border);
+  box-shadow: var(--neu-in);
+  border-radius: 14px;
+  padding: 4px;
+  gap: 4px;
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .mode-btn {
+  border-radius: 10px;
+  transition: all 0.16s ease;
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .mode-btn:hover:not(.active) {
+  background: var(--bg-app);
+  box-shadow: var(--neu-out-sm);
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .mode-btn.active {
+  background: var(--accent);
+  color: var(--accent-text);
+  box-shadow: var(--neu-out-sm);
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .btn {
+  background: var(--bg-app);
+  border: 1px solid var(--neu-border);
+  border-radius: 10px;
+  box-shadow: var(--neu-out-sm);
+  transition: box-shadow 0.15s ease, transform 0.12s ease, color 0.15s ease;
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .btn:hover:not(:disabled) {
+  background: var(--bg-app);
+  box-shadow: var(--neu-out);
+  transform: translateY(-0.5px);
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .btn:active:not(:disabled),
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .btn.active:not(.btn-primary),
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .btn-icon.active {
+  background: var(--bg-app);
+  box-shadow: var(--neu-in-sm);
+  color: var(--accent);
+  transform: translateY(0);
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .btn-primary {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: transparent;
+  box-shadow: var(--neu-out-sm);
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  box-shadow: var(--neu-out);
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .input-field,
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) select.input-field {
+  background: var(--bg-app);
+  border: 1px solid var(--neu-border);
+  border-radius: 10px;
+  box-shadow: var(--neu-in-sm);
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .ribbon-shell {
+  background: var(--bg-app);
+  border-bottom: none;
+  padding-bottom: 8px;
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .ribbon-file-btn {
+  border-radius: 10px;
+  box-shadow: var(--neu-out-sm);
+  padding: 5px 14px;
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .ribbon-tab-btn {
+  border-radius: 10px;
+  border-bottom: none;
+  margin-bottom: 4px;
+  padding: 5px 12px;
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .ribbon-tab-btn.active {
+  background: var(--bg-app);
+  color: var(--accent);
+  box-shadow: var(--neu-in-sm);
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .ribbon-body {
+  background: var(--bg-app);
+  border: 1px solid var(--neu-border);
+  border-radius: 16px;
+  box-shadow: var(--neu-out);
+  margin: 4px 12px 2px;
+  padding: 9px 14px 7px;
+  gap: 6px;
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .ribbon-body .btn:not(.btn-primary),
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .office-toolbar .btn:not(.btn-primary) {
+  background: var(--bg-app);
+  border: 1px solid var(--neu-border);
+  box-shadow: var(--neu-out-sm);
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .ribbon-body .btn.active:not(.btn-primary),
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .ribbon-btn-sm.active {
+  background: var(--bg-app);
+  box-shadow: var(--neu-in-sm);
+  color: var(--accent);
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .ribbon-btn-sm {
+  background: var(--bg-app);
+  border: 1px solid var(--neu-border);
+  border-radius: 9px;
+  box-shadow: var(--neu-out-sm);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .ribbon-btn-sm:hover {
+  box-shadow: var(--neu-out);
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .ribbon-group {
+  border-right: 1px solid var(--neu-sep);
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .formula-bar {
+  background: var(--bg-app);
+  border-bottom: 1px solid var(--neu-sep);
+  padding: 6px 12px;
+  gap: 8px;
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .cell-ref-box {
+  background: var(--bg-app);
+  border: 1px solid var(--neu-border);
+  border-radius: 8px;
+  box-shadow: var(--neu-in-sm);
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .modal-card,
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .file-menu-popover {
+  background: var(--bg-app);
+  border: 1px solid var(--neu-border);
+  border-radius: 18px;
+  box-shadow: var(--neu-out), 0 18px 40px rgba(0, 0, 0, 0.18);
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .status-bar,
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .sheet-tabs-bar {
+  background: var(--bg-app);
+  border-top: 1px solid var(--neu-sep);
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .sheet-tab {
+  background: var(--bg-app);
+  border: 1px solid var(--neu-border);
+  border-radius: 9px;
+  box-shadow: var(--neu-out-sm);
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .sheet-tab.active {
+  box-shadow: var(--neu-in-sm);
+  color: var(--accent);
+}
+
+/* Keep StartScreen cards beautifully extruded in Neumorphism */
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .start-sidebar,
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .start-screen aside {
+  background: var(--bg-app) !important;
+  border-right: 1px solid var(--neu-sep) !important;
+  box-shadow: 4px 0 14px rgba(0, 0, 0, 0.06);
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .quick-card,
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .start-quick-card {
+  background: var(--bg-app) !important;
+  border: 1px solid var(--neu-border) !important;
+  border-radius: 18px !important;
+  box-shadow: var(--neu-out) !important;
+  transition: transform 0.16s ease, box-shadow 0.16s ease !important;
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .quick-card:hover,
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .start-quick-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 7px 7px 16px #c3ccd9, -7px -7px 16px #ffffff !important;
+}
+
+[data-theme="neumorphism_dark"] .quick-card:hover,
+[data-theme="neumorphism_dark"] .start-quick-card:hover {
+  box-shadow: 7px 7px 16px #181c23, -7px -7px 16px #323946 !important;
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .quick-card:active {
+  transform: translateY(0);
+  box-shadow: var(--neu-in) !important;
+}
+
+:is([data-theme="neumorphism"], [data-theme="neumorphism_dark"]) .quick-card-icon {
+  box-shadow: var(--neu-in-sm);
+  border-radius: 12px !important;
+}
+
+/* Keep spreadsheet grid clean and crisp white in Neumorphism Light */
+[data-theme="neumorphism"] .sheet-table td {
+  background: #ffffff;
+  border-color: #d6dfec;
+}
+[data-theme="neumorphism"] .sheet-table th {
+  background: #dce4f0;
+  border-color: #c7d2e3;
+}
+
 /* Clean native-style thin scrollbars */
 ::-webkit-scrollbar {
   width: 9px;

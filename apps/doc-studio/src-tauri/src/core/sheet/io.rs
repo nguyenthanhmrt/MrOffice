@@ -246,8 +246,11 @@ pub fn save_workbook(path: &str, wb: &mut WorkbookData, format: &str) -> Result<
                 ws.set_name(&sheet.name)
                     .map_err(|e| format!("Tên sheet '{}' không hợp lệ: {}", sheet.name, e))?;
 
-                if sheet.freeze_header {
-                    let _ = ws.set_freeze_panes(1, 0);
+                if sheet.freeze_header || sheet.freeze_col {
+                    let _ = ws.set_freeze_panes(
+                        if sheet.freeze_header { 1 } else { 0 },
+                        if sheet.freeze_col { 1 } else { 0 },
+                    );
                 }
 
                 for (&col_idx, &w_px) in &sheet.col_widths {
@@ -294,6 +297,7 @@ pub fn save_workbook(path: &str, wb: &mut WorkbookData, format: &str) -> Result<
                         }
                         match style.num_format.as_deref() {
                             Some("currency_vnd") => fmt = fmt.set_num_format("#,##0 \"₫\""),
+                            Some("accounting_vnd") => fmt = fmt.set_num_format("#,##0;[Red](#,##0);\"-\""),
                             Some("currency_usd") => fmt = fmt.set_num_format("$#,##0.00"),
                             Some("integer") => fmt = fmt.set_num_format("#,##0"),
                             Some("percent") => fmt = fmt.set_num_format("0.0%"),
@@ -370,6 +374,7 @@ pub fn save_workbook(path: &str, wb: &mut WorkbookData, format: &str) -> Result<
                                 }
                                 match cd.style.num_format.as_deref() {
                                     Some("currency_vnd") => fmt = fmt.set_num_format("#,##0 \"₫\""),
+                                    Some("accounting_vnd") => fmt = fmt.set_num_format("#,##0;[Red](#,##0);\"-\""),
                                     Some("percent") => fmt = fmt.set_num_format("0.0%"),
                                     Some("number") => fmt = fmt.set_num_format("#,##0.00"),
                                     Some("date_vn") => fmt = fmt.set_num_format("dd/mm/yyyy"),

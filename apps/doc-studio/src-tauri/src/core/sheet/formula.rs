@@ -210,6 +210,16 @@ pub fn format_val_with_style(val: &Val, style: &CellStyle) -> String {
                     "{} ₫",
                     format_with_thousands(*n, style.decimals.unwrap_or(0) as usize, '.', ',')
                 ),
+                Some("accounting_vnd") => {
+                    let dec = style.decimals.unwrap_or(0) as usize;
+                    if n.abs() < 1e-9 {
+                        "-".to_string()
+                    } else if *n < 0.0 {
+                        format!("({})", format_with_thousands(n.abs(), dec, '.', ','))
+                    } else {
+                        format_with_thousands(*n, dec, '.', ',')
+                    }
+                }
                 Some("currency_usd") => format!(
                     "${}",
                     format_with_thousands(*n, style.decimals.unwrap_or(2) as usize, ',', '.')
@@ -435,6 +445,13 @@ pub fn parse_plain_sheet_num(raw: &str) -> Option<f64> {
     let t = raw.trim();
     if t.is_empty() {
         return None;
+    }
+    // Accounting negative in parentheses: "(1.500.000)" or "(1.500.000 ₫)" -> -1500000.0
+    if t.starts_with('(') && t.ends_with(')') && t.len() > 2 {
+        let inner = t[1..t.len() - 1].trim();
+        if let Some(n) = parse_plain_sheet_num(inner) {
+            return Some(-n.abs());
+        }
     }
     // Percentage input: "15%" -> 0.15, "-2.5%" -> -0.025
     if let Some(pct_body) = t.strip_suffix('%') {
@@ -1127,6 +1144,25 @@ impl<'a> Evaluator<'a> {
                     Ok(n) if n >= 1.0 => (n.round() as usize) - 1,
                     _ => return Val::Err("#VALUE!".to_string()),
                 };
+                // 4th arg: TRUE/1 = approximate match (largest <= needle for tax/interest brackets); FALSE/0/omitted = exact
+                let approx = args.get(3).map(|_| first_val(3).as_bool().unwrap_or(false)).unwrap_or(false);
+                if approx {
+                    if let Ok(target) = needle.as_num() {
+                        let mut best: Option<(f64, Val)> = None;
+                        for row in grid {
+                            if let Some(first_cell) = row.first() {
+                                if let Ok(k) = first_cell.as_num() {
+                                    if k <= target + 1e-9 {
+                                        if best.as_ref().map(|(bk, _)| k >= *bk).unwrap_or(true) {
+                                            best = Some((k, row.get(col_idx).cloned().unwrap_or(Val::Err("#REF!".to_string()))));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        return best.map(|(_, v)| v).unwrap_or(Val::Err("#N/A".to_string()));
+                    }
+                }
                 for row in grid {
                     if let Some(first_cell) = row.first() {
                         if vals_equal(first_cell, &needle) {
@@ -1149,7 +1185,28 @@ impl<'a> Evaluator<'a> {
                     Ok(n) if n >= 1.0 => (n.round() as usize) - 1,
                     _ => return Val::Err("#VALUE!".to_string()),
                 };
+                let approx = args.get(3).map(|_| first_val(3).as_bool().unwrap_or(false)).unwrap_or(false);
                 if let Some(first_row) = grid.first() {
+                    if approx {
+                        if let Ok(target) = needle.as_num() {
+                            let mut best: Option<(f64, usize)> = None;
+                            for (c, cell) in first_row.iter().enumerate() {
+                                if let Ok(k) = cell.as_num() {
+                                    if k <= target + 1e-9 && best.map(|(bk, _)| k >= bk).unwrap_or(true) {
+                                        best = Some((k, c));
+                                    }
+                                }
+                            }
+                            if let Some((_, c)) = best {
+                                return grid
+                                    .get(row_idx)
+                                    .and_then(|r| r.get(c))
+                                    .cloned()
+                                    .unwrap_or(Val::Err("#REF!".to_string()));
+                            }
+                            return Val::Err("#N/A".to_string());
+                        }
+                    }
                     for (c, cell) in first_row.iter().enumerate() {
                         if vals_equal(cell, &needle) {
                             return grid
@@ -1976,6 +2033,225 @@ impl<'a> Evaluator<'a> {
                     Val::Num(-(fv / pow + pmt * (1.0 - 1.0 / pow) / rate))
                 }
             }
+            "IPMT" => {
+                let rate = match first_val(0).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let per = match first_val(1).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let nper = match first_val(2).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let pv = match first_val(3).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let fv = first_val(4).as_num().unwrap_or(0.0);
+                if per < 1.0 || per > nper || nper <= 0.0 {
+                    return Val::Err("#NUM!".to_string());
+                }
+                if rate.abs() < 1e-12 {
+                    Val::Num(0.0)
+                } else {
+                    let pow_n = (1.0 + rate).powf(nper);
+                    let pmt = -(pv * pow_n + fv) * rate / (pow_n - 1.0);
+                    let pow_p = (1.0 + rate).powf(per - 1.0);
+                    let bal = pv * pow_p + pmt * (pow_p - 1.0) / rate;
+                    Val::Num(-bal * rate)
+                }
+            }
+            "PPMT" => {
+                let rate = match first_val(0).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let per = match first_val(1).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let nper = match first_val(2).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let pv = match first_val(3).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let fv = first_val(4).as_num().unwrap_or(0.0);
+                if per < 1.0 || per > nper || nper <= 0.0 {
+                    return Val::Err("#NUM!".to_string());
+                }
+                if rate.abs() < 1e-12 {
+                    Val::Num(-(pv + fv) / nper)
+                } else {
+                    let pow_n = (1.0 + rate).powf(nper);
+                    let pmt = -(pv * pow_n + fv) * rate / (pow_n - 1.0);
+                    let pow_p = (1.0 + rate).powf(per - 1.0);
+                    let bal = pv * pow_p + pmt * (pow_p - 1.0) / rate;
+                    let ipmt = -bal * rate;
+                    Val::Num(pmt - ipmt)
+                }
+            }
+            "NPER" => {
+                let rate = match first_val(0).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let pmt = match first_val(1).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let pv = match first_val(2).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let fv = first_val(3).as_num().unwrap_or(0.0);
+                if rate.abs() < 1e-12 {
+                    if pmt.abs() < 1e-12 { Val::Err("#DIV/0!".to_string()) } else { Val::Num(-(pv + fv) / pmt) }
+                } else {
+                    let num = pmt - fv * rate;
+                    let den = pmt + pv * rate;
+                    if num / den <= 0.0 {
+                        Val::Err("#NUM!".to_string())
+                    } else {
+                        Val::Num((num / den).ln() / (1.0 + rate).ln())
+                    }
+                }
+            }
+            "RATE" => {
+                let nper = match first_val(0).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let pmt = match first_val(1).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let pv = match first_val(2).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let fv = first_val(3).as_num().unwrap_or(0.0);
+                let mut r = first_val(4).as_num().unwrap_or(0.01);
+                for _ in 0..80 {
+                    let pow = (1.0 + r).powf(nper);
+                    let f = if r.abs() < 1e-10 {
+                        pv + pmt * nper + fv
+                    } else {
+                        pv * pow + pmt * (pow - 1.0) / r + fv
+                    };
+                    if f.abs() < 1e-9 { break; }
+                    let eps = 1e-7;
+                    let pow2 = (1.0 + r + eps).powf(nper);
+                    let f2 = pv * pow2 + pmt * (pow2 - 1.0) / (r + eps) + fv;
+                    let df = (f2 - f) / eps;
+                    if df.abs() < 1e-14 { break; }
+                    r -= f / df;
+                    if !r.is_finite() || r <= -0.99 { return Val::Err("#NUM!".to_string()); }
+                }
+                Val::Num(r)
+            }
+            "NPV" => {
+                if args.len() < 2 { return Val::Err("#VALUE!".to_string()); }
+                let rate = match first_val(0).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let cfs = flatten_vals(&args[1..]);
+                let mut total = 0.0;
+                let mut t = 0i32;
+                for v in cfs {
+                    if let Val::Num(cf) = v {
+                        t += 1;
+                        total += cf / (1.0 + rate).powi(t);
+                    }
+                }
+                Val::Num(total)
+            }
+            "IRR" => {
+                let cfs: Vec<f64> = flatten_vals(&args[..1.min(args.len())])
+                    .into_iter()
+                    .filter_map(|v| if let Val::Num(n) = v { Some(n) } else { None })
+                    .collect();
+                if cfs.len() < 2 { return Val::Err("#NUM!".to_string()); }
+                let mut r = first_val(1).as_num().unwrap_or(0.1);
+                for _ in 0..100 {
+                    let mut npv = 0.0;
+                    let mut dnpv = 0.0;
+                    for (i, &cf) in cfs.iter().enumerate() {
+                        let denom = (1.0 + r).powi(i as i32);
+                        npv += cf / denom;
+                        if i > 0 {
+                            dnpv -= (i as f64) * cf / (denom * (1.0 + r));
+                        }
+                    }
+                    if npv.abs() < 1e-9 { break; }
+                    if dnpv.abs() < 1e-14 { return Val::Err("#NUM!".to_string()); }
+                    r -= npv / dnpv;
+                    if !r.is_finite() || r <= -0.99 { return Val::Err("#NUM!".to_string()); }
+                }
+                Val::Num(r)
+            }
+            "DAYS360" => {
+                let d1 = match parse_date_arg(&first_val(0).as_text()) { Some(d) => d, None => return Val::Err("#VALUE!".to_string()) };
+                let d2 = match parse_date_arg(&first_val(1).as_text()) { Some(d) => d, None => return Val::Err("#VALUE!".to_string()) };
+                let eu = args.get(2).map(|_| first_val(2).as_bool().unwrap_or(false)).unwrap_or(false);
+                let mut day1 = d1.day() as i32;
+                let mut day2 = d2.day() as i32;
+                if eu {
+                    if day1 == 31 { day1 = 30; }
+                    if day2 == 31 { day2 = 30; }
+                } else {
+                    if day1 == 31 { day1 = 30; }
+                    if day2 == 31 && day1 >= 30 { day2 = 30; }
+                }
+                let diff = (d2.year() - d1.year()) * 360 + (d2.month() as i32 - d1.month() as i32) * 30 + (day2 - day1);
+                Val::Num(diff as f64)
+            }
+            "YEARFRAC" => {
+                let d1 = match parse_date_arg(&first_val(0).as_text()) { Some(d) => d, None => return Val::Err("#VALUE!".to_string()) };
+                let d2 = match parse_date_arg(&first_val(1).as_text()) { Some(d) => d, None => return Val::Err("#VALUE!".to_string()) };
+                let basis = first_val(2).as_num().unwrap_or(3.0).round() as i32;
+                let days = (d2 - d1).num_days().abs() as f64;
+                let denom = match basis {
+                    0 | 2 | 4 => 360.0,
+                    3 => 365.0,
+                    _ => 365.25,
+                };
+                Val::Num(days / denom)
+            }
+            "SLN" => {
+                let cost = match first_val(0).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let salvage = match first_val(1).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let life = match first_val(2).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                if life.abs() < f64::EPSILON { Val::Err("#DIV/0!".to_string()) } else { Val::Num((cost - salvage) / life) }
+            }
+            "DB" => {
+                let cost = match first_val(0).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let salvage = match first_val(1).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let life = match first_val(2).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let period = match first_val(3).as_num() { Ok(v) => v.round() as i32, Err(e) => return Val::Err(e) };
+                if cost <= 0.0 || life <= 0.0 || period < 1 { return Val::Err("#NUM!".to_string()); }
+                let rate = ((1.0 - (salvage / cost).powf(1.0 / life)) * 1000.0).round() / 1000.0;
+                let mut total_dep = 0.0;
+                let mut dep = 0.0;
+                for p in 1..=period {
+                    dep = (cost - total_dep) * rate;
+                    if p < period { total_dep += dep; }
+                }
+                Val::Num(dep.max(0.0))
+            }
+            "DDB" => {
+                let cost = match first_val(0).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let salvage = match first_val(1).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let life = match first_val(2).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let period = match first_val(3).as_num() { Ok(v) => v.round() as i32, Err(e) => return Val::Err(e) };
+                let factor = first_val(4).as_num().unwrap_or(2.0);
+                if cost < 0.0 || life <= 0.0 || period < 1 || factor <= 0.0 { return Val::Err("#NUM!".to_string()); }
+                let mut book = cost;
+                let mut dep = 0.0;
+                for _ in 1..=period {
+                    dep = (book * factor / life).min((book - salvage).max(0.0));
+                    book -= dep;
+                }
+                Val::Num(dep.max(0.0))
+            }
+            "AGGREGATE" => {
+                let func_num = match first_val(0).as_num() { Ok(v) => v.round() as i32, Err(e) => return Val::Err(e) };
+                let _options = first_val(1).as_num().unwrap_or(6.0).round() as i32;
+                let vals = if args.len() > 2 { flatten_vals(&args[2..]) } else { Vec::new() };
+                let nums: Vec<f64> = vals.into_iter().filter_map(|v| if let Val::Num(n) = v { Some(n) } else { None }).collect();
+                match func_num {
+                    1 => if nums.is_empty() { Val::Err("#DIV/0!".into()) } else { Val::Num(nums.iter().sum::<f64>() / nums.len() as f64) },
+                    2 => Val::Num(nums.len() as f64),
+                    4 => Val::Num(if nums.is_empty() { 0.0 } else { nums.into_iter().fold(f64::NEG_INFINITY, f64::max) }),
+                    5 => Val::Num(if nums.is_empty() { 0.0 } else { nums.into_iter().fold(f64::INFINITY, f64::min) }),
+                    9 => Val::Num(nums.iter().sum()),
+                    _ => Val::Err("#VALUE!".to_string()),
+                }
+            }
+            "CEILING" => {
+                let n = match first_val(0).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let sig = match first_val(1).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                if sig.abs() < f64::EPSILON { Val::Num(0.0) } else { Val::Num((n / sig).ceil() * sig) }
+            }
+            "FLOOR" => {
+                let n = match first_val(0).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                let sig = match first_val(1).as_num() { Ok(v) => v, Err(e) => return Val::Err(e) };
+                if sig.abs() < f64::EPSILON { Val::Num(0.0) } else { Val::Num((n / sig).floor() * sig) }
+            }
+            "SWITCH" => {
+                if args.len() < 3 { return Val::Err("#VALUE!".to_string()); }
+                let expr = first_val(0);
+                let mut i = 1;
+                while i + 1 < args.len() {
+                    if vals_equal(&expr, &first_val(i)) {
+                        return first_val(i + 1);
+                    }
+                    i += 2;
+                }
+                if i < args.len() { first_val(i) } else { Val::Err("#N/A".to_string()) }
+            }
+            "ISERR" => Val::Bool(matches!(first_val(0), Val::Err(e) if e != "#N/A")),
             _ => Val::Err("#NAME?".to_string()),
         }
     }
@@ -2476,5 +2752,47 @@ mod tests {
         assert_ne!(s.cells["E18"].display, s.cells["E19"].display);
         assert_eq!(s.cells["E20"].display, "Bốn triệu năm trăm nghìn đồng chẵn");
         assert_eq!(s.cells["E21"].display, "Một trăm linh năm nghìn không trăm mười lăm");
+    }
+
+    #[test]
+    fn test_banking_and_accounting_v400() {
+        let mut s = SheetData::new("BankQA");
+        // Tax bracket table A1:B3
+        s.cells.insert("A1".into(), cell("0"));
+        s.cells.insert("B1".into(), cell("5%"));
+        s.cells.insert("A2".into(), cell("5000000"));
+        s.cells.insert("B2".into(), cell("10%"));
+        s.cells.insert("A3".into(), cell("10000000"));
+        s.cells.insert("B3".into(), cell("15%"));
+        // Accounting negative in parentheses
+        s.cells.insert("C1".into(), cell("(1.500.000)"));
+        s.cells.insert("C2".into(), cell("4.500.000"));
+        s.cells.insert("C3".into(), cell("=1/0"));
+
+        s.cells.insert("D1".into(), cell("=VLOOKUP(7500000, A1:B3, 2, TRUE)"));
+        s.cells.insert("D2".into(), cell("=C1+C2"));
+        s.cells.insert("D3".into(), cell("=ROUND(IPMT(0.01, 1, 12, -12000000), 0)"));
+        s.cells.insert("D4".into(), cell("=ROUND(PPMT(0.01, 1, 12, -12000000), 0)"));
+        s.cells.insert("D5".into(), cell("=SLN(120000000, 0, 5)"));
+        s.cells.insert("D6".into(), cell("=DAYS360(\"01/01/2026\", \"01/07/2026\")"));
+        s.cells.insert("D7".into(), cell("=AGGREGATE(9, 6, C1:C3)"));
+        s.cells.insert("D8".into(), cell("=CEILING(123400, 1000)"));
+        s.cells.insert("D9".into(), cell("=FLOOR(123400, 1000)"));
+        s.cells.insert("D10".into(), cell("=SWITCH(\"TK112\", \"TK111\", \"Tiền mặt\", \"TK112\", \"Tiền gửi NH\", \"Khác\")"));
+        s.cells.insert("D11".into(), cell("=ISERR(1/0)"));
+
+        recalculate_sheet(&mut s);
+
+        assert_eq!(s.cells["D1"].display, "0.1");
+        assert_eq!(s.cells["D2"].display, "3000000");
+        assert_eq!(s.cells["D3"].display, "120000");
+        assert_eq!(s.cells["D4"].display, "946185");
+        assert_eq!(s.cells["D5"].display, "24000000");
+        assert_eq!(s.cells["D6"].display, "180");
+        assert_eq!(s.cells["D7"].display, "3000000");
+        assert_eq!(s.cells["D8"].display, "124000");
+        assert_eq!(s.cells["D9"].display, "123000");
+        assert_eq!(s.cells["D10"].display, "Tiền gửi NH");
+        assert_eq!(s.cells["D11"].display, "TRUE");
     }
 }
