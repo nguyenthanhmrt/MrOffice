@@ -8,7 +8,7 @@ Bộ công cụ văn phòng cho người Việt: Văn bản, Bảng tính, Trìn
 
 Vào [trang phát hành mới nhất](https://github.com/nguyenthanhmrt/MrOffice/releases/latest) và chọn:
 
-- `MrOffice-Setup-v4.1.0.exe`: bộ cài đặt Windows 64-bit (khuyên dùng).
+- `MrOffice-Setup-v4.1.1.exe`: bộ cài đặt Windows 64-bit (khuyên dùng).
 - `MrOffice.exe`: bản chạy trực tiếp, không cần cài đặt.
 
 ## Có gì trong MrOffice
